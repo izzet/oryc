@@ -212,15 +212,17 @@
     <button onclick={() => engine?.rotate()} title="Rotate clockwise">↻</button>
     <div class="toolbar-spacer"></div>
     <select
-      aria-label="PDF page colors"
+      aria-label="PDF appearance"
       value={color}
       onchange={(e) => pageColor(e.currentTarget.value)}
-      title={color === 'invert'
-        ? 'Inversion may distort plot and image colors'
-        : 'PDF page colors'}
-      ><option value="original">Original pages</option><option value="dark"
-        >Dark pages</option
-      ><option value="invert">Invert colors</option></select
+      title={color === 'original'
+        ? "Preserve the document's original colors"
+        : color === 'dark'
+          ? 'Use a dark background and light text'
+          : 'Invert page colors; plot and image colors may be distorted'}
+      ><option value="original">Document colors</option><option value="dark"
+        >Dark background</option
+      ><option value="invert">Inverted colors</option></select
     >
   </div>
   {#if showFind}<form

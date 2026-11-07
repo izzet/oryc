@@ -321,40 +321,38 @@ impl Session {
             );
             #[cfg(not(windows))]
             let agent = keys::agent::client::AgentClient::connect_env();
-            if config.agent.as_deref() != Some("none") {
-                if let Ok(Ok(mut agent)) = tokio::time::timeout(Duration::from_secs(2), agent).await
-                {
-                    if let Ok(identities) = agent.request_identities().await {
-                        for identity in identities.into_iter().take(6) {
-                            let keys::agent::AgentIdentity::PublicKey { key, .. } = identity else {
-                                continue;
-                            };
-                            if config.identities_only
-                                && !config.identities.iter().any(|p| {
-                                    let pubpath = PathBuf::from(format!("{}.pub", p.display()));
-                                    std::fs::read_to_string(pubpath)
-                                        .ok()
-                                        .and_then(|s| keys::PublicKey::from_openssh(&s).ok())
-                                        .is_some_and(|k| k == key)
-                                })
-                            {
-                                continue;
-                            }
-                            let hash = handle.best_supported_rsa_hash().await?.flatten();
-                            match handle
-                                .authenticate_publickey_with(&config.user, key, hash, &mut agent)
-                                .await
-                            {
-                                Ok(result) if result.success() => {
-                                    authenticated = true;
-                                    break;
-                                }
-                                Ok(client::AuthResult::Failure {
-                                    remaining_methods, ..
-                                }) => methods = remaining_methods,
-                                _ => (),
-                            }
+            if config.agent.as_deref() != Some("none")
+                && let Ok(Ok(mut agent)) = tokio::time::timeout(Duration::from_secs(2), agent).await
+                && let Ok(identities) = agent.request_identities().await
+            {
+                for identity in identities.into_iter().take(6) {
+                    let keys::agent::AgentIdentity::PublicKey { key, .. } = identity else {
+                        continue;
+                    };
+                    if config.identities_only
+                        && !config.identities.iter().any(|p| {
+                            let pubpath = PathBuf::from(format!("{}.pub", p.display()));
+                            std::fs::read_to_string(pubpath)
+                                .ok()
+                                .and_then(|s| keys::PublicKey::from_openssh(&s).ok())
+                                .is_some_and(|k| k == key)
+                        })
+                    {
+                        continue;
+                    }
+                    let hash = handle.best_supported_rsa_hash().await?.flatten();
+                    match handle
+                        .authenticate_publickey_with(&config.user, key, hash, &mut agent)
+                        .await
+                    {
+                        Ok(result) if result.success() => {
+                            authenticated = true;
+                            break;
                         }
+                        Ok(client::AuthResult::Failure {
+                            remaining_methods, ..
+                        }) => methods = remaining_methods,
+                        _ => (),
                     }
                 }
             }

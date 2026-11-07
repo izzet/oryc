@@ -88,7 +88,7 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
             }
             _ => return Err("Unknown verification action".into()),
         }
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(feature = "e2e"))]
     {
@@ -102,8 +102,7 @@ pub fn test_child_report() -> Option<serde_json::Value> {
     #[cfg(feature = "e2e")]
     {
         let directory = std::path::PathBuf::from(std::env::var_os("SSHPDF_TEST_DATA_DIR")?);
-        return serde_json::from_slice(&std::fs::read(directory.join("child-report.json")).ok()?)
-            .ok();
+        serde_json::from_slice(&std::fs::read(directory.join("child-report.json")).ok()?).ok()
     }
     #[cfg(not(feature = "e2e"))]
     {

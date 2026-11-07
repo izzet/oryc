@@ -8,16 +8,17 @@ pub fn parse(value: &str, cwd: &Path) -> Result<Target> {
         "Invalid document argument"
     );
     let drive = value.as_bytes().get(1) == Some(&b':') && value.as_bytes()[0].is_ascii_alphabetic();
-    if !drive && !value.starts_with("\\\\") {
-        if let Some((host, path)) = value.split_once(":/") {
-            validate_host(host)?;
-            return Ok(Target::Remote {
-                host: host.into(),
-                path: format!("/{path}"),
-                user: None,
-                port: None,
-            });
-        }
+    if !drive
+        && !value.starts_with("\\\\")
+        && let Some((host, path)) = value.split_once(":/")
+    {
+        validate_host(host)?;
+        return Ok(Target::Remote {
+            host: host.into(),
+            path: format!("/{path}"),
+            user: None,
+            port: None,
+        });
     }
     let path = Path::new(value);
     let absolute = if path.is_absolute() || drive {

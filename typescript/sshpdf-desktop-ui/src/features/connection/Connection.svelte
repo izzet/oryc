@@ -141,7 +141,7 @@
               custom = e.currentTarget.value === 'custom';
               host = custom ? '' : e.currentTarget.value;
             }}
-            >{#each hosts as alias}<option value={alias}>{alias}</option
+            >{#each hosts as alias (alias)}<option value={alias}>{alias}</option
               >{/each}<option value="custom">Add custom host…</option></select
           ></label
         >
@@ -214,7 +214,7 @@
       <div class="file-list" aria-busy={busy}>
         {#each entries.filter((e) => e.directory || all || e.name
               .toLowerCase()
-              .endsWith('.pdf')) as entry}
+              .endsWith('.pdf')) as entry (entry.path)}
           <button
             class:selected={selected === entry.path}
             onclick={() => (selected = entry.path)}

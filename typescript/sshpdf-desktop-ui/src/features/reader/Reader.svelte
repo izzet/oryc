@@ -251,7 +251,7 @@
         {#snippet branches(
           items: Outline[],
           depth: number,
-        )}{#each items as item}<button
+        )}{#each items as item (item)}<button
               style:padding-left={`${12 + depth * 12}px`}
               onclick={() => engine?.destination(item.dest)}
               >{item.title}</button

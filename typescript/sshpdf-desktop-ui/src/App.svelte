@@ -280,7 +280,9 @@
             >{/if}
         </div>
         {#if workspace.recents.length}<div class="recent-list">
-            {#each workspace.recents as recent}<div class="recent-row">
+            {#each workspace.recents as recent (recent.id)}<div
+                class="recent-row"
+              >
                 <button
                   class="recent-open"
                   onclick={() => void open(recent.target)}

@@ -7,3 +7,5 @@
 **/public/pdfjs/
 **/gen/schemas/
 rust/sshpdf-desktop/binaries/
+lefthook-local.yml
+.eslintcache

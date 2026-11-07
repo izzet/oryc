@@ -10,8 +10,20 @@
     "frontendDist": "../../typescript/sshpdf-desktop-ui/dist"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "SSHPDF", "width": 1240, "height": 900, "minWidth": 760, "minHeight": 560, "dragDropEnabled": true }],
-    "security": { "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; font-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" }
+    "windows": [
+      {
+        "label": "main",
+        "title": "SSHPDF",
+        "width": 1240,
+        "height": 900,
+        "minWidth": 760,
+        "minHeight": 560,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; font-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+    }
   },
   "bundle": {
     "active": true,

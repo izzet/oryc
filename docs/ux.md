@@ -41,6 +41,12 @@ saved per document, separately from the global App theme. Text is selectable; Fi
 page navigation, zoom and rotation are available. Only document pages receive
 page-color transformations.
 
+New documents open at Fit width with continuous vertical scrolling. Pages fill
+the reading area's width without decorative borders, shadows, or gaps between
+pages. The PDF's own page margins are preserved. Fit width and Fit page follow
+window and outline-panel resizing; an explicit percentage zoom stays fixed.
+Existing per-document zoom and reading positions are restored when reopening.
+
 ## Home
 
 Two primary cards: Open PDF and Open PDF from SSH. Recents show filename, Local or

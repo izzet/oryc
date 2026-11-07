@@ -1,0 +1,266 @@
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  type PDFDocumentProxy,
+  type PDFDocumentLoadingTask,
+} from 'pdfjs-dist';
+import {
+  PDFViewer,
+  EventBus,
+  PDFLinkService,
+  PDFFindController,
+} from 'pdfjs-dist/web/pdf_viewer.mjs';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import 'pdfjs-dist/web/pdf_viewer.css';
+import type { View } from '../types';
+
+GlobalWorkerOptions.workerSrc = workerUrl;
+export interface Outline {
+  title: string;
+  dest: unknown;
+  items: Outline[];
+}
+interface Scene {
+  container: HTMLDivElement;
+  viewer: PDFViewer;
+  bus: EventBus;
+  link: PDFLinkService;
+  task: PDFDocumentLoadingTask;
+  pdf: PDFDocumentProxy;
+  abort: AbortController;
+}
+const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+export class Reader {
+  private scene?: Scene;
+  private ticket = 0;
+  private color = 'original';
+  private viewListener = () => {};
+  constructor(
+    private host: HTMLElement,
+    private changed: () => void,
+  ) {}
+  capture(): View {
+    const s = this.scene;
+    if (!s)
+      return {
+        page: 1,
+        fraction: 0,
+        zoom: 'page-width',
+        rotation: 0,
+        color: this.color,
+      };
+    const page = s.viewer.getPageView(s.viewer.currentPageNumber - 1)?.div as
+      HTMLElement | undefined;
+    const top = page
+      ? page.getBoundingClientRect().top -
+        s.container.getBoundingClientRect().top +
+        s.container.scrollTop
+      : 0;
+    return {
+      page: s.viewer.currentPageNumber,
+      fraction: page
+        ? Math.max(
+            0,
+            Math.min(1, (s.container.scrollTop - top) / page.clientHeight),
+          )
+        : 0,
+      zoom: s.viewer.currentScaleValue,
+      rotation: s.viewer.pagesRotation,
+      color: this.color,
+    };
+  }
+  get count() {
+    return this.scene?.pdf.numPages ?? 0;
+  }
+  get page() {
+    return this.scene?.viewer.currentPageNumber ?? 1;
+  }
+  get scale() {
+    return this.scene?.viewer.currentScale ?? 1;
+  }
+  async load(
+    data: Uint8Array,
+    view: View,
+    valid: () => boolean,
+  ): Promise<boolean> {
+    const ticket = ++this.ticket;
+    const container = document.createElement('div');
+    container.className = 'pdf-scroller staged';
+    container.tabIndex = 0;
+    const element = document.createElement('div');
+    element.className = 'pdfViewer';
+    container.append(element);
+    this.host.append(container);
+    const bus = new EventBus();
+    const link = new PDFLinkService({ eventBus: bus });
+    link.externalLinkEnabled = false;
+    const find = new PDFFindController({ eventBus: bus, linkService: link });
+    this.host.dataset.stage = 'construct viewer';
+    const abort = new AbortController();
+    const options = {
+      container,
+      viewer: element,
+      eventBus: bus,
+      linkService: link,
+      findController: find,
+      annotationMode: 1,
+      annotationEditorMode: -1,
+      enableAutoLinking: false,
+      abortSignal: abort.signal,
+      ...(view.color === 'dark'
+        ? { pageColors: { background: '#171d27', foreground: '#e3e8f0' } }
+        : {}),
+      maxCanvasPixels: 16 * 1024 * 1024,
+    };
+    const viewer = new PDFViewer(options);
+    link.setViewer(viewer);
+    const task = getDocument({
+      data,
+      useSystemFonts: true,
+      cMapUrl: '/pdfjs/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: '/pdfjs/standard_fonts/',
+      wasmUrl: '/pdfjs/wasm/',
+      iccUrl: '/pdfjs/iccs/',
+      enableXfa: false,
+    });
+    let committed = false;
+    try {
+      this.host.dataset.stage = 'parse PDF';
+      const pdf = await task.promise;
+      const initialized = new Promise<void>((resolve) =>
+        bus.on('pagesinit', () => resolve()),
+      );
+      link.setDocument(pdf);
+      viewer.setDocument(pdf);
+      this.host.dataset.stage = 'initialize pages';
+      await Promise.race([initialized, viewer.pagesPromise]);
+      viewer.pagesRotation = view.rotation;
+      viewer.currentScaleValue = view.zoom;
+      this.host.dataset.stage = 'restore layout';
+      await frame();
+      const pageNumber = Math.max(1, Math.min(view.page, pdf.numPages));
+      viewer.currentPageNumber = pageNumber;
+      viewer.scrollPageIntoView({ pageNumber });
+      await frame();
+      const page = viewer.getPageView(pageNumber - 1).div as HTMLElement;
+      const top =
+        page.getBoundingClientRect().top -
+        container.getBoundingClientRect().top +
+        container.scrollTop;
+      container.scrollTop = top + view.fraction * page.clientHeight;
+      const rendered = new Promise<void>((resolve, reject) => {
+        const finish = (event: { pageNumber: number; error?: Error }) => {
+          if (event.pageNumber === pageNumber) {
+            bus.off('pagerendered', finish);
+            event.error ? reject(event.error) : resolve();
+          }
+        };
+        bus.on('pagerendered', finish);
+        if (viewer.getPageView(pageNumber - 1).renderingState === 3) resolve();
+      });
+      this.host.dataset.stage = 'render viewport';
+      viewer.update();
+      let timer: ReturnType<typeof setTimeout>;
+      await Promise.race([
+        rendered,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('PDF rendering timed out')),
+            60000,
+          );
+        }),
+      ]).finally(() => clearTimeout(timer));
+      if (ticket !== this.ticket || !valid()) return false;
+      const old = this.scene;
+      this.scene = { container, viewer, bus, link, task, pdf, abort };
+      this.color = view.color;
+      container.classList.remove('staged');
+      container.classList.toggle('inverted', view.color === 'invert');
+      // All external annotation links are disabled; internal PDF navigation remains available.
+      container.addEventListener('click', (event) => {
+        const a = (event.target as HTMLElement).closest('a');
+        if (
+          a &&
+          /^https?:|^file:|^javascript:/i.test(a.getAttribute('href') ?? '')
+        )
+          event.preventDefault();
+      });
+      this.viewListener = () => this.changed();
+      container.addEventListener('scroll', this.viewListener, {
+        passive: true,
+      });
+      bus.on('pagechanging', this.viewListener);
+      bus.on('scalechanging', this.viewListener);
+      committed = true;
+      if (old) {
+        old.viewer.setDocument(null as unknown as PDFDocumentProxy);
+        old.abort.abort();
+        old.container.remove();
+        await old.task.destroy();
+      }
+      this.host.dataset.stage = 'ready';
+      this.changed();
+      return true;
+    } finally {
+      if (!committed) {
+        viewer.setDocument(null as unknown as PDFDocumentProxy);
+        abort.abort();
+        container.remove();
+        await task.destroy();
+      }
+    }
+  }
+  navigate(page: number) {
+    if (this.scene) {
+      this.scene.viewer.currentPageNumber = Math.max(
+        1,
+        Math.min(page, this.count),
+      );
+      this.changed();
+    }
+  }
+  zoom(value: string) {
+    if (this.scene) {
+      this.scene.viewer.currentScaleValue = value;
+      this.changed();
+    }
+  }
+  rotate() {
+    if (this.scene) {
+      this.scene.viewer.pagesRotation =
+        (this.scene.viewer.pagesRotation + 90) % 360;
+      this.changed();
+    }
+  }
+  search(query: string, previous = false) {
+    this.scene?.bus.dispatch('find', {
+      source: this,
+      type: 'again',
+      query,
+      caseSensitive: false,
+      entireWord: false,
+      highlightAll: true,
+      findPrevious: previous,
+      matchDiacritics: false,
+    });
+  }
+  async outline(): Promise<Outline[]> {
+    return (await this.scene?.pdf.getOutline()) ?? [];
+  }
+  destination(dest: unknown) {
+    if (typeof dest === 'string' || Array.isArray(dest))
+      void this.scene?.link.goToDestination(dest);
+  }
+  async clear() {
+    ++this.ticket;
+    const old = this.scene;
+    this.scene = undefined;
+    if (old) {
+      old.viewer.setDocument(null as unknown as PDFDocumentProxy);
+      old.abort.abort();
+      old.container.remove();
+      await old.task.destroy();
+    }
+  }
+}

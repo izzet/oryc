@@ -1,0 +1,8 @@
+node_modules/
+target/
+**/node_modules/
+**/dist/
+**/public/pdfjs/
+**/gen/
+.verification/
+RemotePDF_Coding_Agent_Handoff.md

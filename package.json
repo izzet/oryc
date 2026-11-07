@@ -1,0 +1,20 @@
+{
+  "name": "sshpdf-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.19.0",
+  "scripts": {
+    "dev": "node tools/desktop.mjs dev",
+    "build": "node tools/desktop.mjs build --debug --no-bundle",
+    "package": "node tools/desktop.mjs build",
+    "check": "pnpm --filter @sshpdf/desktop-ui check",
+    "test": "cargo test -p sshpdf-core",
+    "e2e": "node tools/desktop.mjs build --debug --no-bundle --features e2e && node tools/e2e.mjs",
+    "ui:dev": "pnpm --filter @sshpdf/desktop-ui dev",
+    "ui:build": "pnpm --filter @sshpdf/desktop-ui build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4",
+    "prettier": "3.9.10",
+    "prettier-plugin-svelte": "4.1.1"
+  }
+}

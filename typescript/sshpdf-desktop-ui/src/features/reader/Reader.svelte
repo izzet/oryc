@@ -1,0 +1,276 @@
+<script lang="ts">
+  import { onMount, onDestroy, untrack } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import { Reader as Engine, type Outline } from '../../lib/pdf/reader';
+  import type { DocumentInfo, View } from '../../lib/types';
+  let {
+    doc,
+    onerror,
+  }: { doc: DocumentInfo; onerror: (message: string) => void } = $props();
+  let host: HTMLDivElement;
+  let engine: Engine | undefined;
+  let mounted = $state(false),
+    page = $state(1),
+    count = $state(0),
+    scale = $state(1),
+    loading = $state(false),
+    query = $state(''),
+    showFind = $state(false),
+    showOutline = $state(false),
+    outline = $state<Outline[]>([]);
+  let color = $state('original');
+  let currentId = '';
+  let currentKey = '';
+  let running = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  let lastView: View | undefined;
+  function changed() {
+    if (!engine) return;
+    page = engine.page;
+    count = engine.count;
+    scale = engine.scale;
+    clearTimeout(timer);
+    timer = setTimeout(() => void save(), 400);
+  }
+  export async function save() {
+    if (engine && currentId && count) {
+      lastView = engine.capture();
+      await invoke('update_view', { id: currentId, view: lastView }).catch(
+        () => {},
+      );
+    }
+  }
+  async function load(t: DocumentInfo, force = false) {
+    if (!engine) return;
+    if (!t.snapshot) {
+      if (currentId !== t.id) {
+        ++running;
+        await save();
+        await engine.clear();
+        currentId = t.id;
+        currentKey = '';
+        count = 0;
+        color = t.view.color;
+      }
+      return;
+    }
+    const key = `${t.id}:${t.snapshot}:${color}`;
+    if (!force && key === currentKey) return;
+    currentKey = key;
+    const sequence = ++running;
+    loading = true;
+    const same = currentId === t.id;
+    const view = same && count ? engine.capture() : t.view;
+    if (!same) {
+      await save();
+      await engine.clear();
+      count = 0;
+      currentId = t.id;
+      color = t.view.color;
+    }
+    view.color = color;
+    const snapshot = t.snapshot;
+    let leased = false;
+    try {
+      const bytes = new Uint8Array(
+        await invoke<ArrayBuffer>('snapshot', { id: t.id, snapshot }),
+      );
+      leased = true;
+      const committed = await engine.load(
+        bytes,
+        view,
+        () => sequence === running && doc.id === t.id,
+      );
+      if (!committed) {
+        await invoke('release_snapshot', { id: t.id, snapshot }).catch(
+          () => {},
+        );
+        return;
+      }
+      await invoke('acknowledge', {
+        id: t.id,
+        generation: t.generation,
+        snapshot,
+        success: true,
+      });
+      onerror('');
+      outline = await engine.outline();
+      changed();
+    } catch (error) {
+      if (sequence === running && same && count && t.confirmed)
+        currentKey = `${t.id}:${t.confirmed}:${color}`;
+      if (leased)
+        await invoke('acknowledge', {
+          id: t.id,
+          generation: t.generation,
+          snapshot,
+          success: false,
+        }).catch(() => {});
+      if (sequence === running)
+        onerror(`Could not display ${t.name}: ${String(error)}`);
+    } finally {
+      if (sequence === running) loading = false;
+    }
+  }
+  $effect(() => {
+    if (mounted) {
+      const t = doc;
+      untrack(() => void load(t));
+    }
+  });
+  onMount(() => {
+    engine = new Engine(host, changed);
+    mounted = true;
+  });
+  onDestroy(() => {
+    clearTimeout(timer);
+    void save();
+    running++;
+    void engine?.clear();
+  });
+  function pageColor(value: string) {
+    color = value;
+    void load(doc, true);
+  }
+  function keyboard(event: KeyboardEvent) {
+    if (event.ctrlKey && event.key === 'f') {
+      event.preventDefault();
+      showFind = true;
+      setTimeout(
+        () => document.querySelector<HTMLInputElement>('#find-input')?.focus(),
+        0,
+      );
+    }
+    if (event.ctrlKey && (event.key === '+' || event.key === '=')) {
+      event.preventDefault();
+      engine?.zoom(String(Math.min(5, scale * 1.1)));
+    }
+    if (event.ctrlKey && event.key === '-') {
+      event.preventDefault();
+      engine?.zoom(String(Math.max(0.25, scale / 1.1)));
+    }
+    if (event.key === 'Escape') showFind = false;
+  }
+</script>
+
+<svelte:window onkeydown={keyboard} />
+<section class="reader">
+  <div class="toolbar">
+    <button
+      class:pressed={showOutline}
+      onclick={() => (showOutline = !showOutline)}
+      title="Document outline">☷ <span>Outline</span></button
+    >
+    <button
+      class:pressed={showFind}
+      onclick={() => (showFind = !showFind)}
+      title="Find (Ctrl+F)">⌕ <span>Find</span></button
+    >
+    <div class="separator"></div>
+    <button
+      onclick={() => engine?.navigate(page - 1)}
+      disabled={!count || page <= 1}
+      aria-label="Previous page">‹</button
+    >
+    <label class="page-field"
+      ><input
+        aria-label="Page number"
+        type="number"
+        min="1"
+        max={count || 1}
+        value={page}
+        onchange={(e) => engine?.navigate(Number(e.currentTarget.value))}
+      /><span>/ {count || '—'}</span></label
+    >
+    <button
+      onclick={() => engine?.navigate(page + 1)}
+      disabled={!count || page >= count}
+      aria-label="Next page">›</button
+    >
+    <div class="separator"></div>
+    <button
+      onclick={() => engine?.zoom(String(Math.max(0.25, scale / 1.1)))}
+      aria-label="Zoom out">−</button
+    >
+    <input
+      class="zoom-field"
+      aria-label="Zoom percent"
+      type="number"
+      min="25"
+      max="500"
+      value={Math.round(scale * 100)}
+      onchange={(e) =>
+        engine?.zoom(String(Number(e.currentTarget.value) / 100))}
+    /><span class="muted">%</span>
+    <button
+      onclick={() => engine?.zoom(String(Math.min(5, scale * 1.1)))}
+      aria-label="Zoom in">+</button
+    >
+    <button onclick={() => engine?.zoom('page-width')}>Fit width</button><button
+      onclick={() => engine?.zoom('page-fit')}>Fit page</button
+    >
+    <button onclick={() => engine?.rotate()} title="Rotate clockwise">↻</button>
+    <div class="toolbar-spacer"></div>
+    <select
+      aria-label="PDF page colors"
+      value={color}
+      onchange={(e) => pageColor(e.currentTarget.value)}
+      title={color === 'invert'
+        ? 'Inversion may distort plot and image colors'
+        : 'PDF page colors'}
+      ><option value="original">Original pages</option><option value="dark"
+        >Dark pages</option
+      ><option value="invert">Invert colors</option></select
+    >
+  </div>
+  {#if showFind}<form
+      class="find-bar"
+      onsubmit={(e) => {
+        e.preventDefault();
+        engine?.search(query);
+      }}
+    >
+      <input
+        id="find-input"
+        bind:value={query}
+        placeholder="Find in document"
+        aria-label="Search text"
+      /><button type="submit">Next</button><button
+        type="button"
+        onclick={() => engine?.search(query, true)}>Previous</button
+      ><button
+        type="button"
+        onclick={() => (showFind = false)}
+        aria-label="Close search">×</button
+      >
+    </form>{/if}
+  <div class="reader-body">
+    {#if showOutline}<aside class="outline">
+        <h3>Document outline</h3>
+        {#if !outline.length}<p class="muted">No outline in this PDF.</p>{/if}
+        {#snippet branches(
+          items: Outline[],
+          depth: number,
+        )}{#each items as item}<button
+              style:padding-left={`${12 + depth * 12}px`}
+              onclick={() => engine?.destination(item.dest)}
+              >{item.title}</button
+            >{@render branches(item.items ?? [], depth + 1)}{/each}{/snippet}
+        {@render branches(outline, 0)}
+      </aside>{/if}
+    <div class="pdf-host" bind:this={host}>
+      {#if !count}<div class="reader-empty">
+          <div class="spinner"></div>
+          <h2>
+            {doc.status === 'disconnected'
+              ? 'Connection needs attention'
+              : 'Opening document'}
+          </h2>
+          <p>{doc.detail || doc.name}</p>
+        </div>{/if}
+    </div>
+  </div>
+  {#if loading && count}<div class="update-badge">
+      Preparing updated preview…
+    </div>{/if}
+</section>

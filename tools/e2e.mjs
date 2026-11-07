@@ -1,0 +1,103 @@
+// Exercises the built Windows app through its opt-in in-process test harness.
+// No browser debugging listener. --remote explicitly uses the authorized Ares fixture.
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { resolve } from 'node:path';
+const remote = process.argv.includes('--remote');
+const directory = resolve('.verification/e2e');
+mkdirSync(directory, { recursive: true });
+function run(command, args) {
+  const r = spawnSync(command, args, { stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`${command} failed (${r.status})`);
+}
+for (const revision of [1, 2])
+  run('python', [
+    'tools/make_fixture.py',
+    `${directory}/revision-${revision}.pdf`,
+    '--revision',
+    String(revision),
+  ]);
+for (const name of ['live.pdf', 'second.pdf'])
+  copyFileSync(`${directory}/revision-1.pdf`, `${directory}/${name}`);
+for (const name of ['report.json', 'progress.log', 'child-report.json'])
+  rmSync(`${directory}/${name}`, { force: true });
+const remotePath = 'iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf';
+if (
+  readFileSync(`${directory}/revision-1.pdf`).length !==
+  readFileSync(`${directory}/revision-2.pdf`).length
+)
+  throw new Error('Remote verification requires equal-size fixtures');
+const timestamp = [
+  '-o',
+  'BatchMode=yes',
+  'iit-ares',
+  `python3 -c "import os; os.utime('/home/iyildirim/projects/sshpdf/fixture.pdf', (1700000000,1700000000))"`,
+];
+if (remote) {
+  run('scp', [
+    '-o',
+    'BatchMode=yes',
+    `${directory}/revision-1.pdf`,
+    remotePath,
+  ]);
+  run('ssh', timestamp);
+}
+const app = spawn(resolve('target/debug/sshpdf-desktop.exe'), [], {
+  stdio: 'inherit',
+  windowsHide: true,
+  env: {
+    ...process.env,
+    SSHPDF_TEST_DATA_DIR: directory,
+    SSHPDF_E2E_REMOTE: remote ? '1' : '0',
+  },
+});
+let replaced = false;
+const deadline = Date.now() + 180000;
+while (!existsSync(`${directory}/report.json`) && Date.now() < deadline) {
+  if (
+    remote &&
+    !replaced &&
+    existsSync(`${directory}/progress.log`) &&
+    readFileSync(`${directory}/progress.log`, 'utf8').includes(
+      'Remote PDF ready for same-metadata rebuild',
+    )
+  ) {
+    run('scp', [
+      '-o',
+      'BatchMode=yes',
+      `${directory}/revision-2.pdf`,
+      'iit-ares:/home/iyildirim/projects/sshpdf/fixture-next.pdf',
+    ]);
+    run('ssh', [
+      '-o',
+      'BatchMode=yes',
+      'iit-ares',
+      `python3 -c "import os; p='/home/iyildirim/projects/sshpdf/fixture-next.pdf'; os.utime(p,(1700000000,1700000000)); os.replace(p,'/home/iyildirim/projects/sshpdf/fixture.pdf')"`,
+    ]);
+    replaced = true;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 250));
+}
+if (!existsSync(`${directory}/report.json`)) {
+  app.kill();
+  throw new Error('Built-app verification timed out');
+}
+const report = JSON.parse(readFileSync(`${directory}/report.json`, 'utf8'));
+console.log(JSON.stringify(report, null, 2));
+app.kill();
+if (existsSync(`${directory}/child-report.json`)) {
+  const child = JSON.parse(
+    readFileSync(`${directory}/child-report.json`, 'utf8'),
+  );
+  if (child.process_id)
+    try {
+      process.kill(child.process_id);
+    } catch {}
+}
+if (!report.passed) process.exit(1);

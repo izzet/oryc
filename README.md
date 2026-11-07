@@ -52,11 +52,29 @@ Installer generation and clean-machine installation require separate verificatio
 PATH registration is not implemented in the installer yet. No installer has been
 published or installed by this work.
 
-## Checks and built-app tests
+## Quality checks and Git hooks
+
+`pnpm install` installs Lefthook in a Git checkout. Before a commit, it checks the
+staged versions of supported files with Prettier/ESLint and checks Rust formatting
+when Rust files change. It never rewrites files or stages unstaged edits. Before
+a push, it runs the full fast validation suite.
 
 ```powershell
-pnpm check
-cargo test -p sshpdf-core
+pnpm format          # apply formatting
+pnpm lint:fix        # apply supported ESLint fixes
+pnpm validate        # format + lint + types + Rustfmt + core tests
+pnpm hooks:install   # reinstall hooks if necessary
+```
+
+CI runs these checks on PRs, plus Windows builds, Clippy with warnings denied, and
+local-only WebView2 tests. `CI gate` is the aggregate merge check; failed, skipped,
+or cancelled prerequisites cannot turn it green. See [tooling](docs/tooling.md).
+
+## Built-app tests
+
+```powershell
+pnpm build
+pnpm rust:lint
 pnpm e2e
 ```
 

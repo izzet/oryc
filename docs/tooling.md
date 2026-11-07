@@ -1,0 +1,77 @@
+# Development tooling and CI
+
+Use Node 24 (also recorded in `.node-version`), pnpm 10.19.0 from `packageManager`,
+and Rust stable with the Rustfmt/Clippy components in `rust-toolchain.toml`.
+Commit the root Cargo and pnpm lockfiles. Installs in CI use frozen lockfiles;
+generated lockfiles are not rewritten by Prettier.
+
+## Local commands
+
+| Command                       | Purpose                                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm format`                 | Apply Prettier to supported source, config, and documentation files                                  |
+| `pnpm format:check`           | Check formatting without changing files                                                              |
+| `pnpm lint` / `pnpm lint:fix` | ESLint for production Svelte/TypeScript and Node helpers                                             |
+| `pnpm check`                  | Svelte/TypeScript diagnostics                                                                        |
+| `pnpm rust:fmt`               | Rustfmt check across the production Rust workspace                                                   |
+| `pnpm test`                   | Locked core Rust unit/integration tests; no SSH host required                                        |
+| `pnpm validate`               | All of the fast checks above                                                                         |
+| `pnpm build`                  | Build both Windows executables and the embedded frontend                                             |
+| `pnpm rust:lint`              | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |
+| `pnpm e2e`                    | Build and exercise the actual WebView2 app with local fixture PDFs                                   |
+
+The original standalone feasibility harnesses remain archived under
+`tools/ssh-verify` and `tools/viewer-verify`. Production ESLint/Clippy checks do not
+claim to lint those independent projects; their frontend text files still follow
+Prettier. Python fixture utilities are exercised by the Windows GUI test path.
+
+`.editorconfig` and `.gitattributes` establish UTF-8, LF line endings, and normal
+indentation across platforms. Executables, generated PDF.js assets, build outputs,
+test data, and the local handoff document stay out of commits.
+
+## Lefthook
+
+Root installation runs `prepare`, installing hooks when Git is available. CI and
+`LEFTHOOK=0` skip installation. `pnpm hooks:install` explicitly reinstalls them.
+
+- **Pre-commit:** read added/modified staged blobs directly from Git; run Prettier
+  and applicable ESLint rules against those contents. For production Rust changes,
+  also run workspace Rustfmt. Files with spaces are passed as structured process
+  arguments. No automatic rewriting, `git add`, or partial-staging surprises.
+- **Pre-push:** run `pnpm validate` over the worktree. Desktop compilation and GUI
+  tests stay in CI rather than making every local push rebuild the application.
+
+Run `pnpm lefthook run pre-commit` to diagnose the staged checks. Fix any reported
+issues, deliberately re-stage the intended changes, and retry. CI repeats the
+checks so local hook installation is not the sole enforcement mechanism.
+
+## GitHub Actions
+
+The workflow runs on PRs, pushes to `main`, merge-queue groups, and manual dispatch.
+It cancels superseded runs and uses read-only repository permissions. Action
+references are pinned to reviewed commit SHAs; pnpm and Cargo caches reduce repeat
+build time without turning pull-request caches into trusted main-branch caches.
+
+1. **Quality and core tests (Ubuntu):** formatting, ESLint, Svelte/TypeScript,
+   Rustfmt, frontend build and portable core tests.
+2. **Windows build and GUI tests:** build the normal executables, run Clippy with
+   all targets/features and warnings denied, run Windows core tests, then execute
+   local-only WebView2 scenarios. Test reports are retained for seven days, even
+   on failure when reports were produced.
+3. **CI gate:** always evaluate both prerequisite results and succeed only when
+   both succeeded. Configure this stable name as the required main-branch check.
+
+No Ares/VPN access, personal SSH credentials, signing keys, release publication,
+or installer execution is part of PR CI. The explicit `--remote` experiment option
+is never invoked by this workflow. The native GUI test build is not distributed
+as a production artifact.
+
+For local validation while an existing preview is running, set
+`CARGO_TARGET_DIR` to a separate directory before `pnpm build` / `pnpm e2e`.
+The helper scripts honor it so validation does not overwrite a running desktop
+executable. The default remains `target/`.
+
+Required-check enforcement is repository configuration, not something a YAML file
+alone can guarantee. The tooling PR must establish green checks before making
+`CI gate` required. PRs created before the workflow was added to main must update
+their base/branch to receive the new checks.

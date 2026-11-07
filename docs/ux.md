@@ -1,0 +1,96 @@
+# SSHPDF UX
+
+One document per window. Every `sshpdf` invocation starts a new window/process;
+there are no tabs. Opening a file through an existing window replaces that
+window's document. Home closes the current source and shows opening actions and
+recents. The other preview windows continue independently.
+
+## Entry points
+
+| Entry | Result |
+| --- | --- |
+| `sshpdf` / desktop shortcut | A new Home window |
+| `sshpdf LOCAL_PATH` | New local preview, saved view restored, watch starts |
+| `sshpdf ALIAS:/absolute/file.pdf` | New remote preview; trust/auth if needed; no browsing |
+| Home or toolbar: Open PDF | Native PDF/all-files chooser; Cancel preserves current state |
+| Open from SSH | Alias/custom host → connect → browse or direct path → preview |
+| Recent local file | Saved absolute path → preview and saved view |
+| Recent remote file | Current profile → auth if necessary → saved path → saved view |
+
+CLI local relative paths resolve in the terminal's current directory. Quote paths
+with spaces. Unknown keys and credentials are handled inside the graphical app.
+
+## Window layout
+
+```text
+SSHPDF / Home      document filename             Open PDF  Open from SSH  Settings
+────────────────────────────────────────────────────────────────────────────────
+Outline  Find    Previous  5 / 12  Next    Zoom  Fit width  Fit page  Rotate  Colors
+────────────────────────────────────────────────────────────────────────────────
+Optional outline   |                   PDF pages
+                   |           continuous vertical scrolling
+────────────────────────────────────────────────────────────────────────────────
+SSH / Local · source path                                           Watching
+```
+
+Dark chrome is the default, with Light and Follow system options. Original PDF
+colors remain the default. Dark pages and Invert are available per document;
+inversion can distort colors in plots/images. Text is selectable; Find, outline,
+page navigation, zoom and rotation are available. Only document pages receive
+page-color transformations.
+
+## Home
+
+Two primary cards: Open PDF and Open PDF from SSH. Recents show filename, Local or
+host alias, shortened path, and date, with Remove and Clear recents controls.
+The empty state explains the opening routes and shows a CLI example. Successful
+rendering adds a recent; failed opens do not. No startup reconnect storm.
+
+## SSH flow
+
+1. Choose a named SSH config alias or Add custom host (hostname, username, port).
+2. Connect using configured agent/identity keys. Missing agent access permits
+   identity/password fallback. Unsupported SSH settings produce actionable errors.
+3. For an unknown host, display endpoint, algorithm and SHA-256 fingerprint.
+   Offer Cancel, Trust once, and Trust and remember. A changed trusted key blocks.
+4. When necessary, show distinct masked account-password/private-key-passphrase
+   prompts. Server keyboard-interactive prompts preserve their labels/echo rules.
+   Secrets are never saved. Cancel terminates the requesting attempt.
+5. Browse over SFTP: absolute path/address input, parent navigation, Refresh,
+   folders first, PDF filter and Show all files. Single click selects; double
+   click navigates/opens. Direct absolute file paths bypass folder selection.
+6. Fetch a complete snapshot, parse/render, restore reading position and watch.
+   The browser's authenticated session moves to the reader.
+
+Permission failures retain browser navigation. An invalid file path must not
+consume the browser session. CLI and recents skip directory browsing entirely.
+SFTP does not implicitly expand `~` or treat punctuation as shell syntax.
+
+## Status and recovery
+
+| State | Reading and recovery behavior |
+| --- | --- |
+| Opening / Connecting | Named source, progress, Close/Home cancels |
+| Watching | Quiet persistent status |
+| Downloading update | Existing preview remains usable |
+| Update ready | Candidate available for frontend validation |
+| Reconnecting | Existing preview retained; reason and Retry |
+| Disconnected | Explicit authentication/trust/cancellation failure; Retry or choose another file |
+| Invalid update | Existing valid canvas retained; next good rebuild recovers |
+
+A reload restores page plus fractional in-page vertical position, zoom and
+rotation. Page count reductions clamp the position. Do not jump to page 1 or blank
+the reader while downloading. Each independent window preserves its own view;
+shared recents remember the most recently saved view for the source.
+
+## Keyboard and preferences
+
+Ctrl+O opens a local file, Ctrl+F finds text, Ctrl+Plus/Minus zoom, Ctrl+W closes the
+current document to Home, and Escape dismisses transient UI. Tab navigation uses
+normal focusable controls. Settings expose theme, polling/verification intervals
+and the PDF size cap. More frequent forced checks trade bandwidth for detection
+latency. PDF page mode and reading position are per-document preferences.
+
+Remaining UX validation includes focus trapping/return in modal flows, richer
+file-browser keyboard interactions, extensive PDF accessibility testing and visual
+polish on more Windows display scales.

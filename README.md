@@ -1,0 +1,101 @@
+# SSHPDF
+
+A Windows desktop PDF reader for local files and PDFs over SSH/SFTP, with live
+updates that preserve reading position.
+
+```powershell
+sshpdf
+sshpdf "C:\papers\main.pdf"
+sshpdf iit-ares:/home/iyildirim/projects/sshpdf/main.pdf
+sshpdf --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
+```
+
+Every invocation opens a **new window and process**, with one document per window.
+`sshpdf.exe` is a small console launcher; `sshpdf-desktop.exe` is the graphical app.
+Keep both executables together. Credentials and host-key decisions appear in the
+app. No remote daemon or filesystem mount is required.
+
+## Development on Windows
+
+Install the Rust MSVC toolchain, Visual Studio C++ build tools, WebView2, Node.js,
+pnpm and Windows OpenSSH. Python 3 is used for test fixtures. This development
+machine uses Rust 1.98.1, Node 24.20.0 and pnpm 10.19.0.
+
+From the repository root:
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Build the desktop app and companion launcher with embedded frontend assets:
+
+```powershell
+pnpm build
+& .\target\debug\sshpdf.exe --help
+& .\target\debug\sshpdf.exe iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf
+```
+
+The debug build produces both executables under `target/debug/`. It does not add
+them to PATH. For the current terminal, optionally use:
+
+```powershell
+$env:PATH = "$PWD\target\debug;$env:PATH"
+sshpdf --help
+```
+
+The launcher looks for the desktop executable beside itself. `SSHPDF_DESKTOP_PATH`
+can explicitly select another desktop executable during development.
+
+`pnpm package` builds a release NSIS installer, including the companion launcher.
+Installer generation and clean-machine installation require separate verification;
+PATH registration is not implemented in the installer yet. No installer has been
+published or installed by this work.
+
+## Checks and built-app tests
+
+```powershell
+pnpm check
+cargo test -p sshpdf-core
+pnpm e2e
+```
+
+Built-app tests compile the explicit Cargo `e2e` feature and exercise the actual
+Windows WebView2 app. They test rendering/text layers, retained page/zoom/scroll,
+invalid-update fallback, a second CLI process/window and recent-file reopening.
+Reports and temporary data are under `.verification/e2e/`. Normal builds disable
+the fixture-writing and test-launch commands.
+
+An optional, explicit test uses the authorized Ares experiment directory:
+
+```powershell
+pnpm e2e --remote
+```
+
+This overwrites only test fixtures under `/home/iyildirim/projects/sshpdf`, opens
+one over native SFTP, then atomically replaces it with different content with the
+same size and mtime to test forced verification. It does not require TeX. Do not
+run this option against a host/directory you have not authorized for experiments.
+Default tests make no personal remote connections.
+
+## Current behavior
+
+- Home with native local opening, SSH profiles/custom host, and removable recents.
+- Continuous PDF.js viewer with selectable text, search, outline, navigation,
+  zoom/fit, rotation and Original/Dark/Invert page modes.
+- Local directory watching with polling fallback, remote metadata polling and
+  periodic content verification, bounded transfers and immutable snapshots.
+- Native SSH keys, Windows agent, password and keyboard-interactive support;
+  asynchronous trust/credential prompts; no persisted secrets.
+- SFTP browsing/direct paths and direct CLI/recent reopening.
+- Separate preview processes with locked atomic settings/recents and leased caches.
+
+Known limits include advanced OpenSSH routing/certificates/GSSAPI, modal focus and
+accessibility polish, external PDF links (disabled), large-document benchmarks,
+installer/PATH integration and full clean-machine validation. The real latexmk
+workflow remains untested because TeX tools were absent on the experiment host.
+See the [SSH matrix](docs/ssh-support-matrix.md) for supported versus tested paths.
+
+See [architecture](docs/architecture.md), [UX flows](docs/ux.md),
+[security boundaries](docs/security.md), and [verification](docs/verification.md).
+The original experiments remain under `tools/`; they are not the production app.

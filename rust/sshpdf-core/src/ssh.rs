@@ -16,6 +16,9 @@ use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+#[cfg(test)]
+pub(crate) mod test_server;
+
 pub fn home() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -328,7 +331,42 @@ pub struct Session {
     handle: client::Handle<Handler>,
     pub config: Config,
 }
+
+fn transport_failure(error: &anyhow::Error) -> bool {
+    use russh_sftp::{client::error::Error as SftpError, protocol::StatusCode};
+    fn is_transport(cause: &(dyn std::error::Error + 'static)) -> bool {
+        if let Some(error) = cause.downcast_ref::<SftpError>() {
+            return match error {
+                SftpError::Status(status) => matches!(
+                    status.status_code,
+                    StatusCode::NoConnection | StatusCode::ConnectionLost | StatusCode::BadMessage
+                ),
+                _ => true,
+            };
+        }
+        if let Some(error) = cause.downcast_ref::<std::io::Error>() {
+            // std::io::Error does not expose its boxed error itself through source().
+            return error.get_ref().is_some_and(|inner| is_transport(inner))
+                || matches!(
+                    error.kind(),
+                    std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionAborted
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::NotConnected
+                        | std::io::ErrorKind::UnexpectedEof
+                        | std::io::ErrorKind::TimedOut
+                );
+        }
+        cause.is::<russh::Error>()
+    }
+    error.chain().any(is_transport)
+}
+
 impl Session {
+    pub fn needs_reconnect(&self, error: &anyhow::Error) -> bool {
+        self.handle.is_closed() || transport_failure(error)
+    }
+
     pub async fn connect(
         target: &Target,
         owner: &str,
@@ -627,6 +665,42 @@ impl Session {
 mod tests {
     use super::*;
     use russh::{MethodSet, server};
+
+    #[test]
+    fn file_errors_do_not_require_reauthentication() {
+        use russh_sftp::{
+            client::error::Error as SftpError,
+            protocol::{Status, StatusCode},
+        };
+        for code in [
+            StatusCode::NoSuchFile,
+            StatusCode::PermissionDenied,
+            StatusCode::Failure,
+        ] {
+            let error = anyhow::Error::new(SftpError::Status(Status {
+                id: 1,
+                status_code: code,
+                error_message: "fixture".into(),
+                language_tag: "en".into(),
+            }))
+            .context("remote stat failed");
+            assert!(!transport_failure(&error));
+        }
+        assert!(!transport_failure(&anyhow::anyhow!(
+            "PDF changed during transfer"
+        )));
+        assert!(!transport_failure(&anyhow::anyhow!(
+            "Waiting for the PDF rebuild to settle"
+        )));
+        assert!(transport_failure(&anyhow::Error::new(SftpError::Timeout)));
+        assert!(transport_failure(&anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "fixture disconnected",
+        ))));
+        assert!(transport_failure(&anyhow::Error::new(
+            std::io::Error::other(SftpError::IO("closed".into()))
+        )));
+    }
 
     #[test]
     fn configured_kex_order_and_exclusions_are_preserved() {

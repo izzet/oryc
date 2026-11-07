@@ -59,7 +59,7 @@
         }}
         class="form-stack"
       >
-        {#each challenge.prompts as prompt, index}<label
+        {#each challenge.prompts as prompt, index (index)}<label
             >{prompt.label}<input
               type={prompt.echo ? 'text' : 'password'}
               bind:value={values[index]}

@@ -153,7 +153,8 @@ export class Reader {
         const finish = (event: { pageNumber: number; error?: Error }) => {
           if (event.pageNumber === pageNumber) {
             bus.off('pagerendered', finish);
-            event.error ? reject(event.error) : resolve();
+            if (event.error) reject(event.error);
+            else resolve();
           }
         };
         bus.on('pagerendered', finish);

@@ -44,11 +44,10 @@ impl Cache {
                 .read(true)
                 .write(true)
                 .open(path.join("lease"))
+                && lease.try_lock().is_ok()
             {
-                if lease.try_lock().is_ok() {
-                    drop(lease);
-                    let _ = std::fs::remove_dir_all(path);
-                }
+                drop(lease);
+                let _ = std::fs::remove_dir_all(path);
             }
         }
         let path = root.join(format!("session-{}", uuid::Uuid::new_v4()));

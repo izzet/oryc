@@ -7,15 +7,15 @@ recents. The other preview windows continue independently.
 
 ## Entry points
 
-| Entry | Result |
-| --- | --- |
-| `sshpdf` / desktop shortcut | A new Home window |
-| `sshpdf LOCAL_PATH` | New local preview, saved view restored, watch starts |
-| `sshpdf ALIAS:/absolute/file.pdf` | New remote preview; trust/auth if needed; no browsing |
-| Home or toolbar: Open PDF | Native PDF/all-files chooser; Cancel preserves current state |
-| Open from SSH | Alias/custom host → connect → browse or direct path → preview |
-| Recent local file | Saved absolute path → preview and saved view |
-| Recent remote file | Current profile → auth if necessary → saved path → saved view |
+| Entry                             | Result                                                        |
+| --------------------------------- | ------------------------------------------------------------- |
+| `sshpdf` / desktop shortcut       | A new Home window                                             |
+| `sshpdf LOCAL_PATH`               | New local preview, saved view restored, watch starts          |
+| `sshpdf ALIAS:/absolute/file.pdf` | New remote preview; trust/auth if needed; no browsing         |
+| Home or toolbar: Open PDF         | Native PDF/all-files chooser; Cancel preserves current state  |
+| Open from SSH                     | Alias/custom host → connect → browse or direct path → preview |
+| Recent local file                 | Saved absolute path → preview and saved view                  |
+| Recent remote file                | Current profile → auth if necessary → saved path → saved view |
 
 CLI local relative paths resolve in the terminal's current directory. Quote paths
 with spaces. Unknown keys and credentials are handled inside the graphical app.
@@ -68,15 +68,15 @@ SFTP does not implicitly expand `~` or treat punctuation as shell syntax.
 
 ## Status and recovery
 
-| State | Reading and recovery behavior |
-| --- | --- |
-| Opening / Connecting | Named source, progress, Close/Home cancels |
-| Watching | Quiet persistent status |
-| Downloading update | Existing preview remains usable |
-| Update ready | Candidate available for frontend validation |
-| Reconnecting | Existing preview retained; reason and Retry |
-| Disconnected | Explicit authentication/trust/cancellation failure; Retry or choose another file |
-| Invalid update | Existing valid canvas retained; next good rebuild recovers |
+| State                | Reading and recovery behavior                                                    |
+| -------------------- | -------------------------------------------------------------------------------- |
+| Opening / Connecting | Named source, progress, Close/Home cancels                                       |
+| Watching             | Quiet persistent status                                                          |
+| Downloading update   | Existing preview remains usable                                                  |
+| Update ready         | Candidate available for frontend validation                                      |
+| Reconnecting         | Existing preview retained; reason and Retry                                      |
+| Disconnected         | Explicit authentication/trust/cancellation failure; Retry or choose another file |
+| Invalid update       | Existing valid canvas retained; next good rebuild recovers                       |
 
 A reload restores page plus fractional in-page vertical position, zoom and
 rotation. Page count reductions clamp the position. Do not jump to page 1 or blank

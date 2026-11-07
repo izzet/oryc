@@ -39,8 +39,7 @@ export async function verify(plan: Plan) {
     el.value = value;
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  const live = `${plan.directory}/live.pdf`,
-    second = `${plan.directory}/second.pdf`;
+  const live = `${plan.directory}/live.pdf`;
   try {
     if (plan.child) {
       await until(
@@ -272,7 +271,7 @@ export async function verify(plan: Plan) {
     }
     if (plan.remote) {
       await progress('Opening real SSH fixture');
-      const remote = await invoke<string>('open_document', {
+      await invoke<string>('open_document', {
         target: {
           kind: 'remote',
           host: 'iit-ares',

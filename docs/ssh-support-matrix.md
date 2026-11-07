@@ -3,6 +3,18 @@
 Production transport: russh 0.65.1 + russh-sftp 3.0.1, pinned by root Cargo.lock.
 The app uses SFTP for document access and never executes remote shell commands.
 
+Key exchange follows the effective `KexAlgorithms` order returned by `ssh -G`,
+intersected with russh's default algorithms plus `ecdh-sha2-nistp256`,
+`ecdh-sha2-nistp384`, and `ecdh-sha2-nistp521`. Unsupported algorithms are skipped;
+an empty intersection is rejected. SHA-1 key exchanges and `none` are not enabled.
+If OpenSSH is unavailable for an explicit-user connection, russh defaults apply.
+Protocol extension and strict key-exchange markers are retained independently of
+the host's algorithm list. A local native SSH regression test verifies that each
+NIST curve reaches password authentication with a pinned server key. A manual
+probe using the production connection code also reached a remote server's password
+challenge and was cancelled without submitting credentials. Actual token
+authentication and PDF access still require verification in the app.
+
 | Capability                                                           | Implementation / verification                                                                                                                             |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Direct SSH alias resolution                                          | Local `ssh -G`; actual iit-ares opened and rendered in Windows app                                                                                        |

@@ -11,8 +11,8 @@ If OpenSSH is unavailable for an explicit-user connection, russh defaults apply.
 Protocol extension and strict key-exchange markers are retained independently of
 the host's algorithm list. A local native SSH regression test verifies that each
 NIST curve reaches password authentication with a pinned server key. A manual
-probe using the production connection code also reached Corona's password
-challenge and was cancelled without submitting credentials. Actual LLNL token
+probe using the production connection code also reached a remote server's password
+challenge and was cancelled without submitting credentials. Actual token
 authentication and PDF access still require verification in the app.
 
 | Capability                                                           | Implementation / verification                                                                                                                             |

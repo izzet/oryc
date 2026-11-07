@@ -103,6 +103,7 @@ export class Reader {
       eventBus: bus,
       linkService: link,
       findController: find,
+      removePageBorders: true,
       annotationMode: 1,
       annotationEditorMode: -1,
       enableAutoLinking: false,
@@ -193,6 +194,27 @@ export class Reader {
       });
       bus.on('pagechanging', this.viewListener);
       bus.on('scalechanging', this.viewListener);
+      // Fit modes follow the reading area's size, including outline and window changes.
+      let resizeFrame = 0;
+      const resize = new ResizeObserver(() => {
+        cancelAnimationFrame(resizeFrame);
+        resizeFrame = requestAnimationFrame(() => {
+          if (abort.signal.aborted) return;
+          const zoom = viewer.currentScaleValue;
+          if (['page-width', 'page-fit', 'page-height', 'auto'].includes(zoom))
+            viewer.currentScaleValue = zoom;
+          viewer.update();
+        });
+      });
+      resize.observe(container);
+      abort.signal.addEventListener(
+        'abort',
+        () => {
+          resize.disconnect();
+          cancelAnimationFrame(resizeFrame);
+        },
+        { once: true },
+      );
       committed = true;
       if (old) {
         old.viewer.setDocument(null as unknown as PDFDocumentProxy);

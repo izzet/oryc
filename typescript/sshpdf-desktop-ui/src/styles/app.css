@@ -420,12 +420,15 @@ button {
   opacity: 0;
   pointer-events: none;
 }
-.pdfViewer {
-  padding: 18px 0 !important;
+.pdf-host .pdfViewer {
+  padding: 0;
 }
-.pdfViewer .page {
-  margin-bottom: 18px !important;
-  box-shadow: 0 3px 20px #0004;
+.pdf-host .pdfViewer.removePageBorders .page {
+  margin: 0 auto 4px;
+  box-shadow: none;
+}
+.pdf-host .pdfViewer.removePageBorders .page:last-child {
+  margin-bottom: 0;
 }
 .inverted .page {
   filter: invert(1) hue-rotate(180deg);

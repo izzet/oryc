@@ -79,6 +79,49 @@ export async function verify(plan: Plan) {
       document.querySelectorAll('.textLayer').length > 0,
       'Selectable PDF text layer rendered',
     );
+    const fitWidth = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Fit width',
+    )!;
+    fitWidth.click();
+    const readingArea = document.querySelector<HTMLDivElement>(
+      '.pdf-scroller:not(.staged)',
+    )!;
+    const firstPage = readingArea.querySelector<HTMLElement>('.page')!;
+    const nextPage = firstPage.nextElementSibling as HTMLElement;
+    const fitsWidth = () =>
+      Math.abs(
+        firstPage.getBoundingClientRect().width - readingArea.clientWidth,
+      ) <= 2 && readingArea.scrollWidth <= readingArea.clientWidth + 1;
+    await until(fitsWidth, 'seamless fit width');
+    const pageGap =
+      nextPage.getBoundingClientRect().top -
+      firstPage.getBoundingClientRect().bottom;
+    check(
+      pageGap >= 3 &&
+        pageGap <= 5 &&
+        getComputedStyle(firstPage).borderTopWidth === '0px' &&
+        getComputedStyle(firstPage).boxShadow === 'none',
+      'Continuous pages fill the reading width with a small gap and no borders or shadows',
+    );
+    const outlineToggle = document.querySelector<HTMLButtonElement>(
+      'button[title="Document outline"]',
+    )!;
+    const fullWidth = firstPage.getBoundingClientRect().width;
+    outlineToggle.click();
+    await until(
+      () =>
+        fitsWidth() &&
+        firstPage.getBoundingClientRect().width < fullWidth - 100,
+      'fit width with outline open',
+    );
+    outlineToggle.click();
+    await until(
+      () =>
+        fitsWidth() &&
+        Math.abs(firstPage.getBoundingClientRect().width - fullWidth) <= 2,
+      'fit width with outline closed',
+    );
+    check(true, 'Fit width follows reading-area resizing');
     input('Zoom percent', '135');
     await wait(250);
     input('Page number', '5');

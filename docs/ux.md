@@ -34,8 +34,10 @@ SSH / Local · source path                                           Watching
 ```
 
 Dark chrome is the default, with Light and Follow system options. Original PDF
-colors remain the default. Dark pages and Invert are available per document;
-inversion can distort colors in plots/images. Text is selectable; Find, outline,
+colors remain the default. The PDF appearance selector offers Document colors
+(preserve the PDF), Dark background (dark background and light text), and Inverted
+colors (invert the rendered pages; plot/image colors can be distorted). This is
+saved per document, separately from the global App theme. Text is selectable; Find, outline,
 page navigation, zoom and rotation are available. Only document pages receive
 page-color transformations.
 

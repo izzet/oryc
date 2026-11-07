@@ -1,0 +1,208 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use sshpdf_core::{App as Core, Browser, RemoteEntry, Settings, State, Target, View};
+use std::{path::Path, sync::Arc};
+use tauri::{Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
+mod verification;
+
+type Service = Arc<Core>;
+#[tauri::command]
+fn release_snapshot(
+    id: String,
+    snapshot: String,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    service.release(&id, &snapshot).map_err(error)
+}
+fn error(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+#[tauri::command]
+fn state(service: tauri::State<Service>) -> State {
+    service.state()
+}
+#[tauri::command]
+async fn open_document(
+    target: Target,
+    service: tauri::State<'_, Service>,
+) -> Result<String, String> {
+    service.open(target).map_err(error)
+}
+#[tauri::command]
+fn close_document(id: String, service: tauri::State<Service>) -> Result<(), String> {
+    service.close(&id).map_err(error)
+}
+#[tauri::command]
+fn retry(id: String, service: tauri::State<Service>) -> Result<(), String> {
+    service.retry(&id).map_err(error)
+}
+#[tauri::command]
+async fn snapshot(
+    id: String,
+    snapshot: String,
+    service: tauri::State<'_, Service>,
+) -> Result<tauri::ipc::Response, String> {
+    service
+        .snapshot(&id, &snapshot)
+        .await
+        .map(tauri::ipc::Response::new)
+        .map_err(error)
+}
+#[tauri::command]
+fn acknowledge(
+    id: String,
+    generation: u64,
+    snapshot: String,
+    success: bool,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    service
+        .acknowledge(&id, generation, &snapshot, success)
+        .map_err(error)
+}
+#[tauri::command]
+fn update_view(id: String, view: View, service: tauri::State<Service>) -> Result<(), String> {
+    service.update_view(&id, view).map_err(error)
+}
+#[tauri::command]
+fn remove_recent(id: Option<String>, service: tauri::State<Service>) {
+    service.remove_recent(id.as_deref());
+}
+#[tauri::command]
+fn update_settings(settings: Settings, service: tauri::State<Service>) -> Result<(), String> {
+    service.settings(settings).map_err(error)
+}
+#[tauri::command]
+fn list_hosts() -> Vec<String> {
+    sshpdf_core::ssh::aliases()
+}
+#[tauri::command]
+fn respond_auth(
+    id: String,
+    values: Option<Vec<String>>,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    service.broker.respond(&id, values).map_err(error)
+}
+#[tauri::command]
+async fn connect_browser(
+    id: String,
+    target: Target,
+    service: tauri::State<'_, Service>,
+) -> Result<Browser, String> {
+    service.connect_browser(id, target).await.map_err(error)
+}
+#[tauri::command]
+async fn list_directory(
+    id: String,
+    path: String,
+    service: tauri::State<'_, Service>,
+) -> Result<Vec<RemoteEntry>, String> {
+    service.list_directory(&id, &path).await.map_err(error)
+}
+#[tauri::command]
+async fn open_browsed(
+    id: String,
+    path: String,
+    service: tauri::State<'_, Service>,
+) -> Result<String, String> {
+    service.open_browsed(&id, &path).await.map_err(error)
+}
+#[tauri::command]
+async fn cancel_operation(id: String, service: tauri::State<'_, Service>) -> Result<(), String> {
+    service.cancel_operation(&id).await;
+    Ok(())
+}
+#[tauri::command]
+async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Open PDF")
+        .add_filter("PDF documents", &["pdf"])
+        .add_filter("All files", &["*"])
+        .pick_file(move |path| {
+            let _ = tx.send(path.map(|p| p.to_string()));
+        });
+    rx.await.map_err(error)
+}
+
+fn anyhow_error(message: &str) -> String {
+    message.into()
+}
+fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
+    let Some(service) = app.try_state::<Service>() else {
+        return;
+    };
+    let mut args = args.into_iter().skip(1);
+    let Some(first) = args.next() else {
+        return;
+    };
+    let target = if first == "--open-json" {
+        args.next()
+            .ok_or_else(|| anyhow_error("Missing launch request"))
+            .and_then(|value| serde_json::from_str::<Target>(&value).map_err(|e| e.to_string()))
+    } else {
+        sshpdf_core::launch::parse(&first, Path::new(cwd)).map_err(|e| e.to_string())
+    };
+    if let Err(error) = target.and_then(|target| service.open(target).map_err(|e| e.to_string())) {
+        service.launch_error(error);
+    }
+}
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let notify = Arc::new(move || {
+                let _ = handle.emit("state-changed", ());
+            });
+            let mut config = app.path().app_config_dir()?;
+            let mut cache = app.path().app_cache_dir()?;
+            #[cfg(debug_assertions)]
+            if let Some(path) = std::env::var_os("SSHPDF_TEST_DATA_DIR") {
+                config = std::path::PathBuf::from(path);
+                cache = config.join("cache");
+            }
+            let service = Core::new(config, cache, notify)?;
+            app.manage(service);
+            let args = std::env::args().collect();
+            let cwd = std::env::current_dir()?;
+            // Core tasks run on Tauri's async runtime, including startup launches.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                route(&handle, args, &cwd.to_string_lossy());
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            state,
+            open_document,
+            close_document,
+            retry,
+            snapshot,
+            release_snapshot,
+            acknowledge,
+            update_view,
+            remove_recent,
+            update_settings,
+            list_hosts,
+            respond_auth,
+            connect_browser,
+            list_directory,
+            open_browsed,
+            cancel_operation,
+            choose_local,
+            verification::test_plan,
+            verification::test_step,
+            verification::test_child_report
+        ])
+        .build(tauri::generate_context!())
+        .expect("Could not start SSHPDF")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Service>().shutdown();
+            }
+        });
+}

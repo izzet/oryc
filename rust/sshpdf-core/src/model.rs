@@ -1,0 +1,166 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Target {
+    Local {
+        path: String,
+    },
+    Remote {
+        host: String,
+        path: String,
+        #[serde(default)]
+        user: Option<String>,
+        #[serde(default)]
+        port: Option<u16>,
+    },
+}
+impl Target {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Local { path } | Self::Remote { path, .. } => path,
+        }
+    }
+    pub fn label(&self) -> String {
+        match self {
+            Self::Local { .. } => "Local".into(),
+            Self::Remote { host, .. } => host.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct View {
+    pub page: u32,
+    pub fraction: f64,
+    pub zoom: String,
+    pub rotation: u16,
+    pub color: String,
+}
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            fraction: 0.,
+            zoom: "page-width".into(),
+            rotation: 0,
+            color: "original".into(),
+        }
+    }
+}
+impl View {
+    pub fn sanitize(mut self) -> Self {
+        self.page = self.page.max(1);
+        self.fraction = if self.fraction.is_finite() {
+            self.fraction.clamp(0., 1.)
+        } else {
+            0.
+        };
+        self.rotation = (self.rotation / 90 % 4) * 90;
+        if !["page-width", "page-fit"].contains(&self.zoom.as_str())
+            && !self
+                .zoom
+                .parse::<f64>()
+                .is_ok_and(|s| s.is_finite() && (0.25..=5.).contains(&s))
+        {
+            self.zoom = "page-width".into();
+        }
+        if !["original", "dark", "invert"].contains(&self.color.as_str()) {
+            self.color = "original".into();
+        }
+        self
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Recent {
+    pub id: String,
+    pub target: Target,
+    pub name: String,
+    pub opened: u64,
+    pub view: View,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub poll_ms: u64,
+    pub verify_ms: u64,
+    pub max_mb: u64,
+    pub theme: String,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            poll_ms: 1000,
+            verify_ms: 15000,
+            max_mb: 250,
+            theme: "dark".into(),
+        }
+    }
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Store {
+    pub schema_version: u32,
+    pub settings: Settings,
+    pub recents: Vec<Recent>,
+}
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            settings: Settings::default(),
+            recents: vec![],
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub struct DocumentInfo {
+    pub id: String,
+    pub target: Target,
+    pub name: String,
+    pub status: String,
+    pub detail: String,
+    pub generation: u64,
+    pub revision: u64,
+    pub snapshot: Option<String>,
+    pub confirmed: Option<String>,
+    pub view: View,
+}
+#[derive(Clone, Serialize)]
+pub struct Prompt {
+    pub label: String,
+    pub echo: bool,
+}
+#[derive(Clone, Serialize)]
+pub struct Challenge {
+    pub id: String,
+    pub owner: String,
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    pub prompts: Vec<Prompt>,
+}
+#[derive(Clone, Serialize)]
+pub struct RemoteEntry {
+    pub name: String,
+    pub path: String,
+    pub directory: bool,
+    pub size: Option<u64>,
+}
+#[derive(Clone, Serialize)]
+pub struct Browser {
+    pub id: String,
+    pub host: String,
+    pub path: String,
+}
+#[derive(Clone, Serialize)]
+pub struct State {
+    pub document: Option<DocumentInfo>,
+    pub challenges: Vec<Challenge>,
+    pub recents: Vec<Recent>,
+    pub settings: Settings,
+    pub warning: Option<String>,
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SSHPDF",
+  "version": "0.1.0",
+  "identifier": "dev.sshpdf.desktop",
+  "build": {
+    "beforeDevCommand": { "script": "pnpm ui:dev", "cwd": "../.." },
+    "beforeBuildCommand": { "script": "pnpm ui:build", "cwd": "../.." },
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../../typescript/sshpdf-desktop-ui/dist"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "SSHPDF", "width": 1240, "height": 900, "minWidth": 760, "minHeight": 560, "dragDropEnabled": true }],
+    "security": { "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; font-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "shortDescription": "Live PDF previews over SSH",
+    "icon": ["icons/icon.ico"],
+    "externalBin": ["binaries/sshpdf"],
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

@@ -1,0 +1,767 @@
+use crate::{
+    auth::{Broker, Changed},
+    ssh::Session,
+    *,
+};
+use anyhow::{Context, Result, ensure};
+use notify::Watcher;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::AsyncReadExt,
+    sync::{Mutex as AsyncMutex, Notify, Semaphore},
+};
+use tokio_util::sync::CancellationToken;
+
+struct Snapshot {
+    path: PathBuf,
+    hash: [u8; 32],
+    leases: u32,
+    valid: Option<bool>,
+}
+struct Document {
+    info: Mutex<DocumentInfo>,
+    snapshots: Mutex<HashMap<String, Snapshot>>,
+    cache: tempfile::TempDir,
+    cancel: CancellationToken,
+    wake: Arc<Notify>,
+    retry: Notify,
+    session: AsyncMutex<Option<Session>>,
+}
+struct BrowseSession {
+    target: Target,
+    session: AsyncMutex<Option<Session>>,
+    cancel: CancellationToken,
+}
+pub struct App {
+    documents: Mutex<Vec<Arc<Document>>>,
+    store: Mutex<Store>,
+    browsers: Mutex<HashMap<String, Arc<BrowseSession>>>,
+    attempts: Mutex<HashMap<String, CancellationToken>>,
+    warning: Mutex<Option<String>>,
+    writable: bool,
+    config_file: PathBuf,
+    cache_dir: PathBuf,
+    _cache: crate::cache::Cache,
+    trust_file: PathBuf,
+    pub broker: Arc<Broker>,
+    changed: Changed,
+    transfers: Semaphore,
+}
+impl App {
+    pub fn new(config_dir: PathBuf, cache_dir: PathBuf, changed: Changed) -> Result<Arc<Self>> {
+        std::fs::create_dir_all(&config_dir)?;
+        std::fs::create_dir_all(&cache_dir)?;
+        let config_file = config_dir.join("settings.json");
+        let (store, warning, writable) = match persistence::load(&config_file) {
+            Ok(store) => (store, None, true),
+            Err(e) => (
+                Store::default(),
+                Some(format!(
+                    "Settings could not be loaded; using defaults without overwriting the file: {e}"
+                )),
+                false,
+            ),
+        };
+        let cache = crate::cache::Cache::new(&cache_dir)?;
+        let cache_dir = cache.path.clone();
+        Ok(Arc::new(Self {
+            documents: Mutex::new(vec![]),
+            store: Mutex::new(store),
+            browsers: Mutex::new(HashMap::new()),
+            attempts: Mutex::new(HashMap::new()),
+            warning: Mutex::new(warning),
+            writable,
+            config_file,
+            cache_dir,
+            _cache: cache,
+            trust_file: config_dir.join("known_hosts"),
+            broker: Arc::new(Broker::new(changed.clone())),
+            changed,
+            transfers: Semaphore::new(2),
+        }))
+    }
+    pub fn state(&self) -> State {
+        if self.writable {
+            if let Ok(store) = persistence::load(&self.config_file) {
+                *self.store.lock().unwrap() = store;
+            }
+        }
+        let document = self
+            .documents
+            .lock()
+            .unwrap()
+            .first()
+            .map(|d| d.info.lock().unwrap().clone());
+        let store = self.store.lock().unwrap();
+        State {
+            document,
+            challenges: self.broker.list(),
+            recents: store.recents.clone(),
+            settings: store.settings.clone(),
+            warning: self.warning.lock().unwrap().clone(),
+        }
+    }
+    fn mutate_store(&self, mutate: impl FnOnce(&mut Store)) {
+        if !self.writable {
+            return;
+        }
+        match persistence::update(&self.config_file, mutate) {
+            Ok(store) => *self.store.lock().unwrap() = store,
+            Err(error) => {
+                *self.warning.lock().unwrap() = Some(format!("Could not save preferences: {error}"))
+            }
+        }
+    }
+    pub fn launch_error(&self, message: String) {
+        *self.warning.lock().unwrap() = Some(message);
+        (self.changed)();
+    }
+    fn document(&self, id: &str) -> Result<Arc<Document>> {
+        self.documents
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|d| d.info.lock().unwrap().id == id)
+            .cloned()
+            .context("This document has been closed")
+    }
+    pub fn open(self: &Arc<Self>, mut target: Target) -> Result<String> {
+        self.open_with_session(&mut target, None)
+    }
+    fn open_with_session(
+        self: &Arc<Self>,
+        target: &mut Target,
+        session: Option<Session>,
+    ) -> Result<String> {
+        match target {
+            Target::Local { path } => {
+                if let Ok(canonical) = std::fs::canonicalize(&*path) {
+                    *path = canonical.to_string_lossy().into_owned();
+                }
+            }
+            Target::Remote { host, path, .. } => {
+                launch::validate_host(host)?;
+                ensure!(
+                    path.starts_with('/') && !path.contains('\0'),
+                    "Use an absolute remote file path"
+                );
+            }
+        }
+        if let Some(existing) = self
+            .documents
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|d| d.info.lock().unwrap().target == *target)
+        {
+            let id = existing.info.lock().unwrap().id.clone();
+            (self.changed)();
+            return Ok(id);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let view = self
+            .store
+            .lock()
+            .unwrap()
+            .recents
+            .iter()
+            .find(|r| r.target == *target)
+            .map(|r| r.view.clone())
+            .unwrap_or_default()
+            .sanitize();
+        let name = target
+            .path()
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("PDF")
+            .to_owned();
+        let document = Arc::new(Document {
+            info: Mutex::new(DocumentInfo {
+                id: id.clone(),
+                target: target.clone(),
+                name,
+                status: "opening".into(),
+                detail: String::new(),
+                generation: 1,
+                revision: 0,
+                snapshot: None,
+                confirmed: None,
+                view,
+            }),
+            snapshots: Mutex::new(HashMap::new()),
+            cache: tempfile::tempdir_in(&self.cache_dir)?,
+            cancel: CancellationToken::new(),
+            wake: Arc::new(Notify::new()),
+            retry: Notify::new(),
+            session: AsyncMutex::new(session),
+        });
+        {
+            let mut documents = self.documents.lock().unwrap();
+            for old in documents.drain(..) {
+                old.cancel.cancel();
+                self.broker.cancel(&old.info.lock().unwrap().id);
+            }
+            documents.push(document.clone());
+        }
+        let app = self.clone();
+        tokio::spawn(async move {
+            app.watch(document).await;
+        });
+        (self.changed)();
+        Ok(id)
+    }
+    pub fn close(&self, id: &str) -> Result<()> {
+        let mut documents = self.documents.lock().unwrap();
+        let index = documents
+            .iter()
+            .position(|d| d.info.lock().unwrap().id == id)
+            .context("Document already closed")?;
+        let doc = documents.remove(index);
+        doc.cancel.cancel();
+        self.broker.cancel(id);
+        drop(documents);
+        (self.changed)();
+        Ok(())
+    }
+    pub fn retry(&self, id: &str) -> Result<()> {
+        let doc = self.document(id)?;
+        doc.retry.notify_one();
+        doc.wake.notify_one();
+        Ok(())
+    }
+    pub fn update_view(&self, id: &str, view: View) -> Result<()> {
+        let doc = self.document(id)?;
+        let mut info = doc.info.lock().unwrap();
+        info.view = view.sanitize();
+        let target = info.target.clone();
+        let view = info.view.clone();
+        drop(info);
+        self.mutate_store(|store| {
+            if let Some(recent) = store.recents.iter_mut().find(|r| r.target == target) {
+                recent.view = view;
+            }
+        });
+        Ok(())
+    }
+    pub fn remove_recent(&self, id: Option<&str>) {
+        self.mutate_store(|store| store.recents.retain(|r| id.is_some_and(|id| r.id != id)));
+        (self.changed)();
+    }
+    pub fn settings(&self, settings: Settings) -> Result<()> {
+        ensure!(
+            (500..=10000).contains(&settings.poll_ms)
+                && (5000..=300000).contains(&settings.verify_ms)
+                && (1..=2048).contains(&settings.max_mb),
+            "Invalid update interval or size limit"
+        );
+        ensure!(
+            ["dark", "light", "system"].contains(&settings.theme.as_str()),
+            "Invalid theme"
+        );
+        self.mutate_store(|store| store.settings = settings);
+        (self.changed)();
+        Ok(())
+    }
+    pub async fn snapshot(&self, id: &str, snapshot: &str) -> Result<Vec<u8>> {
+        let doc = self.document(id)?;
+        // Read while holding the snapshot registry lock, so retirement cannot race this read.
+        let mut snapshots = doc.snapshots.lock().unwrap();
+        let snapshot = snapshots
+            .get_mut(snapshot)
+            .context("Snapshot expired; retry the current revision")?;
+        let bytes = std::fs::read(&snapshot.path)?;
+        snapshot.leases += 1;
+        Ok(bytes)
+    }
+    pub fn release(&self, id: &str, snapshot: &str) -> Result<()> {
+        let doc = self.document(id)?;
+        if let Some(s) = doc.snapshots.lock().unwrap().get_mut(snapshot) {
+            s.leases = s.leases.saturating_sub(1);
+        }
+        Ok(())
+    }
+    pub fn acknowledge(
+        &self,
+        id: &str,
+        generation: u64,
+        snapshot: &str,
+        success: bool,
+    ) -> Result<()> {
+        let doc = self.document(id)?;
+        let mut info = doc.info.lock().unwrap();
+        ensure!(info.generation == generation, "Stale document generation");
+        ensure!(
+            doc.snapshots.lock().unwrap().contains_key(snapshot),
+            "Snapshot has expired"
+        );
+        if let Some(s) = doc.snapshots.lock().unwrap().get_mut(snapshot) {
+            s.leases = s.leases.saturating_sub(1);
+            s.valid = Some(success);
+        }
+        let first_render = info.confirmed.is_none();
+        if success {
+            info.confirmed = Some(snapshot.into());
+            if info.snapshot.as_deref() == Some(snapshot) {
+                info.status = "watching".into();
+                info.detail.clear();
+            }
+        } else if info.snapshot.as_deref() == Some(snapshot) {
+            info.status = "error".into();
+            info.detail = "The updated PDF could not be rendered. Keeping the previous preview; waiting for a good rebuild.".into();
+            info.snapshot = info.confirmed.clone();
+        }
+        // Retain a few recent immutable revisions for a frontend staging concurrently with a fetch.
+        Self::retire(&doc, &info);
+        let recorded = info.clone();
+        drop(info);
+        if success {
+            self.mutate_store(|store| {
+                let existing = store
+                    .recents
+                    .iter()
+                    .find(|r| r.target == recorded.target)
+                    .cloned();
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let recent = Recent {
+                    id: existing
+                        .as_ref()
+                        .map(|r| r.id.clone())
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                    target: recorded.target.clone(),
+                    name: recorded.name.clone(),
+                    opened: if first_render {
+                        now
+                    } else {
+                        existing.as_ref().map(|r| r.opened).unwrap_or(now)
+                    },
+                    view: recorded.view.clone(),
+                };
+                store.recents.retain(|r| r.target != recorded.target);
+                store.recents.push(recent);
+                store.recents.sort_by_key(|r| std::cmp::Reverse(r.opened));
+                store.recents.truncate(30);
+            });
+        }
+        (self.changed)();
+        Ok(())
+    }
+    fn retire(doc: &Document, info: &DocumentInfo) {
+        let mut snapshots = doc.snapshots.lock().unwrap();
+        if snapshots.len() <= 4 {
+            return;
+        }
+        let remove: Vec<_> = snapshots
+            .iter()
+            .filter(|(id, s)| {
+                s.leases == 0
+                    && Some(id.as_str()) != info.snapshot.as_deref()
+                    && Some(id.as_str()) != info.confirmed.as_deref()
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in remove {
+            if let Some(old) = snapshots.remove(&id) {
+                let _ = std::fs::remove_file(old.path);
+            }
+        }
+    }
+    fn status(&self, doc: &Document, status: &str, detail: String) {
+        if doc.cancel.is_cancelled() {
+            return;
+        }
+        let mut info = doc.info.lock().unwrap();
+        if info.status == status && info.detail == detail {
+            return;
+        }
+        info.status = status.into();
+        info.detail = detail;
+        drop(info);
+        (self.changed)();
+    }
+    async fn session<'a>(
+        &self,
+        doc: &'a Document,
+        target: &Target,
+    ) -> Result<tokio::sync::MutexGuard<'a, Option<Session>>> {
+        let mut session = doc.session.lock().await;
+        if session.is_none() {
+            self.status(doc, "connecting", "Connecting securely over SSH".into());
+            let id = doc.info.lock().unwrap().id.clone();
+            *session = Some(
+                Session::connect(
+                    target,
+                    &id,
+                    self.broker.clone(),
+                    self.trust_file.clone(),
+                    &doc.cancel,
+                )
+                .await?,
+            );
+        }
+        Ok(session)
+    }
+    async fn metadata(&self, doc: &Document, target: &Target) -> Result<(u64, u64)> {
+        match target {
+            Target::Local { path } => {
+                let meta = tokio::fs::metadata(path)
+                    .await
+                    .context("Local file is unavailable")?;
+                ensure!(meta.is_file(), "Select a regular PDF file");
+                Ok((
+                    meta.len(),
+                    meta.modified()?
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos() as u64,
+                ))
+            }
+            Target::Remote { path, .. } => {
+                let session = self.session(doc, target).await?;
+                let meta = session.as_ref().unwrap().metadata(path).await?;
+                ensure!(meta.is_regular(), "Select a regular remote file");
+                Ok((meta.size.unwrap_or(0), meta.mtime.unwrap_or(0) as u64))
+            }
+        }
+    }
+    async fn fetch(&self, doc: &Document, target: &Target, max: u64) -> Result<Vec<u8>> {
+        let _permit = self.transfers.acquire().await?;
+        self.status(doc, "downloading", "Downloading a complete snapshot".into());
+        let bytes = match target {
+            Target::Local { path } => {
+                let before = tokio::fs::metadata(path).await?;
+                ensure!(before.len() <= max, "PDF exceeds configured size limit");
+                let mut bytes = vec![];
+                tokio::fs::File::open(path)
+                    .await?
+                    .take(max + 1)
+                    .read_to_end(&mut bytes)
+                    .await?;
+                let after = tokio::fs::metadata(path).await?;
+                ensure!(
+                    bytes.len() as u64 == before.len()
+                        && before.len() == after.len()
+                        && before.modified()? == after.modified()?,
+                    "PDF changed during read; waiting for a complete rebuild"
+                );
+                bytes
+            }
+            Target::Remote { path, .. } => {
+                let session = self.session(doc, target).await?;
+                session.as_ref().unwrap().fetch(path, max).await?
+            }
+        };
+        ensure!(
+            !bytes.is_empty() && bytes.len() as u64 <= max,
+            "PDF is empty or exceeds configured size limit"
+        );
+        Ok(bytes)
+    }
+    async fn watch(self: Arc<Self>, doc: Arc<Document>) {
+        let target = doc.info.lock().unwrap().target.clone();
+        let mut watcher = None;
+        if let Target::Local { path } = &target {
+            let wake = doc.wake.clone();
+            let watched = PathBuf::from(path);
+            if let Ok(mut w) =
+                notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                    if event
+                        .is_ok_and(|e| e.paths.iter().any(|p| p.file_name() == watched.file_name()))
+                    {
+                        wake.notify_one();
+                    }
+                })
+            {
+                if let Some(parent) = Path::new(path).parent() {
+                    let _ = w.watch(parent, notify::RecursiveMode::NonRecursive);
+                }
+                watcher = Some(w);
+            }
+        }
+        let mut previous = None;
+        let mut checked = Instant::now() - Duration::from_secs(3600);
+        let mut failures = 0u32;
+        loop {
+            if doc.cancel.is_cancelled() {
+                break;
+            }
+            let settings = self.store.lock().unwrap().settings.clone();
+            let operation = async {
+                let metadata = self.metadata(&doc, &target).await?;
+                if previous != Some(metadata)
+                    || checked.elapsed() >= Duration::from_millis(settings.verify_ms)
+                {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    ensure!(
+                        self.metadata(&doc, &target).await? == metadata,
+                        "Waiting for the PDF rebuild to settle"
+                    );
+                    let bytes = self
+                        .fetch(&doc, &target, settings.max_mb * 1024 * 1024)
+                        .await?;
+                    let hash: [u8; 32] = Sha256::digest(&bytes).into();
+                    let duplicate = doc
+                        .snapshots
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .find(|(_, s)| s.hash == hash)
+                        .map(|(id, s)| (id.clone(), s.valid));
+                    if duplicate.is_none() {
+                        let snapshot = uuid::Uuid::new_v4().to_string();
+                        let path = doc.cache.path().join(&snapshot);
+                        tokio::fs::write(&path, bytes).await?;
+                        if doc.cancel.is_cancelled() {
+                            return Ok::<_, anyhow::Error>(());
+                        }
+                        doc.snapshots.lock().unwrap().insert(
+                            snapshot.clone(),
+                            Snapshot {
+                                path,
+                                hash,
+                                leases: 0,
+                                valid: None,
+                            },
+                        );
+                        let mut info = doc.info.lock().unwrap();
+                        info.revision += 1;
+                        info.snapshot = Some(snapshot);
+                        info.status = "ready".into();
+                        info.detail = "Update ready".into();
+                        Self::retire(&doc, &info);
+                        drop(info);
+                        (self.changed)();
+                    } else if let Some((snapshot, valid)) = duplicate {
+                        if valid == Some(false) {
+                            self.status(
+                                &doc,
+                                "error",
+                                "The latest PDF is still invalid. Keeping the last valid preview."
+                                    .into(),
+                            );
+                        } else {
+                            let mut info = doc.info.lock().unwrap();
+                            if info.confirmed.as_deref() == Some(&snapshot) {
+                                info.snapshot = Some(snapshot);
+                                info.status = "watching".into();
+                                info.detail.clear();
+                            } else {
+                                if info.snapshot.as_deref() != Some(&snapshot) {
+                                    info.revision += 1;
+                                }
+                                info.snapshot = Some(snapshot);
+                                info.status = "ready".into();
+                                info.detail = "Update ready".into();
+                            }
+                            drop(info);
+                            (self.changed)();
+                        }
+                    }
+                    previous = Some(metadata);
+                    checked = Instant::now();
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let result = tokio::select! { _ = doc.cancel.cancelled() => break, result = operation => result };
+            let delay = match result {
+                Ok(()) => {
+                    failures = 0;
+                    settings.poll_ms
+                }
+                Err(error) => {
+                    failures += 1;
+                    let detail = format!("{error:#}");
+                    let terminal = detail.contains("Authentication")
+                        || detail.contains("passphrase")
+                        || detail.contains("cancelled")
+                        || detail.contains("HOST KEY")
+                        || detail.contains("Unsupported")
+                        || detail.contains("not supported")
+                        || detail.contains("Invalid SSH");
+                    // Dropping the transport on failure ensures the next retry makes a fresh connection.
+                    *doc.session.lock().await = None;
+                    self.status(
+                        &doc,
+                        if terminal {
+                            "disconnected"
+                        } else {
+                            "reconnecting"
+                        },
+                        detail,
+                    );
+                    if terminal {
+                        tokio::select! { _ = doc.cancel.cancelled() => break, _ = doc.retry.notified() => () }
+                        previous = None;
+                    }
+                    (1000u64 << failures.min(4)).min(15000)
+                        + (uuid::Uuid::new_v4().as_bytes()[0] as u64)
+                }
+            };
+            tokio::select! { _ = doc.cancel.cancelled() => break, _ = doc.wake.notified() => { checked = Instant::now() - Duration::from_secs(3600); }, _ = tokio::time::sleep(Duration::from_millis(delay)) => () }
+        }
+        drop(watcher);
+        if let Some(session) = doc.session.lock().await.take() {
+            session.close().await;
+        }
+    }
+    pub async fn connect_browser(self: &Arc<Self>, id: String, target: Target) -> Result<Browser> {
+        let cancel = CancellationToken::new();
+        self.attempts
+            .lock()
+            .unwrap()
+            .insert(id.clone(), cancel.clone());
+        let result = tokio::select! {
+            _=cancel.cancelled()=>Err(anyhow::anyhow!("Connection cancelled")),
+            result=Session::connect(&target,&id,self.broker.clone(),self.trust_file.clone(),&cancel)=>result,
+        };
+        self.attempts.lock().unwrap().remove(&id);
+        if result.is_err() {
+            self.broker.cancel(&id);
+        }
+        let session = result?;
+        ensure!(!cancel.is_cancelled(), "Connection cancelled");
+        let browser = session.browser(id.clone()).await?;
+        self.browsers.lock().unwrap().insert(
+            id,
+            Arc::new(BrowseSession {
+                target,
+                session: AsyncMutex::new(Some(session)),
+                cancel,
+            }),
+        );
+        Ok(browser)
+    }
+    pub async fn list_directory(&self, id: &str, path: &str) -> Result<Vec<RemoteEntry>> {
+        let browser = self
+            .browsers
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .context("Browser connection closed")?;
+        let session = browser.session.lock().await;
+        session
+            .as_ref()
+            .context("Connection moved to reader")?
+            .list(path)
+            .await
+    }
+    pub async fn open_browsed(self: &Arc<Self>, id: &str, path: &str) -> Result<String> {
+        let browser = self
+            .browsers
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .context("Browser connection closed")?;
+        let mut guard = browser.session.lock().await;
+        let active = guard.as_ref().context("Connection already moved")?;
+        ensure!(path.starts_with('/'), "Enter an absolute file path");
+        let canonical = active.sftp.canonicalize(path).await?;
+        ensure!(
+            active.metadata(&canonical).await?.is_regular(),
+            "Choose a file, not a directory"
+        );
+        let session = guard.take().unwrap();
+        drop(guard);
+        let mut target = browser.target.clone();
+        if let Target::Remote { path, .. } = &mut target {
+            *path = canonical;
+        }
+        let info = self.open_with_session(&mut target, Some(session))?;
+        self.browsers.lock().unwrap().remove(id);
+        Ok(info)
+    }
+    pub async fn cancel_operation(&self, id: &str) {
+        self.broker.cancel(id);
+        if let Some(cancel) = self.attempts.lock().unwrap().remove(id) {
+            cancel.cancel();
+        }
+        let browser = self.browsers.lock().unwrap().remove(id);
+        if let Some(browser) = browser {
+            browser.cancel.cancel();
+            if let Some(session) = browser.session.lock().await.take() {
+                session.close().await;
+            }
+        }
+    }
+    pub fn shutdown(&self) {
+        for doc in self.documents.lock().unwrap().iter() {
+            doc.cancel.cancel();
+            self.broker.cancel(&doc.info.lock().unwrap().id);
+        }
+        for cancel in self.attempts.lock().unwrap().values() {
+            cancel.cancel();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    async fn until(app: &App, ready: impl Fn(&State) -> bool) {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if ready(&app.state()) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    #[tokio::test]
+    async fn snapshots_survive_failure_and_replacement_cancels_old_document() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("a.pdf");
+        let b = root.path().join("b.pdf");
+        std::fs::write(&a, b"%PDF-1 good first").unwrap();
+        std::fs::write(&b, b"%PDF-1 another").unwrap();
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+        )
+        .unwrap();
+        let first = app
+            .open(Target::Local {
+                path: a.to_string_lossy().into(),
+            })
+            .unwrap();
+        until(&app, |s| {
+            s.document.as_ref().is_some_and(|d| d.snapshot.is_some())
+        })
+        .await;
+        let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&first, 1, &snapshot, true).unwrap();
+        std::fs::write(&a, b"invalid replacement").unwrap();
+        app.retry(&first).unwrap();
+        until(&app, |s| s.document.as_ref().unwrap().revision == 2).await;
+        let changed = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&first, 1, &changed, false).unwrap();
+        assert_eq!(
+            app.snapshot(&first, &snapshot).await.unwrap(),
+            b"%PDF-1 good first"
+        );
+        let second = app
+            .open(Target::Local {
+                path: b.to_string_lossy().into(),
+            })
+            .unwrap();
+        assert_eq!(app.state().document.unwrap().id, second);
+        assert!(app.snapshot(&second, &snapshot).await.is_err());
+        assert!(app.acknowledge(&first, 1, &changed, true).is_err());
+        app.close(&second).unwrap();
+        assert!(app.state().document.is_none());
+        app.shutdown();
+    }
+}

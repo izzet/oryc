@@ -1,0 +1,24 @@
+[package]
+name = "sshpdf-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["backend"]
+backend = ["dep:tokio", "dep:uuid", "dep:tokio-util", "dep:russh", "dep:russh-sftp", "dep:sha2", "dep:notify", "dep:zeroize", "dep:tempfile", "dep:glob"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+tokio-util = { version = "0.7", optional = true }
+russh = { version = "=0.65.1", default-features = false, features = ["ring", "rsa"], optional = true }
+russh-sftp = { version = "=3.0.1", optional = true }
+sha2 = { version = "0.10", optional = true }
+notify = { version = "8", optional = true }
+zeroize = { version = "1", optional = true }
+tempfile = { version = "3", optional = true }
+glob = { version = "0.3", optional = true }

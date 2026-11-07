@@ -1,0 +1,579 @@
+use crate::{Browser, Prompt, RemoteEntry, Target, auth::Broker, launch::validate_host};
+use anyhow::{Context, Result, bail, ensure};
+use russh::{
+    MethodKind, client,
+    keys::{self, PublicKeyOrCertificate},
+};
+use russh_sftp::{client::SftpSession, protocol::FileAttributes};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::io::AsyncReadExt;
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
+
+pub fn home() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+fn expand(value: &str) -> PathBuf {
+    if let Some(rest) = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+    {
+        home().join(rest)
+    } else {
+        PathBuf::from(value.replace(
+            "__PROGRAMDATA__",
+            &std::env::var("PROGRAMDATA").unwrap_or_default(),
+        ))
+    }
+}
+
+pub fn aliases() -> Vec<String> {
+    fn visit(
+        path: &Path,
+        depth: usize,
+        seen: &mut BTreeSet<PathBuf>,
+        names: &mut BTreeSet<String>,
+    ) {
+        if depth > 8 || seen.len() > 100 || !seen.insert(path.to_owned()) {
+            return;
+        }
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            let mut parts = line.split_whitespace();
+            match parts.next().unwrap_or("").to_lowercase().as_str() {
+                "host" => {
+                    for alias in parts {
+                        if !alias.contains(['*', '?', '!']) && validate_host(alias).is_ok() {
+                            names.insert(alias.into());
+                        }
+                    }
+                }
+                "include" => {
+                    for pattern in parts {
+                        let pattern = expand(pattern.trim_matches('"'));
+                        let pattern = if pattern.is_absolute() {
+                            pattern
+                        } else {
+                            home().join(".ssh").join(pattern)
+                        };
+                        if let Ok(paths) = glob::glob(&pattern.to_string_lossy()) {
+                            for file in paths.flatten() {
+                                visit(&file, depth + 1, seen, names);
+                            }
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+    let mut names = BTreeSet::new();
+    visit(
+        &home().join(".ssh/config"),
+        0,
+        &mut BTreeSet::new(),
+        &mut names,
+    );
+    names.into_iter().collect()
+}
+
+#[derive(Clone)]
+pub struct Config {
+    pub alias: String,
+    pub host: String,
+    pub user: String,
+    pub port: u16,
+    identities: Vec<PathBuf>,
+    trust_files: Vec<PathBuf>,
+    agent: Option<String>,
+    identities_only: bool,
+    password: bool,
+    interactive: bool,
+}
+pub async fn resolve(target: &Target) -> Result<Config> {
+    let Target::Remote {
+        host: alias,
+        user,
+        port,
+        ..
+    } = target
+    else {
+        bail!("Not a remote document")
+    };
+    validate_host(alias)?;
+    let mut cmd = tokio::process::Command::new("ssh");
+    cmd.arg("-G");
+    if let Some(port) = port {
+        ensure!(*port > 0, "Port must be between 1 and 65535");
+        cmd.args(["-p", &port.to_string()]);
+    }
+    if let Some(user) = user {
+        ensure!(
+            !user.is_empty() && !user.contains(['\0', '\n', '\r']),
+            "Invalid SSH username"
+        );
+        cmd.args(["-l", user]);
+    }
+    cmd.arg(alias);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let result = tokio::time::timeout(Duration::from_secs(10), cmd.output())
+        .await
+        .context("SSH config lookup timed out")?;
+    let text = match result {
+        Ok(output) => { ensure!(output.status.success(), "Invalid SSH configuration: {}", String::from_utf8_lossy(&output.stderr)); String::from_utf8(output.stdout)? },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && user.is_some() => format!("hostname {alias}\nuser {}\nport {}\n", user.as_deref().unwrap(), port.unwrap_or(22)),
+        Err(error) => return Err(error).context("OpenSSH is needed to resolve aliases; use a custom host with an explicit username if ssh is unavailable"),
+    };
+    let values = |name: &str| {
+        text.lines()
+            .filter_map(|line| line.strip_prefix(&format!("{name} ")))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let first = |name: &str| values(name).into_iter().next();
+    for name in [
+        "proxyjump",
+        "proxycommand",
+        "hostkeyalias",
+        "certificatefile",
+    ] {
+        if let Some(value) = first(name) {
+            ensure!(
+                value == "none",
+                "Unsupported SSH setting {name}: native direct connections are supported; edit this profile or choose a direct host"
+            );
+        }
+    }
+    if let Some(value) = first("gssapiauthentication") {
+        ensure!(value != "yes", "GSSAPI is not supported by this transport");
+    }
+    let trust_files = ["userknownhostsfile", "globalknownhostsfile"]
+        .iter()
+        .flat_map(|n| values(n))
+        .flat_map(|v| v.split_whitespace().map(expand).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    let identities = values("identityfile")
+        .iter()
+        .filter(|s| s.as_str() != "none")
+        .map(|v| expand(v))
+        .collect::<Vec<_>>();
+    Ok(Config {
+        alias: alias.clone(),
+        host: first("hostname").context("SSH hostname missing")?,
+        user: first("user").context("SSH username missing")?,
+        port: first("port").unwrap_or("22".into()).parse()?,
+        identities: if identities.is_empty() {
+            vec![home().join(".ssh/id_ed25519"), home().join(".ssh/id_rsa")]
+        } else {
+            identities
+        },
+        trust_files: if trust_files.is_empty() {
+            vec![home().join(".ssh/known_hosts")]
+        } else {
+            trust_files
+        },
+        agent: first("identityagent"),
+        identities_only: first("identitiesonly").as_deref() == Some("yes"),
+        password: first("passwordauthentication").as_deref() != Some("no"),
+        interactive: first("kbdinteractiveauthentication").as_deref() != Some("no"),
+    })
+}
+
+struct Handler {
+    config: Config,
+    app_trust: PathBuf,
+    broker: Arc<Broker>,
+    owner: String,
+    cancel: CancellationToken,
+}
+impl client::Handler for Handler {
+    type Error = anyhow::Error;
+    async fn check_server_key(&mut self, server: &PublicKeyOrCertificate) -> Result<bool> {
+        ensure!(
+            server.certificate().is_none(),
+            "Host certificates are not supported; connection blocked"
+        );
+        let key = server.public_key();
+        let mut matched = false;
+        for path in self
+            .config
+            .trust_files
+            .iter()
+            .chain(std::iter::once(&self.app_trust))
+        {
+            match std::fs::read_to_string(path) {
+                Ok(text) => {
+                    for line in text
+                        .lines()
+                        .filter(|l| !l.trim().is_empty() && !l.trim().starts_with('#'))
+                    {
+                        let first = line.split_whitespace().next().unwrap_or("");
+                        ensure!(
+                            !first.starts_with('@') && !first.contains(['*', '?', '!']),
+                            "Unsupported known_hosts marker/pattern in {}. Connection blocked rather than bypassing trust policy",
+                            path.display()
+                        );
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e).context("Cannot read host trust file"),
+            }
+            matched |= keys::check_known_hosts_path(&self.config.host, self.config.port, &key, path)
+                .context("HOST KEY CHANGED: connection blocked. Verify the server identity independently before correcting the trusted key")?;
+        }
+        if matched {
+            return Ok(true);
+        }
+        let fingerprint = key.fingerprint(keys::HashAlg::Sha256);
+        let detail = format!(
+            "{}:{} · {}\n{}\nVerify this fingerprint before trusting this server.",
+            self.config.host,
+            self.config.port,
+            key.algorithm(),
+            fingerprint
+        );
+        let answer = self
+            .broker
+            .ask(
+                &self.owner,
+                "trust",
+                "Unknown SSH host",
+                &detail,
+                vec![],
+                &self.cancel,
+            )
+            .await?;
+        match answer.first().map(String::as_str) {
+            Some("once") => Ok(true),
+            Some("save") => {
+                keys::known_hosts::learn_known_hosts_path(
+                    &self.config.host,
+                    self.config.port,
+                    &key,
+                    &self.app_trust,
+                )?;
+                Ok(true)
+            }
+            _ => bail!("Connection cancelled: host key was not trusted"),
+        }
+    }
+}
+
+pub struct Session {
+    pub sftp: SftpSession,
+    handle: client::Handle<Handler>,
+    pub config: Config,
+}
+impl Session {
+    pub async fn connect(
+        target: &Target,
+        owner: &str,
+        broker: Arc<Broker>,
+        trust: PathBuf,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let config = resolve(target).await?;
+        let handler = Handler {
+            config: config.clone(),
+            app_trust: trust,
+            broker: broker.clone(),
+            owner: owner.into(),
+            cancel: cancel.clone(),
+        };
+        let options = client::Config {
+            inactivity_timeout: Some(Duration::from_secs(300)),
+            keepalive_interval: Some(Duration::from_secs(30)),
+            keepalive_max: 3,
+            ..Default::default()
+        };
+        let mut handle = tokio::select! {
+            _ = cancel.cancelled() => bail!("Connection cancelled"),
+            result = tokio::time::timeout(Duration::from_secs(300), client::connect(Arc::new(options), (config.host.as_str(), config.port), handler)) => result.context("SSH handshake timed out")??,
+        };
+        let auth = handle.authenticate_none(&config.user).await?;
+        let mut authenticated = auth.success();
+        let mut methods = match auth {
+            client::AuthResult::Failure {
+                remaining_methods, ..
+            } => remaining_methods,
+            _ => russh::MethodSet::empty(),
+        };
+        if !authenticated && methods.contains(&MethodKind::PublicKey) {
+            #[cfg(windows)]
+            let agent = keys::agent::client::AgentClient::connect_named_pipe(
+                config
+                    .agent
+                    .as_deref()
+                    .filter(|s| *s != "none")
+                    .unwrap_or(r"\\.\pipe\openssh-ssh-agent"),
+            );
+            #[cfg(not(windows))]
+            let agent = keys::agent::client::AgentClient::connect_env();
+            if config.agent.as_deref() != Some("none") {
+                if let Ok(Ok(mut agent)) = tokio::time::timeout(Duration::from_secs(2), agent).await
+                {
+                    if let Ok(identities) = agent.request_identities().await {
+                        for identity in identities.into_iter().take(6) {
+                            let keys::agent::AgentIdentity::PublicKey { key, .. } = identity else {
+                                continue;
+                            };
+                            if config.identities_only
+                                && !config.identities.iter().any(|p| {
+                                    let pubpath = PathBuf::from(format!("{}.pub", p.display()));
+                                    std::fs::read_to_string(pubpath)
+                                        .ok()
+                                        .and_then(|s| keys::PublicKey::from_openssh(&s).ok())
+                                        .is_some_and(|k| k == key)
+                                })
+                            {
+                                continue;
+                            }
+                            let hash = handle.best_supported_rsa_hash().await?.flatten();
+                            match handle
+                                .authenticate_publickey_with(&config.user, key, hash, &mut agent)
+                                .await
+                            {
+                                Ok(result) if result.success() => {
+                                    authenticated = true;
+                                    break;
+                                }
+                                Ok(client::AuthResult::Failure {
+                                    remaining_methods, ..
+                                }) => methods = remaining_methods,
+                                _ => (),
+                            }
+                        }
+                    }
+                }
+            }
+            if !authenticated {
+                for path in config.identities.iter().filter(|p| p.is_file()) {
+                    let key = match keys::load_secret_key(path, None) {
+                        Ok(key) => key,
+                        Err(keys::Error::KeyIsEncrypted) => {
+                            let answer = broker
+                                .ask(
+                                    owner,
+                                    "passphrase",
+                                    "Unlock private key",
+                                    &format!("{} · {}", config.alias, path.display()),
+                                    vec![Prompt {
+                                        label: "Private-key passphrase".into(),
+                                        echo: false,
+                                    }],
+                                    cancel,
+                                )
+                                .await?;
+                            let secret =
+                                Zeroizing::new(answer.into_iter().next().unwrap_or_default());
+                            keys::load_secret_key(path, Some(&secret))
+                                .context("Private-key passphrase was rejected")?
+                        }
+                        Err(_) => continue,
+                    };
+                    let hash = handle.best_supported_rsa_hash().await?.flatten();
+                    let result = handle
+                        .authenticate_publickey(
+                            &config.user,
+                            keys::PrivateKeyWithHashAlg::new(Arc::new(key), hash),
+                        )
+                        .await?;
+                    if result.success() {
+                        authenticated = true;
+                        break;
+                    }
+                    if let client::AuthResult::Failure {
+                        remaining_methods, ..
+                    } = result
+                    {
+                        methods = remaining_methods;
+                    }
+                }
+            }
+        }
+        for attempt in 0..3 {
+            if authenticated {
+                break;
+            }
+            if config.password && methods.contains(&MethodKind::Password) {
+                let answer = broker
+                    .ask(
+                        owner,
+                        "password",
+                        "SSH account password",
+                        &format!(
+                            "{}@{}:{}{}",
+                            config.user,
+                            config.host,
+                            config.port,
+                            if attempt > 0 {
+                                " · Previous password rejected"
+                            } else {
+                                ""
+                            }
+                        ),
+                        vec![Prompt {
+                            label: "Account password".into(),
+                            echo: false,
+                        }],
+                        cancel,
+                    )
+                    .await?;
+                let secret = Zeroizing::new(answer.into_iter().next().unwrap_or_default());
+                let result = handle
+                    .authenticate_password(&config.user, secret.as_str())
+                    .await?;
+                authenticated = result.success();
+                if let client::AuthResult::Failure {
+                    remaining_methods, ..
+                } = result
+                {
+                    methods = remaining_methods;
+                }
+            } else if config.interactive && methods.contains(&MethodKind::KeyboardInteractive) {
+                let mut response = handle
+                    .authenticate_keyboard_interactive_start(&config.user, None::<String>)
+                    .await?;
+                for _ in 0..8 {
+                    match response {
+                        client::KeyboardInteractiveAuthResponse::Success => {
+                            authenticated = true;
+                            break;
+                        }
+                        client::KeyboardInteractiveAuthResponse::Failure {
+                            remaining_methods,
+                            ..
+                        } => {
+                            methods = remaining_methods;
+                            break;
+                        }
+                        client::KeyboardInteractiveAuthResponse::InfoRequest {
+                            name,
+                            instructions,
+                            prompts,
+                        } => {
+                            let prompts = prompts
+                                .into_iter()
+                                .map(|p| Prompt {
+                                    label: p.prompt,
+                                    echo: p.echo,
+                                })
+                                .collect();
+                            let answers = broker
+                                .ask(
+                                    owner,
+                                    "interactive",
+                                    &format!("{} · {}", config.alias, name),
+                                    &instructions,
+                                    prompts,
+                                    cancel,
+                                )
+                                .await?;
+                            response = handle
+                                .authenticate_keyboard_interactive_respond(answers)
+                                .await?;
+                        }
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+        ensure!(
+            authenticated,
+            "Authentication failed: no accepted credential or supported method. Retry to reconnect, or check the host's authentication policy"
+        );
+        let channel = handle.channel_open_session().await?;
+        channel.request_subsystem(true, "sftp").await?;
+        let sftp = SftpSession::new(channel.into_stream())
+            .await
+            .context("Server did not provide SFTP")?;
+        sftp.set_timeout(30);
+        Ok(Self {
+            sftp,
+            handle,
+            config,
+        })
+    }
+    pub async fn metadata(&self, path: &str) -> Result<FileAttributes> {
+        Ok(self.sftp.metadata(path).await?)
+    }
+    pub async fn fetch(&self, path: &str, max: u64) -> Result<Vec<u8>> {
+        ensure!(
+            path.starts_with('/'),
+            "Enter an absolute remote path; ~ expansion is not supported"
+        );
+        let before = self.metadata(path).await?;
+        ensure!(before.is_regular(), "The remote path is not a regular file");
+        let size = before.size.context("Server omitted the file size")?;
+        ensure!(size <= max, "PDF exceeds configured size limit");
+        let file = self.sftp.open(path).await?;
+        let mut bytes = Vec::new();
+        file.take(max + 1).read_to_end(&mut bytes).await?;
+        let after = self.metadata(path).await?;
+        ensure!(
+            bytes.len() as u64 == size && before.size == after.size && before.mtime == after.mtime,
+            "PDF changed during transfer; waiting for a complete rebuild"
+        );
+        Ok(bytes)
+    }
+    pub async fn list(&self, path: &str) -> Result<Vec<RemoteEntry>> {
+        ensure!(path.starts_with('/'), "Enter an absolute directory path");
+        let mut result = Vec::new();
+        for entry in self.sftp.read_dir(path).await? {
+            let name = entry.file_name();
+            if name == "." || name == ".." {
+                continue;
+            }
+            let full = format!("{}/{}", path.trim_end_matches('/'), name);
+            let metadata = entry.metadata();
+            let directory = if metadata.is_symlink() {
+                self.sftp
+                    .metadata(&full)
+                    .await
+                    .map(|m| m.is_dir())
+                    .unwrap_or(false)
+            } else {
+                metadata.is_dir()
+            };
+            result.push(RemoteEntry {
+                name,
+                path: full,
+                directory,
+                size: metadata.size,
+            });
+        }
+        result.sort_by(|a, b| {
+            b.directory
+                .cmp(&a.directory)
+                .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(result)
+    }
+    pub async fn browser(&self, id: String) -> Result<Browser> {
+        Ok(Browser {
+            id,
+            host: self.config.alias.clone(),
+            path: self.sftp.canonicalize(".").await?,
+        })
+    }
+    pub async fn close(&self) {
+        let _ = self.sftp.close().await;
+        let _ = self
+            .handle
+            .disconnect(russh::Disconnect::ByApplication, "Closed", "en")
+            .await;
+    }
+}

@@ -1,0 +1,112 @@
+//! Local-only test hooks. Writes and process launches are compiled only with `e2e`.
+use serde::Serialize;
+#[derive(Serialize)]
+pub struct Plan {
+    pub directory: String,
+    pub remote: bool,
+    pub child: bool,
+    pub process_id: u32,
+    pub fixture_port: Option<u16>,
+    pub fingerprint: Option<String>,
+}
+
+#[tauri::command]
+pub fn test_plan() -> Option<Plan> {
+    #[cfg(feature = "e2e")]
+    if let Some(directory) = std::env::var_os("SSHPDF_TEST_DATA_DIR") {
+        return Some(Plan {
+            directory: directory.to_string_lossy().into(),
+            remote: std::env::var("SSHPDF_E2E_REMOTE").as_deref() == Ok("1"),
+            child: std::env::var("SSHPDF_E2E_CHILD").as_deref() == Ok("1"),
+            process_id: std::process::id(),
+            fixture_port: std::env::var("SSHPDF_E2E_FIXTURE_PORT")
+                .ok()
+                .and_then(|s| s.parse().ok()),
+            fingerprint: std::fs::read_to_string(
+                std::path::PathBuf::from(&directory).join("fingerprint.txt"),
+            )
+            .ok(),
+        });
+    }
+    None
+}
+
+#[tauri::command]
+pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    {
+        use std::{io::Write, path::PathBuf};
+        let directory =
+            PathBuf::from(std::env::var_os("SSHPDF_TEST_DATA_DIR").ok_or("No test directory")?);
+        match action.as_str() {
+            "replace" => std::fs::write(
+                directory.join("live.pdf"),
+                std::fs::read(directory.join("revision-2.pdf")).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?,
+            "invalid" => std::fs::write(directory.join("live.pdf"), b"incomplete invalid PDF")
+                .map_err(|e| e.to_string())?,
+            "restore" => std::fs::write(
+                directory.join("live.pdf"),
+                std::fs::read(directory.join("revision-1.pdf")).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?,
+            "launch" => {
+                std::process::Command::new(
+                    std::env::current_exe()
+                        .map_err(|e| e.to_string())?
+                        .with_file_name("sshpdf.exe"),
+                )
+                .arg(directory.join("second.pdf"))
+                .env("SSHPDF_E2E_CHILD", "1")
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            }
+            "report" => {
+                let mut value: serde_json::Value =
+                    serde_json::from_str(report.as_deref().ok_or("Missing report")?)
+                        .map_err(|e| e.to_string())?;
+                value["process_id"] = std::process::id().into();
+                let name = if std::env::var("SSHPDF_E2E_CHILD").as_deref() == Ok("1") {
+                    "child-report.json"
+                } else {
+                    "report.json"
+                };
+                std::fs::write(
+                    directory.join(name),
+                    serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            "progress" => {
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(directory.join("progress.log"))
+                    .map_err(|e| e.to_string())?;
+                writeln!(file, "{}", report.unwrap_or_default()).map_err(|e| e.to_string())?;
+            }
+            _ => return Err("Unknown verification action".into()),
+        }
+        return Ok(());
+    }
+    #[cfg(not(feature = "e2e"))]
+    {
+        let _ = (action, report);
+        Err("Verification hooks are disabled".into())
+    }
+}
+
+#[tauri::command]
+pub fn test_child_report() -> Option<serde_json::Value> {
+    #[cfg(feature = "e2e")]
+    {
+        let directory = std::path::PathBuf::from(std::env::var_os("SSHPDF_TEST_DATA_DIR")?);
+        return serde_json::from_slice(&std::fs::read(directory.join("child-report.json")).ok()?)
+            .ok();
+    }
+    #[cfg(not(feature = "e2e"))]
+    {
+        None
+    }
+}

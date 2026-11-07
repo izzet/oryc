@@ -1,0 +1,14 @@
+[package]
+name = "sshpdf-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sshpdf"
+path = "src/main.rs"
+
+[dependencies]
+sshpdf-core = { path = "../sshpdf-core", default-features = false }
+anyhow.workspace = true
+serde_json.workspace = true

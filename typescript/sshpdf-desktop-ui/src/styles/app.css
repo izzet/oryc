@@ -424,8 +424,11 @@ button {
   padding: 0;
 }
 .pdf-host .pdfViewer.removePageBorders .page {
-  margin: 0 auto;
+  margin: 0 auto 4px;
   box-shadow: none;
+}
+.pdf-host .pdfViewer.removePageBorders .page:last-child {
+  margin-bottom: 0;
 }
 .inverted .page {
   filter: invert(1) hue-rotate(180deg);

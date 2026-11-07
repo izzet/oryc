@@ -42,8 +42,9 @@ page navigation, zoom and rotation are available. Only document pages receive
 page-color transformations.
 
 New documents open at Fit width with continuous vertical scrolling. Pages fill
-the reading area's width without decorative borders, shadows, or gaps between
-pages. The PDF's own page margins are preserved. Fit width and Fit page follow
+the reading area's width without decorative borders or shadows. A small 4px gap
+separates pages so page boundaries remain visible. The PDF's own page margins
+are preserved. Fit width and Fit page follow
 window and outline-panel resizing; an explicit percentage zoom stays fixed.
 Existing per-document zoom and reading positions are restored when reopening.
 

@@ -93,14 +93,15 @@ export async function verify(plan: Plan) {
         firstPage.getBoundingClientRect().width - readingArea.clientWidth,
       ) <= 2 && readingArea.scrollWidth <= readingArea.clientWidth + 1;
     await until(fitsWidth, 'seamless fit width');
+    const pageGap =
+      nextPage.getBoundingClientRect().top -
+      firstPage.getBoundingClientRect().bottom;
     check(
-      Math.abs(
-        nextPage.getBoundingClientRect().top -
-          firstPage.getBoundingClientRect().bottom,
-      ) <= 1 &&
+      pageGap >= 3 &&
+        pageGap <= 5 &&
         getComputedStyle(firstPage).borderTopWidth === '0px' &&
         getComputedStyle(firstPage).boxShadow === 'none',
-      'Continuous pages fill the reading width without borders, shadows or gaps',
+      'Continuous pages fill the reading width with a small gap and no borders or shadows',
     );
     const outlineToggle = document.querySelector<HTMLButtonElement>(
       'button[title="Document outline"]',

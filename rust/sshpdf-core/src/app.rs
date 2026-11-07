@@ -578,6 +578,8 @@ impl App {
                 }
                 Err(error) => {
                     failures += 1;
+                    // Verify again after recovery, even if a replacement restores the same metadata.
+                    checked = Instant::now() - Duration::from_secs(3600);
                     let detail = format!("{error:#}");
                     let terminal = detail.contains("Authentication")
                         || detail.contains("passphrase")
@@ -586,14 +588,25 @@ impl App {
                         || detail.contains("Unsupported")
                         || detail.contains("not supported")
                         || detail.contains("Invalid SSH");
-                    // Dropping the transport on failure ensures the next retry makes a fresh connection.
-                    *doc.session.lock().await = None;
+                    // Rebuild races and server file-status errors do not invalidate SSH authentication.
+                    let reconnect = {
+                        let mut session = doc.session.lock().await;
+                        let reconnect = session
+                            .as_ref()
+                            .is_none_or(|session| session.needs_reconnect(&error));
+                        if reconnect {
+                            *session = None;
+                        }
+                        reconnect
+                    };
                     self.status(
                         &doc,
                         if terminal {
                             "disconnected"
-                        } else {
+                        } else if reconnect {
                             "reconnecting"
+                        } else {
+                            "error"
                         },
                         detail,
                     );
@@ -601,8 +614,13 @@ impl App {
                         tokio::select! { _ = doc.cancel.cancelled() => break, _ = doc.retry.notified() => () }
                         previous = None;
                     }
-                    (1000u64 << failures.min(4)).min(15000)
-                        + (uuid::Uuid::new_v4().as_bytes()[0] as u64)
+                    if reconnect {
+                        (1000u64 << failures.min(4)).min(15000)
+                            + (uuid::Uuid::new_v4().as_bytes()[0] as u64)
+                    } else {
+                        failures = 0;
+                        settings.poll_ms
+                    }
                 }
             };
             tokio::select! { _ = doc.cancel.cancelled() => break, _ = doc.wake.notified() => { checked = Instant::now() - Duration::from_secs(3600); }, _ = tokio::time::sleep(Duration::from_millis(delay)) => () }
@@ -707,6 +725,100 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn remote_rebuild_errors_preserve_authenticated_session() {
+        let root = tempfile::tempdir().unwrap();
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+        )
+        .unwrap();
+        app.store.lock().unwrap().settings.poll_ms = 50;
+        let (session, file, server) = crate::ssh::test_server::connect().await;
+        let mut target = Target::Remote {
+            host: "127.0.0.1".into(),
+            user: Some("fixture".into()),
+            port: Some(session.config.port),
+            path: "/paper.pdf".into(),
+        };
+        let id = app.open_with_session(&mut target, Some(session)).unwrap();
+        until(&app, |s| s.document.as_ref().unwrap().snapshot.is_some()).await;
+        let original = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&id, 1, &original, true).unwrap();
+        let doc = app.document(&id).unwrap();
+
+        // A compiler may unlink the old output before writing its replacement.
+        file.lock().unwrap().bytes = None;
+        app.retry(&id).unwrap();
+        until(&app, |s| {
+            s.document.as_ref().unwrap().detail.contains("No such file")
+        })
+        .await;
+        assert!(doc.session.lock().await.is_some());
+        assert_eq!(
+            app.snapshot(&id, &original).await.unwrap(),
+            b"%PDF-1 initial"
+        );
+        file.lock().unwrap().bytes = Some(b"%PDF-1 initial".to_vec());
+        app.retry(&id).unwrap();
+        until(&app, |s| s.document.as_ref().unwrap().status == "watching").await;
+
+        // Metadata can also change between the two settle checks.
+        {
+            let mut file = file.lock().unwrap();
+            file.bytes = Some(b"%PDF-1 compiling".to_vec());
+            file.unstable = true;
+        }
+        app.retry(&id).unwrap();
+        until(&app, |s| {
+            s.document
+                .as_ref()
+                .unwrap()
+                .detail
+                .contains("rebuild to settle")
+        })
+        .await;
+        assert!(doc.session.lock().await.is_some());
+
+        // Replacing the output during download must retain the session too.
+        {
+            let mut file = file.lock().unwrap();
+            file.unstable = false;
+            file.replace_on_read = true;
+        }
+        app.retry(&id).unwrap();
+        until(&app, |s| {
+            s.document
+                .as_ref()
+                .unwrap()
+                .detail
+                .contains("changed during transfer")
+        })
+        .await;
+        assert!(doc.session.lock().await.is_some());
+        until(&app, |s| s.document.as_ref().unwrap().revision == 2).await;
+        let updated = app.state().document.unwrap().snapshot.unwrap();
+        assert_eq!(
+            app.snapshot(&id, &updated).await.unwrap(),
+            b"%PDF-1 replacement during transfer"
+        );
+        assert_eq!(file.lock().unwrap().authentications, 1);
+        assert!(app.broker.list().is_empty());
+
+        // A genuine transport loss still invalidates the session for reconnect.
+        doc.session.lock().await.as_ref().unwrap().close().await;
+        app.retry(&id).unwrap();
+        until(&app, |s| {
+            s.document.as_ref().unwrap().status == "reconnecting"
+        })
+        .await;
+        assert!(doc.session.lock().await.is_none());
+        app.shutdown();
+        server.abort();
+    }
+
     async fn until(app: &App, ready: impl Fn(&State) -> bool) {
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {

@@ -15,6 +15,13 @@ probe using the production connection code also reached a remote server's passwo
 challenge and was cancelled without submitting credentials. Actual token
 authentication and PDF access still require verification in the app.
 
+Remote rebuild races, missing files, and other server file-status errors retain
+the authenticated session and last valid preview. Connection/channel failures
+and request timeouts trigger reconnection, which may require authentication
+again. A local native SSH/SFTP fixture verifies recovery from missing output,
+changing metadata, and replacement during download with one authentication; it
+also verifies that a closed transport is discarded.
+
 | Capability                                                           | Implementation / verification                                                                                                                             |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Direct SSH alias resolution                                          | Local `ssh -G`; actual iit-ares opened and rendered in Windows app                                                                                        |

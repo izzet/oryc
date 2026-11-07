@@ -87,10 +87,10 @@ impl App {
         }))
     }
     pub fn state(&self) -> State {
-        if self.writable {
-            if let Ok(store) = persistence::load(&self.config_file) {
-                *self.store.lock().unwrap() = store;
-            }
+        if self.writable
+            && let Ok(store) = persistence::load(&self.config_file)
+        {
+            *self.store.lock().unwrap() = store;
         }
         let document = self
             .documents

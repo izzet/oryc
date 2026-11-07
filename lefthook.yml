@@ -1,0 +1,9 @@
+pre-commit:
+  commands:
+    staged-quality:
+      run: pnpm staged:check
+
+pre-push:
+  commands:
+    validate:
+      run: pnpm validate

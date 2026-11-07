@@ -48,15 +48,19 @@ if (remote) {
   ]);
   run('ssh', timestamp);
 }
-const app = spawn(resolve('target/debug/sshpdf-desktop.exe'), [], {
-  stdio: 'inherit',
-  windowsHide: true,
-  env: {
-    ...process.env,
-    SSHPDF_TEST_DATA_DIR: directory,
-    SSHPDF_E2E_REMOTE: remote ? '1' : '0',
+const app = spawn(
+  resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/sshpdf-desktop.exe'),
+  [],
+  {
+    stdio: 'inherit',
+    windowsHide: true,
+    env: {
+      ...process.env,
+      SSHPDF_TEST_DATA_DIR: directory,
+      SSHPDF_E2E_REMOTE: remote ? '1' : '0',
+    },
   },
-});
+);
 let replaced = false;
 const deadline = Date.now() + 180000;
 while (!existsSync(`${directory}/report.json`) && Date.now() < deadline) {
@@ -98,6 +102,8 @@ if (existsSync(`${directory}/child-report.json`)) {
   if (child.process_id)
     try {
       process.kill(child.process_id);
-    } catch {}
+    } catch {
+      // The child may have already exited.
+    }
 }
 if (!report.passed) process.exit(1);

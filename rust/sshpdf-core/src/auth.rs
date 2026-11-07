@@ -9,8 +9,9 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 pub type Changed = Arc<dyn Fn() + Send + Sync>;
+type PendingChallenge = (Challenge, oneshot::Sender<Option<Vec<String>>>);
 pub struct Broker {
-    pending: Mutex<HashMap<String, (Challenge, oneshot::Sender<Option<Vec<String>>>)>>,
+    pending: Mutex<HashMap<String, PendingChallenge>>,
     changed: Changed,
 }
 impl Broker {

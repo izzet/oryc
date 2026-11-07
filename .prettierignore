@@ -6,3 +6,5 @@ target/
 **/gen/
 .verification/
 RemotePDF_Coding_Agent_Handoff.md
+**/pnpm-lock.yaml
+lefthook-local.yml

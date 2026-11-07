@@ -37,27 +37,27 @@ accessed using the user-authorized `iit-ares` alias and
 
 ## Results
 
-| Check | Result |
-| --- | --- |
-| System OpenSSH access to alias and remote directory | Passed |
-| Native Windows russh connection to actual Linux host | Passed |
-| Host key checked against existing user known_hosts | Passed |
-| Local Ed25519 identity authentication to actual host | Passed |
-| SFTP readdir, regular-file stat, bounded read, pre/post metadata checks | Passed |
-| Two different six-page PDF revisions, both 2,221 bytes, downloaded and SHA-256 distinguished | Passed |
-| Windows OpenSSH agent named-pipe/RSA authentication | Passed against disposable Linux fixture |
-| Password authentication | Passed against disposable Linux fixture |
-| Encrypted Ed25519 key loading and authentication | Passed against disposable Linux fixture |
-| Unknown host key rejected | Passed against disposable Linux fixture |
-| Changed host key rejected | Passed against disposable Linux fixture |
-| Hashed known_hosts entry on a nondefault port | Passed against disposable Linux fixture |
-| Tauri executable with embedded Vite assets and local PDF.js worker in WebView2 | Passed |
-| Replacement PDF actually contains changed text | Passed |
-| Page 5, 135% zoom, in-page vertical location retained after replacement | Passed |
-| Invalid replacement rejected, previous canvas retained | Passed |
-| Desktop screenshot/manual visual inspection | Unavailable: native Computer Use pipe could not connect |
-| Real latexmk rebuild flow | Not run: latexmk and pdflatex absent from remote PATH |
-| Release installer / clean Windows install | Not tested |
+| Check                                                                                        | Result                                                  |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| System OpenSSH access to alias and remote directory                                          | Passed                                                  |
+| Native Windows russh connection to actual Linux host                                         | Passed                                                  |
+| Host key checked against existing user known_hosts                                           | Passed                                                  |
+| Local Ed25519 identity authentication to actual host                                         | Passed                                                  |
+| SFTP readdir, regular-file stat, bounded read, pre/post metadata checks                      | Passed                                                  |
+| Two different six-page PDF revisions, both 2,221 bytes, downloaded and SHA-256 distinguished | Passed                                                  |
+| Windows OpenSSH agent named-pipe/RSA authentication                                          | Passed against disposable Linux fixture                 |
+| Password authentication                                                                      | Passed against disposable Linux fixture                 |
+| Encrypted Ed25519 key loading and authentication                                             | Passed against disposable Linux fixture                 |
+| Unknown host key rejected                                                                    | Passed against disposable Linux fixture                 |
+| Changed host key rejected                                                                    | Passed against disposable Linux fixture                 |
+| Hashed known_hosts entry on a nondefault port                                                | Passed against disposable Linux fixture                 |
+| Tauri executable with embedded Vite assets and local PDF.js worker in WebView2               | Passed                                                  |
+| Replacement PDF actually contains changed text                                               | Passed                                                  |
+| Page 5, 135% zoom, in-page vertical location retained after replacement                      | Passed                                                  |
+| Invalid replacement rejected, previous canvas retained                                       | Passed                                                  |
+| Desktop screenshot/manual visual inspection                                                  | Unavailable: native Computer Use pipe could not connect |
+| Real latexmk rebuild flow                                                                    | Not run: latexmk and pdflatex absent from remote PATH   |
+| Release installer / clean Windows install                                                    | Not tested                                              |
 
 The app self-test measured zero-based page `4`, scale `1.35`, and page fraction
 `0.41962616822429905` both before and after reload. Its report is written to

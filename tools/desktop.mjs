@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { mkdirSync, copyFileSync } from 'node:fs';
 const root = fileURLToPath(new URL('..', import.meta.url));
+const targetRoot = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
 const args = process.argv.slice(2);
 if (args[0] === 'build' || args[0] === 'dev') {
   const release = args[0] === 'build' && !args.includes('--debug');
@@ -17,8 +18,8 @@ if (args[0] === 'build' || args[0] === 'dev') {
   )?.[1];
   if (!host) throw new Error('Could not determine Rust target triple');
   const binary = resolve(
-    root,
-    `target/${release ? 'release' : 'debug'}/sshpdf${process.platform === 'win32' ? '.exe' : ''}`,
+    targetRoot,
+    `${release ? 'release' : 'debug'}/sshpdf${process.platform === 'win32' ? '.exe' : ''}`,
   );
   const directory = resolve(root, 'rust/sshpdf-desktop/binaries');
   mkdirSync(directory, { recursive: true });

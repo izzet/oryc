@@ -1,0 +1,9 @@
+**/target/
+**/node_modules/
+**/dist/
+.verification/
+**/src-tauri/gen/schemas/
+**/__pycache__/
+**/public/pdfjs/
+**/gen/schemas/
+rust/sshpdf-desktop/binaries/

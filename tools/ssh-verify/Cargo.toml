@@ -1,0 +1,13 @@
+[package]
+name = "sshpdf-verify"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+russh = { version = "=0.65.1", default-features = false, features = ["ring", "rsa"] }
+russh-sftp = "=3.0.1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+rpassword = "7"

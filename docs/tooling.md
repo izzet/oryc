@@ -15,6 +15,7 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm check`                  | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`               | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                   | Locked core Rust unit/integration tests; no SSH host required                                        |
+| `pnpm test:citations`         | Local PDF citation extraction and lifecycle regression tests; requires Python and no network         |
 | `pnpm validate`               | All of the fast checks above                                                                         |
 | `pnpm build`                  | Build both Windows executables and the embedded frontend                                             |
 | `pnpm rust:lint`              | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |

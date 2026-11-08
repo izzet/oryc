@@ -3,11 +3,14 @@
   import { invoke } from '@tauri-apps/api/core';
   import { Reader as Engine, type Outline } from '../../lib/pdf/reader';
   import type { DocumentInfo, View } from '../../lib/types';
+  import CitationPreview from './CitationPreview.svelte';
+  import type { CitationPreview as Preview } from '../../lib/pdf/citations';
   let {
     doc,
     onerror,
   }: { doc: DocumentInfo; onerror: (message: string) => void } = $props();
-  let host: HTMLDivElement;
+  let host = $state<HTMLDivElement>()!;
+  let preview = $state<Preview>();
   let engine: Engine | undefined;
   let mounted = $state(false),
     page = $state(1),
@@ -119,7 +122,9 @@
     }
   });
   onMount(() => {
-    engine = new Engine(host, changed);
+    engine = new Engine(host, changed, (value) => {
+      preview = value;
+    });
     mounted = true;
   });
   onDestroy(() => {
@@ -261,6 +266,11 @@
         {@render branches(outline, 0)}
       </aside>{/if}
     <div class="pdf-host" bind:this={host}>
+      {#if preview}<CitationPreview
+          {preview}
+          {host}
+          onaction={(action, label) => engine?.citation(action, label)}
+        />{/if}
       {#if !count}<div class="reader-empty">
           <div class="spinner"></div>
           <h2>

@@ -13,6 +13,8 @@ import {
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { View } from '../types';
+import { CitationInteractions } from './citation-interactions';
+import type { CitationPreview } from './citations';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 export interface Outline {
@@ -28,6 +30,7 @@ interface Scene {
   task: PDFDocumentLoadingTask;
   pdf: PDFDocumentProxy;
   abort: AbortController;
+  citations?: CitationInteractions;
 }
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 export class Reader {
@@ -38,6 +41,7 @@ export class Reader {
   constructor(
     private host: HTMLElement,
     private changed: () => void,
+    private previewChanged: (preview?: CitationPreview) => void = () => {},
   ) {}
   capture(): View {
     const s = this.scene;
@@ -175,10 +179,19 @@ export class Reader {
       ]).finally(() => clearTimeout(timer));
       if (ticket !== this.ticket || !valid()) return false;
       const old = this.scene;
+      old?.citations?.dispose();
       this.scene = { container, viewer, bus, link, task, pdf, abort };
       this.color = view.color;
       container.classList.remove('staged');
       container.classList.toggle('inverted', view.color === 'invert');
+      this.scene.citations = new CitationInteractions(
+        this.host,
+        container,
+        pdf,
+        bus,
+        link,
+        this.previewChanged,
+      );
       // All external annotation links are disabled; internal PDF navigation remains available.
       container.addEventListener('click', (event) => {
         const a = (event.target as HTMLElement).closest('a');
@@ -275,11 +288,22 @@ export class Reader {
     if (typeof dest === 'string' || Array.isArray(dest))
       void this.scene?.link.goToDestination(dest);
   }
+  citation(
+    action: 'hold' | 'leave' | 'hover' | 'unhover' | 'go' | 'dismiss' | 'close',
+    label?: string,
+  ) {
+    const citations = this.scene?.citations;
+    if (action === 'close') citations?.dismiss(true);
+    else if (action === 'dismiss') citations?.dismiss();
+    else if (action === 'go') citations?.go(label);
+    else citations?.[action]();
+  }
   async clear() {
     ++this.ticket;
     const old = this.scene;
     this.scene = undefined;
     if (old) {
+      old.citations?.dispose();
       old.viewer.setDocument(null as unknown as PDFDocumentProxy);
       old.abort.abort();
       old.container.remove();

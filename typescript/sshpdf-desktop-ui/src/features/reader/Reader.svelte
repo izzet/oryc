@@ -28,6 +28,8 @@
   let color = $state('original');
   let currentId = '';
   let currentKey = '';
+  let displayedSnapshot = $state('');
+  let savingCopy = $state(false);
   let running = 0;
   let timer: ReturnType<typeof setTimeout>;
   let lastView: View | undefined;
@@ -57,6 +59,7 @@
         currentId = t.id;
         currentKey = '';
         count = 0;
+        displayedSnapshot = '';
         color = t.view.color;
       }
       return;
@@ -73,6 +76,7 @@
       await save();
       await engine.clear();
       count = 0;
+      displayedSnapshot = '';
       currentId = t.id;
       color = t.view.color;
     }
@@ -95,6 +99,7 @@
         );
         return;
       }
+      displayedSnapshot = snapshot;
       await invoke('acknowledge', {
         id: t.id,
         generation: t.generation,
@@ -142,6 +147,21 @@
   function pageColor(value: string) {
     color = value;
     void load(doc, true);
+  }
+  async function saveCopy() {
+    if (!displayedSnapshot || savingCopy) return;
+    savingCopy = true;
+    try {
+      await invoke('save_to_local', {
+        id: currentId,
+        snapshot: displayedSnapshot,
+        name: doc.name,
+      });
+    } catch (error) {
+      onerror(currentId, `Could not save a copy: ${String(error)}`);
+    } finally {
+      savingCopy = false;
+    }
   }
   function keyboard(event: KeyboardEvent) {
     if (event.ctrlKey && event.key === 'f') {
@@ -222,6 +242,11 @@
     >
     <button onclick={() => engine?.rotate()} title="Rotate clockwise">↻</button>
     <div class="toolbar-spacer"></div>
+    {#if doc.target.kind === 'remote'}
+      <button onclick={saveCopy} disabled={!displayedSnapshot || savingCopy}
+        >Save a copy</button
+      >
+    {/if}
     <select
       aria-label="PDF appearance"
       value={color}

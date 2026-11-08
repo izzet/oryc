@@ -14,6 +14,7 @@ def make_pdf(revision: int, grouped: bool = False) -> bytes:
         content = f"BT /F1 24 Tf 72 700 Td (SSHPDF verification - revision {revision:04d}) Tj 0 -50 Td (Page {page} of 6) Tj ET".encode()
         if page == 1:
             content += b"\nBT /F1 12 Tf 72 570 Td ([1]) Tj 50 0 Td ([2]) Tj 50 0 Td ([4]) Tj 50 0 Td (Section 2) Tj ET"
+            content += b"\nBT /F1 12 Tf 72 430 Td (Figure 1) Tj 100 0 Td (Table 1) Tj ET"
             if grouped:
                 content += b"\nBT /F1 12 Tf 72 535 Td ([1-8]) Tj 0 -35 Td ([1,4-6]) Tj 0 -35 Td ([7-9]) Tj ET"
         references = []
@@ -45,10 +46,13 @@ def make_pdf(revision: int, grouped: bool = False) -> bytes:
         ]:
             annotation_ids.append(len(objects) + 1)
             objects.append(f"<< /Type /Annot /Subtype /Link /Rect [{left} {bottom} {right} {top}] /Border [0 0 0] /Dest [{pages[target_page-1]} 0 R /XYZ {x} {y} null] >>".encode())
+    for left, right, destination, border in [(72, 115, "figure.1", 0), (172, 212, "table.1", 1)]:
+        annotation_ids.append(len(objects) + 1)
+        objects.append(f"<< /Type /Annot /Subtype /Link /Rect [{left} 427 {right} 442] /Border [0 0 {border}] /C [1 0 0] /Dest ({destination}) >>".encode())
     objects[pages[0] - 1] = objects[pages[0] - 1][:-2] + f" /Annots [{' '.join(f'{a} 0 R' for a in annotation_ids)}] >>".encode()
     objects[1] = f"<< /Type /Pages /Count 6 /Kids [{' '.join(f'{page} 0 R' for page in pages)}] >>".encode()
     outlines = len(objects) + 1
-    objects[0] = f"<< /Type /Catalog /Pages 2 0 R /Outlines {outlines} 0 R >>".encode()
+    objects[0] = f"<< /Type /Catalog /Pages 2 0 R /Outlines {outlines} 0 R /Dests << /figure.1 [{pages[2]} 0 R /XYZ 72 700 null] /table.1 [{pages[3]} 0 R /XYZ 72 700 null] >> >>".encode()
     objects.extend([
         f"<< /Type /Outlines /First {outlines + 1} 0 R /Last {outlines + 2} 0 R /Count 2 >>".encode(),
         f"<< /Title (Overview) /Parent {outlines} 0 R /Next {outlines + 2} 0 R /Dest [{pages[0]} 0 R /FitH null] >>".encode(),

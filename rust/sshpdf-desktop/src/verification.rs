@@ -39,6 +39,9 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
         let directory =
             PathBuf::from(std::env::var_os("SSHPDF_TEST_DATA_DIR").ok_or("No test directory")?);
         match action.as_str() {
+            "missing" => {
+                std::fs::remove_file(directory.join("live.pdf")).map_err(|e| e.to_string())?
+            }
             "replace" => std::fs::write(
                 directory.join("live.pdf"),
                 std::fs::read(directory.join("revision-2.pdf")).map_err(|e| e.to_string())?,

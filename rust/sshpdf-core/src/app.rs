@@ -1,5 +1,6 @@
 use crate::{
     auth::{Broker, Changed},
+    failure::{PendingPdf, is_pending},
     ssh::Session,
     *,
 };
@@ -186,7 +187,7 @@ impl App {
                 id: id.clone(),
                 target: target.clone(),
                 name,
-                status: "opening".into(),
+                status: DocumentStatus::Opening,
                 detail: String::new(),
                 generation: 1,
                 revision: 0,
@@ -308,12 +309,16 @@ impl App {
         if success {
             info.confirmed = Some(snapshot.into());
             if info.snapshot.as_deref() == Some(snapshot) {
-                info.status = "watching".into();
+                info.status = DocumentStatus::Watching;
                 info.detail.clear();
             }
         } else if info.snapshot.as_deref() == Some(snapshot) {
-            info.status = "error".into();
-            info.detail = "The updated PDF could not be rendered. Keeping the previous preview; waiting for a good rebuild.".into();
+            info.status = DocumentStatus::Invalid;
+            info.detail = if info.confirmed.is_some() {
+                "The updated PDF could not be rendered. Keeping the previous preview; waiting for a good rebuild."
+            } else {
+                "The PDF could not be rendered. Waiting for a complete, valid PDF."
+            }.into();
             info.snapshot = info.confirmed.clone();
         }
         // Retain a few recent immutable revisions for a frontend staging concurrently with a fetch.
@@ -374,7 +379,7 @@ impl App {
             }
         }
     }
-    fn status(&self, doc: &Document, status: &str, detail: String) {
+    fn status(&self, doc: &Document, status: DocumentStatus, detail: String) {
         if doc.cancel.is_cancelled() {
             return;
         }
@@ -382,7 +387,7 @@ impl App {
         if info.status == status && info.detail == detail {
             return;
         }
-        info.status = status.into();
+        info.status = status;
         info.detail = detail;
         drop(info);
         (self.changed)();
@@ -394,7 +399,11 @@ impl App {
     ) -> Result<tokio::sync::MutexGuard<'a, Option<Session>>> {
         let mut session = doc.session.lock().await;
         if session.is_none() {
-            self.status(doc, "connecting", "Connecting securely over SSH".into());
+            self.status(
+                doc,
+                DocumentStatus::Connecting,
+                "Connecting securely over SSH".into(),
+            );
             let id = doc.info.lock().unwrap().id.clone();
             *session = Some(
                 Session::connect(
@@ -434,7 +443,15 @@ impl App {
     }
     async fn fetch(&self, doc: &Document, target: &Target, max: u64) -> Result<Vec<u8>> {
         let _permit = self.transfers.acquire().await?;
-        self.status(doc, "downloading", "Downloading a complete snapshot".into());
+        self.status(
+            doc,
+            if matches!(target, Target::Remote { .. }) {
+                DocumentStatus::Downloading
+            } else {
+                DocumentStatus::Reading
+            },
+            "Reading a complete PDF snapshot".into(),
+        );
         let bytes = match target {
             Target::Local { path } => {
                 let before = tokio::fs::metadata(path).await?;
@@ -450,7 +467,7 @@ impl App {
                     bytes.len() as u64 == before.len()
                         && before.len() == after.len()
                         && before.modified()? == after.modified()?,
-                    "PDF changed during read; waiting for a complete rebuild"
+                    PendingPdf("PDF changed during read; waiting for a complete rebuild")
                 );
                 bytes
             }
@@ -460,8 +477,12 @@ impl App {
             }
         };
         ensure!(
-            !bytes.is_empty() && bytes.len() as u64 <= max,
-            "PDF is empty or exceeds configured size limit"
+            bytes.len() as u64 <= max,
+            "PDF exceeds configured size limit"
+        );
+        ensure!(
+            !bytes.is_empty(),
+            PendingPdf("PDF is empty; waiting for a complete rebuild")
         );
         Ok(bytes)
     }
@@ -502,7 +523,7 @@ impl App {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                     ensure!(
                         self.metadata(&doc, &target).await? == metadata,
-                        "Waiting for the PDF rebuild to settle"
+                        PendingPdf("Waiting for the PDF rebuild to settle")
                     );
                     let bytes = self
                         .fetch(&doc, &target, settings.max_mb * 1024 * 1024)
@@ -534,7 +555,7 @@ impl App {
                         let mut info = doc.info.lock().unwrap();
                         info.revision += 1;
                         info.snapshot = Some(snapshot);
-                        info.status = "ready".into();
+                        info.status = DocumentStatus::Ready;
                         info.detail = "Update ready".into();
                         Self::retire(&doc, &info);
                         drop(info);
@@ -543,7 +564,7 @@ impl App {
                         if valid == Some(false) {
                             self.status(
                                 &doc,
-                                "error",
+                                DocumentStatus::Invalid,
                                 "The latest PDF is still invalid. Keeping the last valid preview."
                                     .into(),
                             );
@@ -551,14 +572,14 @@ impl App {
                             let mut info = doc.info.lock().unwrap();
                             if info.confirmed.as_deref() == Some(&snapshot) {
                                 info.snapshot = Some(snapshot);
-                                info.status = "watching".into();
+                                info.status = DocumentStatus::Watching;
                                 info.detail.clear();
                             } else {
                                 if info.snapshot.as_deref() != Some(&snapshot) {
                                     info.revision += 1;
                                 }
                                 info.snapshot = Some(snapshot);
-                                info.status = "ready".into();
+                                info.status = DocumentStatus::Ready;
                                 info.detail = "Update ready".into();
                             }
                             drop(info);
@@ -591,9 +612,10 @@ impl App {
                     // Rebuild races and server file-status errors do not invalidate SSH authentication.
                     let reconnect = {
                         let mut session = doc.session.lock().await;
-                        let reconnect = session
-                            .as_ref()
-                            .is_none_or(|session| session.needs_reconnect(&error));
+                        let reconnect = matches!(target, Target::Remote { .. })
+                            && session
+                                .as_ref()
+                                .is_none_or(|session| session.needs_reconnect(&error));
                         if reconnect {
                             *session = None;
                         }
@@ -602,11 +624,13 @@ impl App {
                     self.status(
                         &doc,
                         if terminal {
-                            "disconnected"
+                            DocumentStatus::Disconnected
                         } else if reconnect {
-                            "reconnecting"
+                            DocumentStatus::Reconnecting
+                        } else if is_pending(&error) {
+                            DocumentStatus::Waiting
                         } else {
-                            "error"
+                            DocumentStatus::Unavailable
                         },
                         detail,
                     );
@@ -727,6 +751,48 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn local_file_conditions_have_distinct_recovery_states() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("pending.pdf");
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+        )
+        .unwrap();
+        app.store.lock().unwrap().settings.poll_ms = 50;
+        let id = app
+            .open(Target::Local {
+                path: path.to_string_lossy().into(),
+            })
+            .unwrap();
+        until(&app, |s| {
+            s.document.as_ref().unwrap().status == DocumentStatus::Waiting
+        })
+        .await;
+        std::fs::create_dir(&path).unwrap();
+        app.retry(&id).unwrap();
+        until(&app, |s| {
+            s.document.as_ref().unwrap().status == DocumentStatus::Unavailable
+        })
+        .await;
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"%PDF-1 candidate").unwrap();
+        app.retry(&id).unwrap();
+        until(&app, |s| {
+            s.document.as_ref().unwrap().status == DocumentStatus::Ready
+        })
+        .await;
+        let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&id, 1, &snapshot, false).unwrap();
+        assert_eq!(
+            app.state().document.unwrap().status,
+            DocumentStatus::Invalid
+        );
+        app.shutdown();
+    }
+
+    #[tokio::test]
     async fn remote_rebuild_errors_preserve_authenticated_session() {
         let root = tempfile::tempdir().unwrap();
         let app = App::new(
@@ -756,6 +822,10 @@ mod tests {
             s.document.as_ref().unwrap().detail.contains("No such file")
         })
         .await;
+        assert_eq!(
+            app.state().document.unwrap().status,
+            DocumentStatus::Waiting
+        );
         assert!(doc.session.lock().await.is_some());
         assert_eq!(
             app.snapshot(&id, &original).await.unwrap(),
@@ -763,7 +833,10 @@ mod tests {
         );
         file.lock().unwrap().bytes = Some(b"%PDF-1 initial".to_vec());
         app.retry(&id).unwrap();
-        until(&app, |s| s.document.as_ref().unwrap().status == "watching").await;
+        until(&app, |s| {
+            s.document.as_ref().unwrap().status == DocumentStatus::Watching
+        })
+        .await;
 
         // Metadata can also change between the two settle checks.
         {
@@ -811,7 +884,7 @@ mod tests {
         doc.session.lock().await.as_ref().unwrap().close().await;
         app.retry(&id).unwrap();
         until(&app, |s| {
-            s.document.as_ref().unwrap().status == "reconnecting"
+            s.document.as_ref().unwrap().status == DocumentStatus::Reconnecting
         })
         .await;
         assert!(doc.session.lock().await.is_none());

@@ -4,6 +4,8 @@ pub mod app;
 pub mod auth;
 #[cfg(feature = "backend")]
 mod cache;
+#[cfg(feature = "backend")]
+mod failure;
 pub mod launch;
 pub mod model;
 #[cfg(feature = "backend")]

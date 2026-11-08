@@ -30,6 +30,7 @@ const {
   labelsAt,
   numericGroups,
   matchNumericGroup,
+  wrappedNumericGroups,
 } = await import(pathToFileURL(`${directory}/reference-layout.mjs`));
 const { CitationResolver } = await import(
   pathToFileURL(`${directory}/citations.mjs`)
@@ -91,6 +92,35 @@ test('matching adjacent bracket groups keeps a separate reference out of a mixed
   ]);
   assert.equal(matchNumericGroup(groups, links, '47'), undefined);
   assert.equal(matchNumericGroup(groups, links.slice(1), '44'), undefined);
+});
+
+test('wrapped groups join adjacent lines in the same column only', () => {
+  assert.deepEqual(
+    wrappedNumericGroups(
+      layout([
+        line('Text [28–', 72, 100),
+        line('30] continues', 72, 114),
+        line('Other column', 330, 100),
+      ]),
+    ).map((item) => item.group.labels),
+    [['28', '29', '30']],
+  );
+  assert.equal(
+    wrappedNumericGroups(
+      layout([line('Text [28–', 72, 100), line('30] elsewhere', 330, 114)]),
+    ).length,
+    0,
+  );
+  assert.equal(
+    wrappedNumericGroups(
+      layout([
+        line('Text [28–', 72, 100),
+        line('unrelated', 72, 114),
+        line('30] later', 72, 128),
+      ]),
+    ).length,
+    0,
+  );
 });
 
 test('a short right-column bibliography does not merge with body text or page-number fragments', () => {
@@ -165,6 +195,18 @@ test('PDF range endpoints expand to eight entries across pages and columns', asy
     );
     assert.equal(missing.group.entries[2].reference, undefined);
     assert.equal(missing.group.entries[2].destination, undefined);
+    const wrappedFirst = await resolver.inspect(1, annotations[10].id);
+    const wrappedLast = await resolver.inspect(1, annotations[11].id);
+    assert.equal(wrappedFirst?.group?.key, wrappedLast?.group?.key);
+    assert.deepEqual(
+      wrappedFirst?.group?.entries.map((e) => e.label),
+      ['2', '3', '4', '5', '6'],
+    );
+    assert.ok(
+      wrappedFirst.group.entries.every(
+        (entry) => entry.reference && entry.destination,
+      ),
+    );
     assert.equal(
       (await resolver.inspect(1, annotations[0].id)).group,
       undefined,

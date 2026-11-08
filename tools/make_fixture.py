@@ -17,6 +17,7 @@ def make_pdf(revision: int, grouped: bool = False) -> bytes:
             content += b"\nBT /F1 12 Tf 72 430 Td (Figure 1) Tj 100 0 Td (Table 1) Tj ET"
             if grouped:
                 content += b"\nBT /F1 12 Tf 72 535 Td ([1-8]) Tj 0 -35 Td ([1,4-6]) Tj 0 -35 Td ([7-9]) Tj ET"
+                content += b"\nBT /F1 12 Tf 72 390 Td (Wrapped citation [2-) Tj 0 -15 Td (6] continues here.) Tj ET"
         references = []
         if page == 5 and grouped:
             content += b"\nBT /F1 12 Tf 72 570 Td (Body text beside the bibliography.) Tj 0 -16 Td (The bibliography starts in the right column.) Tj ET"
@@ -43,6 +44,7 @@ def make_pdf(revision: int, grouped: bool = False) -> bytes:
             (75, 532, 82, 547, 5, 330, 582), (86, 532, 93, 547, 6, 330, 486),
             (75, 497, 82, 512, 5, 330, 582), (85, 497, 92, 512, 6, 72, 534), (96, 497, 103, 512, 6, 330, 582),
             (75, 462, 82, 477, 6, 330, 534),
+            (164, 387, 171, 402, 5, 330, 534), (72, 372, 79, 387, 6, 330, 582),
         ]:
             annotation_ids.append(len(objects) + 1)
             objects.append(f"<< /Type /Annot /Subtype /Link /Rect [{left} {bottom} {right} {top}] /Border [0 0 0] /Dest [{pages[target_page-1]} 0 R /XYZ {x} {y} null] >>".encode())

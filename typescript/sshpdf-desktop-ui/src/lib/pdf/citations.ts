@@ -5,6 +5,7 @@ import {
   numericGroups,
   matchNumericGroup,
   reconstructLines,
+  wrappedNumericGroups,
 } from './reference-layout';
 import type { Fragment, Layout, ReferenceText } from './reference-layout';
 
@@ -176,21 +177,48 @@ export class CitationResolver {
             g.labels.length > 1 && g.labels.includes(citation.reference.label),
         ),
     );
-    if (!line) return;
-    const tokens = numericGroups(line.text);
+    const wrapped = line
+      ? undefined
+      : wrappedNumericGroups(layout).find(
+          (candidate) =>
+            candidate.group.labels.includes(citation.reference.label) &&
+            candidate.lines.some(
+              (l) =>
+                l.y >= rect.top &&
+                l.y <= rect.bottom + l.height * 0.25 &&
+                l.x < rect.right &&
+                l.x + l.width > rect.left,
+            ),
+        );
+    if (!line && !wrapped) return;
+    const lines = line ? [line] : wrapped!.lines;
+    const tokens = line ? numericGroups(line.text) : [wrapped!.group];
     const neighbors = values
       .filter((a) => {
         if (a.annotationType !== 2 || !a.dest || !Array.isArray(a.rect))
           return false;
         const r = normalizedRect(a);
-        return (
-          line.y >= r.top &&
-          line.y <= r.bottom + line.height * 0.25 &&
-          r.left < line.x + line.width &&
-          r.right > line.x
+        return lines.some(
+          (line) =>
+            line.y >= r.top &&
+            line.y <= r.bottom + line.height * 0.25 &&
+            r.left < line.x + line.width &&
+            r.right > line.x,
         );
       })
-      .sort((a, b) => normalizedRect(a).left - normalizedRect(b).left);
+      .sort(
+        (a, b) =>
+          lines.findIndex(
+            (l) =>
+              l.y >= normalizedRect(a).top &&
+              l.y <= normalizedRect(a).bottom + l.height * 0.25,
+          ) -
+            lines.findIndex(
+              (l) =>
+                l.y >= normalizedRect(b).top &&
+                l.y <= normalizedRect(b).bottom + l.height * 0.25,
+            ) || normalizedRect(a).left - normalizedRect(b).left,
+      );
     const links = (
       await Promise.all(
         neighbors.map(async (a) => ({

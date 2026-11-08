@@ -158,6 +158,32 @@ export function numericGroups(text: string): NumericGroup[] {
   return groups;
 }
 
+/** Join only a bracket left open at a line end to the next line in the same column. */
+export function wrappedNumericGroups(
+  layout: Layout,
+): { lines: [Line, Line]; group: NumericGroup }[] {
+  const result: { lines: [Line, Line]; group: NumericGroup }[] = [];
+  for (const first of layout.lines) {
+    const start = /\[([\d\s,–—−-]+)$/.exec(first.text);
+    if (!start) continue;
+    const next = layout.lines
+      .filter(
+        (line) =>
+          line.y > first.y &&
+          line.y - first.y <= first.height * 2 &&
+          Math.abs(line.x - first.x) <= first.height * 1.5,
+      )
+      .sort((a, b) => a.y - b.y)[0];
+    if (!next) continue;
+    const end = /^\s*([\d\s,–—−-]+)\]/.exec(next.text);
+    if (!end) continue;
+    const group = numericGroups(`[${start[1]}${end[1]}]`)[0];
+    if (group && group.labels.length > 1)
+      result.push({ lines: [first, next], group });
+  }
+  return result;
+}
+
 /** Associate source groups with actual links in visual order, never by estimated glyph widths. */
 export function matchNumericGroup(
   groups: NumericGroup[],
@@ -205,6 +231,18 @@ export function labelsAt(layout: Layout, rect: number[]): string[] {
   // interpolation cannot safely locate a substring within that line. The target
   // anchor must disambiguate labels occurring in the overlapped text instead.
   const labels = new Set<string>();
+  for (const wrapped of wrappedNumericGroups(layout)) {
+    if (
+      wrapped.lines.some(
+        (line) =>
+          line.y >= top &&
+          line.y <= bottom + line.height * 0.25 &&
+          line.x < right &&
+          line.x + line.width > left,
+      )
+    )
+      for (const label of wrapped.group.printed) labels.add(label);
+  }
   for (const text of fragments) {
     const single = numericLabel(text);
     if (single) labels.add(single);

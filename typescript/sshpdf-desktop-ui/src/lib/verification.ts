@@ -776,10 +776,40 @@ export async function verify(plan: Plan) {
       () =>
         !!groupCitation('1-8') &&
         !!groupCitation('1,4-6') &&
-        !!groupCitation('7-9'),
+        !!groupCitation('7-9') &&
+        document.querySelectorAll('a[data-citation-group="2-6"]').length === 2,
       'grouped citation classification',
     );
     await wait(600);
+    const wrappedEndpoints = [
+      ...document.querySelectorAll<HTMLAnchorElement>(
+        'a[data-citation-group="2-6"]',
+      ),
+    ];
+    check(
+      wrappedEndpoints.length === 2,
+      'Both wrapped range endpoints belong to the same group',
+    );
+    for (const endpoint of wrappedEndpoints) {
+      hover(endpoint);
+      await until(
+        () =>
+          document
+            .querySelector('.citation-preview')
+            ?.getAttribute('aria-label') === 'References 2-6',
+        'wrapped range popover',
+      );
+      check(
+        [...document.querySelectorAll<HTMLElement>('.citation-selector button')]
+          .map((button) => button.textContent?.trim())
+          .join(',') === '2,3,4,5,6',
+        'Wrapped range popover shows every reference',
+      );
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      await wait(200);
+    }
     const endpoints = [
       ...document.querySelectorAll<HTMLAnchorElement>(
         'a[data-citation-group="1-8"]',

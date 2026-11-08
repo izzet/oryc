@@ -110,7 +110,8 @@ shared recents remember the most recently saved view for the source.
 
 ## Keyboard and preferences
 
-Ctrl+O opens a local file, Ctrl+F finds text, Ctrl+Plus/Minus zoom, Ctrl+W closes the
+Ctrl+O opens a local file, Ctrl+F finds text, Ctrl+Plus/Minus zoom, Alt+Left returns
+to the previous position after an internal PDF link, and Ctrl+W closes the
 current document to Home, and Escape dismisses transient UI. Tab navigation uses
 normal focusable controls. Settings expose theme, polling/verification intervals
 and the PDF size cap. More frequent forced checks trade bandwidth for detection

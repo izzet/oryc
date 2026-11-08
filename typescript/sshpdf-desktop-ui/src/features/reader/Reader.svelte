@@ -20,6 +20,7 @@
   let mounted = $state(false),
     page = $state(1),
     count = $state(0),
+    canGoBack = $state(false),
     scale = $state(1),
     query = $state(''),
     showFind = $state(false),
@@ -37,6 +38,7 @@
     if (!engine) return;
     page = engine.page;
     count = engine.count;
+    canGoBack = engine.canGoBack;
     scale = engine.scale;
     clearTimeout(timer);
     timer = setTimeout(() => void save(), 400);
@@ -59,6 +61,7 @@
         currentId = t.id;
         currentKey = '';
         count = 0;
+        canGoBack = false;
         displayedSnapshot = '';
         color = t.view.color;
       }
@@ -76,6 +79,7 @@
       await save();
       await engine.clear();
       count = 0;
+      canGoBack = false;
       displayedSnapshot = '';
       currentId = t.id;
       color = t.view.color;
@@ -164,6 +168,17 @@
     }
   }
   function keyboard(event: KeyboardEvent) {
+    if (
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      event.key === 'ArrowLeft' &&
+      canGoBack
+    ) {
+      event.preventDefault();
+      engine?.back();
+    }
     if (event.ctrlKey && event.key === 'f') {
       event.preventDefault();
       showFind = true;
@@ -196,6 +211,12 @@
       class:pressed={showFind}
       onclick={() => (showFind = !showFind)}
       title="Find (Ctrl+F)">⌕ <span>Find</span></button
+    >
+    <div class="separator"></div>
+    <button
+      onclick={() => engine?.back()}
+      disabled={!canGoBack}
+      title="Back (Alt+Left)">← Back</button
     >
     <div class="separator"></div>
     <button

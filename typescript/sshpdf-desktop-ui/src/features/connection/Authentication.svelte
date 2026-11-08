@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { onMount } from 'svelte';
   import type { Challenge } from '../../lib/types';
   let {
     challenge,
@@ -7,6 +8,10 @@
   }: { challenge: Challenge; onerror: (e: string) => void } = $props();
   let values = $state<string[]>([]),
     busy = $state(false);
+  let dialog: HTMLDivElement;
+  onMount(() => {
+    dialog.querySelector<HTMLInputElement>('input')?.focus();
+  });
   async function respond(answer: string[] | null) {
     busy = true;
     try {
@@ -23,6 +28,7 @@
 <div class="modal-backdrop auth-backdrop">
   <div
     class="dialog auth-dialog"
+    bind:this={dialog}
     role="dialog"
     aria-modal="true"
     aria-labelledby="auth-title"

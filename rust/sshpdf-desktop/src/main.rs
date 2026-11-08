@@ -128,6 +128,32 @@ async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
     rx.await.map_err(error)
 }
 
+#[tauri::command]
+async fn save_remote_copy(
+    app: tauri::AppHandle,
+    service: tauri::State<'_, Service>,
+    id: String,
+    snapshot: String,
+    name: String,
+) -> Result<(), String> {
+    // Capture the displayed revision before opening the dialog, even if it updates meanwhile.
+    let bytes = service.snapshot(&id, &snapshot).await.map_err(error)?;
+    let _ = service.release(&id, &snapshot);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Save a copy")
+        .set_file_name(&name)
+        .add_filter("PDF documents", &["pdf"])
+        .save_file(move |path| {
+            let _ = tx.send(path);
+        });
+    if let Some(path) = rx.await.map_err(error)? {
+        std::fs::write(path.into_path().map_err(error)?, bytes).map_err(error)?;
+    }
+    Ok(())
+}
+
 fn anyhow_error(message: &str) -> String {
     message.into()
 }
@@ -194,6 +220,7 @@ fn main() {
             open_browsed,
             cancel_operation,
             choose_local,
+            save_remote_copy,
             verification::test_plan,
             verification::test_step,
             verification::test_child_report

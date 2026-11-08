@@ -152,7 +152,7 @@
     if (!displayedSnapshot || savingCopy) return;
     savingCopy = true;
     try {
-      await invoke('save_remote_copy', {
+      await invoke('save_to_local', {
         id: currentId,
         snapshot: displayedSnapshot,
         name: doc.name,

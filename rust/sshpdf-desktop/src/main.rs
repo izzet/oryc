@@ -129,7 +129,7 @@ async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-async fn save_remote_copy(
+async fn save_to_local(
     app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
     id: String,
@@ -220,7 +220,7 @@ fn main() {
             open_browsed,
             cancel_operation,
             choose_local,
-            save_remote_copy,
+            save_to_local,
             verification::test_plan,
             verification::test_step,
             verification::test_child_report

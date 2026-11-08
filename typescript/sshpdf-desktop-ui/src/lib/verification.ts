@@ -88,10 +88,17 @@ export async function verify(plan: Plan) {
     )!;
     const firstPage = readingArea.querySelector<HTMLElement>('.page')!;
     const nextPage = firstPage.nextElementSibling as HTMLElement;
-    const fitsWidth = () =>
-      Math.abs(
-        firstPage.getBoundingClientRect().width - readingArea.clientWidth,
-      ) <= 2 && readingArea.scrollWidth <= readingArea.clientWidth + 1;
+    const fitsWidth = () => {
+      const readingArea = document.querySelector<HTMLDivElement>(
+        '.pdf-scroller:not(.staged)',
+      )!;
+      const firstPage = readingArea.querySelector<HTMLElement>('.page')!;
+      return (
+        Math.abs(
+          firstPage.getBoundingClientRect().width - readingArea.clientWidth,
+        ) <= 2 && readingArea.scrollWidth <= readingArea.clientWidth + 1
+      );
+    };
     await until(fitsWidth, 'seamless fit width');
     const pageGap =
       nextPage.getBoundingClientRect().top -
@@ -111,7 +118,10 @@ export async function verify(plan: Plan) {
     await until(
       () =>
         fitsWidth() &&
-        firstPage.getBoundingClientRect().width < fullWidth - 100,
+        document
+          .querySelector<HTMLElement>('.pdf-scroller:not(.staged) .page')!
+          .getBoundingClientRect().width <
+          fullWidth - 100,
       'fit width with outline open',
     );
     outlineToggle.click();
@@ -122,6 +132,348 @@ export async function verify(plan: Plan) {
       'fit width with outline closed',
     );
     check(true, 'Fit width follows reading-area resizing');
+    await progress('Checking citation previews');
+    // Recents deliberately survive earlier harness runs in the isolated test profile.
+    input('Page number', '1');
+    await wait(600);
+    const citation = (label: string) =>
+      document.querySelector<HTMLAnchorElement>(
+        `.pdf-scroller:not(.staged) a[data-citation-preview="true"][aria-label="Reference ${label}"]`,
+      );
+    await until(
+      () => !!citation('1') && !!citation('2') && !!citation('4'),
+      'citation classification',
+    );
+    const firstCitation = citation('1')!;
+    const hover = (anchor: HTMLAnchorElement) =>
+      anchor.dispatchEvent(
+        new PointerEvent('pointerover', {
+          bubbles: true,
+          pointerType: 'mouse',
+        }),
+      );
+    hover(firstCitation);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'hover preview',
+    );
+    check(
+      document
+        .querySelector('.citation-text')!
+        .textContent!.includes('Unique entry 1'),
+      'Hover resolved the correct reference in a two-column bibliography',
+    );
+    check(
+      Number(
+        document.querySelector<HTMLInputElement>(
+          'input[aria-label="Page number"]',
+        )!.value,
+      ) === 1,
+      'Hover preserved the reading page',
+    );
+    check(
+      !document.querySelector('.page .citation-preview'),
+      'Preview renders outside the page inversion filter',
+    );
+    check(
+      document
+        .querySelector('.citation-selector')
+        ?.textContent?.replace(/\s/g, '') === '[1]' &&
+        getComputedStyle(document.querySelector('.citation-heading')!)
+          .borderBottomStyle === 'solid',
+      'Single-reference previews use the same bracketed header and divider as groups',
+    );
+    const previewBounds = document
+      .querySelector('.citation-preview')!
+      .getBoundingClientRect();
+    const headerBounds = document
+      .querySelector('.citation-heading')!
+      .getBoundingClientRect();
+    check(
+      Math.abs(
+        headerBounds.left -
+          previewBounds.left -
+          (previewBounds.right - headerBounds.right),
+      ) <= 1,
+      'Popover header has equal left and right padding without an empty scrollbar gutter',
+    );
+    const raisedAnnotation = document.createElement('div');
+    raisedAnnotation.style.cssText =
+      'position:absolute;inset:0;z-index:2147483647;background:red';
+    document
+      .querySelector('.pdf-scroller:not(.staged)')!
+      .append(raisedAnnotation);
+    try {
+      const card = document.querySelector<HTMLElement>('.citation-preview')!;
+      const rect = card.getBoundingClientRect();
+      check(
+        card.contains(
+          document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+          ),
+        ),
+        'PDF annotation z-indexes cannot cover the citation preview',
+      );
+    } finally {
+      raisedAnnotation.remove();
+    }
+    firstCitation.dispatchEvent(
+      new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }),
+    );
+    await wait(80);
+    const hoverCard = document.querySelector<HTMLElement>('.citation-preview')!;
+    hoverCard.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+    );
+    await wait(250);
+    check(
+      !!document.querySelector('.citation-preview'),
+      'Moving into the hovered card keeps it open without pinning',
+    );
+    hoverCard.dispatchEvent(
+      new PointerEvent('pointerleave', { pointerType: 'mouse' }),
+    );
+    await until(
+      () => !document.querySelector('.citation-preview'),
+      'leaving the preview dismisses it',
+    );
+    hover(firstCitation);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'hover preview before keyboard access',
+    );
+    firstCitation.focus();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }),
+    );
+    check(
+      document.activeElement ===
+        document.querySelector('.citation-preview button'),
+      'Keyboard Tab reaches preview actions',
+    );
+    // Exercise copy success/failure without touching the user's system clipboard.
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      'clipboard',
+    );
+    let copiedText = '';
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            copiedText = text;
+          },
+        },
+      });
+      const copyButton = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '.citation-preview button',
+        ),
+      ].find((b) => b.textContent?.startsWith('Copy '))!;
+      copyButton.click();
+      await until(
+        () =>
+          document.querySelector('.citation-status')?.textContent === 'Copied',
+        'copy success status',
+      );
+      check(
+        copiedText.includes('Unique entry 1'),
+        'Copy sends only the selected reference text to the clipboard API',
+      );
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async () => {
+            throw new Error('Clipboard unavailable');
+          },
+        },
+      });
+      copyButton.click();
+      await until(
+        () =>
+          document
+            .querySelector('.citation-status')
+            ?.textContent?.includes('Copy failed') ?? false,
+        'copy failure status',
+      );
+      check(true, 'Clipboard failure offers selectable reference text');
+    } finally {
+      if (clipboardDescriptor)
+        Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    await until(
+      () => !document.querySelector('.citation-preview'),
+      'Escape dismissal',
+    );
+    await wait(450);
+    check(
+      !document.querySelector('.citation-preview'),
+      'Escape dismissed the card without reopening it on restored focus',
+    );
+    check(
+      document.activeElement === firstCitation,
+      'Escape restored source focus',
+    );
+    firstCitation.click();
+    await until(
+      () =>
+        Number(
+          document.querySelector<HTMLInputElement>(
+            'input[aria-label="Page number"]',
+          )!.value,
+        ) === 6,
+      'citation click navigates directly',
+    );
+    check(
+      !document.querySelector('.citation-preview'),
+      'Clicking a citation navigates directly and dismisses the preview',
+    );
+    input('Page number', '1');
+    await until(
+      () => !!citation('1') && !!citation('2'),
+      'citations after direct navigation',
+    );
+    await wait(600);
+    hover(citation('1')!);
+    hover(citation('2')!);
+    await until(
+      () =>
+        document
+          .querySelector('.citation-text')
+          ?.textContent?.includes('Unique entry 2') ?? false,
+      'latest hover request',
+    );
+    check(
+      !document
+        .querySelector('.citation-text')!
+        .textContent!.includes('Unique entry 1'),
+      'Later citation requests supersede earlier requests',
+    );
+    const go = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '.citation-preview button',
+      ),
+    ].find((b) => b.textContent === 'Go to reference')!;
+    go.click();
+    await until(
+      () =>
+        Number(
+          document.querySelector<HTMLInputElement>(
+            'input[aria-label="Page number"]',
+          )!.value,
+        ) === 6,
+      'go to reference',
+    );
+    check(
+      !document.querySelector('.citation-preview'),
+      'Go to reference navigated and dismissed the card',
+    );
+    input('Page number', '1');
+    await until(() => !!citation('4'), 'return to citation');
+    await wait(600);
+    hover(citation('4')!);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'right-column reference',
+    );
+    check(
+      document
+        .querySelector('.citation-text')!
+        .textContent!.includes('Unique entry 4'),
+      'Right-column reference did not merge the left column',
+    );
+    input('Zoom percent', '110');
+    await until(
+      () => !document.querySelector('.citation-preview'),
+      'zoom dismisses stale anchor',
+    );
+    for (const appearance of ['invert', 'dark', 'original']) {
+      const previous = document.querySelector('.pdf-scroller:not(.staged)');
+      const select = document.querySelector<HTMLSelectElement>(
+        'select[aria-label="PDF appearance"]',
+      )!;
+      select.value = appearance;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(
+        () =>
+          document.querySelector('.pdf-scroller:not(.staged)') !== previous &&
+          !!citation('1'),
+        `citation in ${appearance} appearance`,
+      );
+      await wait(400);
+      hover(citation('1')!);
+      await until(
+        () => !!document.querySelector('.citation-preview'),
+        `preview in ${appearance} appearance`,
+      );
+      check(
+        getComputedStyle(document.querySelector('.citation-preview')!)
+          .filter === 'none',
+        `Preview remains outside PDF filters in ${appearance} appearance`,
+      );
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    }
+    // PR #5 makes fit modes recompute after outline/window resizing. Validate
+    // current anchor geometry after that recomputation, not the old page spacing.
+    fitWidth.click();
+    await until(fitsWidth, 'fit width before citation resize checks');
+    await wait(600);
+    hover(citation('1')!);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'preview before fit resize',
+    );
+    outlineToggle.click();
+    await until(
+      () =>
+        fitsWidth() &&
+        document
+          .querySelector<HTMLElement>('.pdf-scroller:not(.staged) .page')!
+          .getBoundingClientRect().width <
+          fullWidth - 100,
+      'fit resize with citation open',
+    );
+    await until(
+      () => !document.querySelector('.citation-preview'),
+      'fit scale change dismisses the old anchor',
+    );
+    await wait(400);
+    hover(citation('1')!);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'preview after fit resize',
+    );
+    const previewFits = () => {
+      const card = document.querySelector<HTMLElement>('.citation-preview')!;
+      const bounds = document
+        .querySelector<HTMLElement>('.pdf-host')!
+        .getBoundingClientRect();
+      const rect = card.getBoundingClientRect();
+      return (
+        rect.left >= bounds.left &&
+        rect.right <= bounds.right &&
+        rect.top >= bounds.top &&
+        rect.bottom <= bounds.bottom
+      );
+    };
+    await until(previewFits, 'preview clamped to resized reading area');
+    check(
+      true,
+      'Citation preview uses current bounds after fit-width outline resizing',
+    );
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    outlineToggle.click();
+    await until(fitsWidth, 'restore fit width after citation resize');
     input('Zoom percent', '135');
     await wait(250);
     input('Page number', '5');
@@ -166,6 +518,14 @@ export async function verify(plan: Plan) {
       ).includes('0002'),
       'Replacement text is revision 0002',
     );
+    input('Page number', '1');
+    await until(() => !!citation('1'), 'citation before invalid update');
+    await wait(600);
+    hover(citation('1')!);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'hover preview before invalid update',
+    );
     const oldCanvas = document.querySelector(
       '.pdf-scroller:not(.staged) canvas',
     );
@@ -179,6 +539,10 @@ export async function verify(plan: Plan) {
     check(
       oldCanvas === document.querySelector('.pdf-scroller:not(.staged) canvas'),
       'Invalid update retained the original rendered canvas',
+    );
+    check(
+      !!document.querySelector('.citation-preview'),
+      'Invalid update retained the committed citation preview',
     );
     await progress('Checking independent CLI window');
     await invoke('test_step', { action: 'launch', report: null });
@@ -196,6 +560,29 @@ export async function verify(plan: Plan) {
       'Second window left the original document unchanged',
     );
     await invoke('test_step', { action: 'restore', report: null });
+    await until(
+      async () =>
+        (await state()).document?.status === 'watching' &&
+        !document.querySelector('.citation-preview'),
+      'successful replacement closes the old preview',
+    );
+    await until(() => !!citation('1'), 'replacement citation classification');
+    hover(citation('1')!);
+    await until(
+      () =>
+        document
+          .querySelector('.citation-text')
+          ?.textContent?.includes('revision 0001') ?? false,
+      'new-scene reference text',
+    );
+    check(
+      !document
+        .querySelector('.citation-text')!
+        .textContent!.includes('revision 0002'),
+      'Replacement discarded old reference extraction results',
+    );
+    input('Page number', '5');
+    await wait(900);
     await invoke('close_document', { id });
     check(
       !(await state()).document,
@@ -219,6 +606,329 @@ export async function verify(plan: Plan) {
           )?.value,
         ) === 135,
       'Reopening restored page and zoom from recents',
+    );
+    await progress('Checking grouped citation ranges');
+    await invoke('open_document', {
+      target: { kind: 'local', path: `${plan.directory}/groups.pdf` },
+    });
+    const groupCitation = (label: string) =>
+      [
+        ...document.querySelectorAll<HTMLAnchorElement>(
+          '.pdf-scroller:not(.staged) a[data-citation-group]',
+        ),
+      ].find((a) => a.dataset.citationGroup === label);
+    await until(
+      () =>
+        !!groupCitation('1-8') &&
+        !!groupCitation('1,4-6') &&
+        !!groupCitation('7-9'),
+      'grouped citation classification',
+    );
+    await wait(600);
+    const endpoints = [
+      ...document.querySelectorAll<HTMLAnchorElement>(
+        'a[data-citation-group="1-8"]',
+      ),
+    ];
+    const leftEndpoint = endpoints[0].getBoundingClientRect(),
+      rightEndpoint = endpoints.at(-1)!.getBoundingClientRect();
+    const dashX = (leftEndpoint.right + rightEndpoint.left) / 2,
+      dashY = (leftEndpoint.top + leftEndpoint.bottom) / 2;
+    const dash = document.elementFromPoint(dashX, dashY)!;
+    check(
+      !dash.closest('.annotationLayer a'),
+      'Range hover test targets the unlinked dash between endpoints',
+    );
+    dash.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        pointerType: 'mouse',
+        clientX: dashX,
+        clientY: dashY,
+      }),
+    );
+    await until(
+      () =>
+        document
+          .querySelector('.citation-preview')
+          ?.getAttribute('aria-label') === 'References 1-8',
+      'hovering the range dash',
+    );
+    const displayedLabels = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '.citation-preview .citation-selector button',
+        ),
+      ].map((e) => e.textContent?.trim());
+    check(
+      displayedLabels().join(',') === '1,2,3,4,5,6,7,8',
+      'Range hover offers all eight references in its numbered selector',
+    );
+    const activeReference = () =>
+      document.querySelector<HTMLElement>('.citation-preview .citation-entry')
+        ?.dataset.referenceLabel;
+    const position = () =>
+      document.querySelector('.citation-position')?.textContent?.trim();
+    const previousReference = () =>
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="Previous reference"]',
+      )!;
+    const nextReference = () =>
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="Next reference"]',
+      )!;
+    const chooseReference = (label: string) =>
+      document
+        .querySelector<HTMLButtonElement>(
+          `.citation-selector button[aria-label="Show reference ${label}"]`,
+        )!
+        .click();
+    check(
+      activeReference() === '1' &&
+        document.querySelectorAll('.citation-entry').length === 1 &&
+        position() === '1 / 8',
+      'A grouped preview shows one reference at a time with a position counter',
+    );
+    check(
+      previousReference().disabled && !nextReference().disabled,
+      'Previous navigation is disabled at the first reference',
+    );
+    nextReference().click();
+    await until(
+      () => activeReference() === '2' && position() === '2 / 8',
+      'next reference in group',
+    );
+    check(
+      document
+        .querySelector(
+          '.citation-entry[data-reference-label="2"] .citation-text',
+        )!
+        .textContent!.includes('Unique entry 2'),
+      'The unlinked middle reference is extracted independently of surrounding body text',
+    );
+    previousReference().click();
+    await until(() => activeReference() === '1', 'previous reference in group');
+    chooseReference('8');
+    await until(
+      () => activeReference() === '8' && position() === '8 / 8',
+      'numbered reference selection',
+    );
+    check(
+      nextReference().disabled &&
+        document.querySelector('.citation-selector button[aria-current="true"]')
+          ?.textContent === '8',
+      'The selected number is highlighted and next navigation stops at the last entry',
+    );
+    check(
+      document.querySelectorAll('.citation-entry').length === 1,
+      'Selecting an entry does not stack the other references below it',
+    );
+    chooseReference('2');
+    await until(
+      () => activeReference() === '2',
+      'return to unlinked middle reference',
+    );
+    check(
+      getComputedStyle(document.querySelector('.citation-preview')!)
+        .fontSize ===
+        getComputedStyle(document.querySelector('.toolbar button')!).fontSize,
+      'Grouped preview keeps the toolbar font size',
+    );
+    const groupCard = document.querySelector<HTMLElement>('.citation-preview')!;
+    groupCard.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+    );
+    const groupClipboardDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      'clipboard',
+    );
+    let groupedCopy = '';
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            groupedCopy = text;
+          },
+        },
+      });
+      const middleEntry = document.querySelector(
+        '.citation-entry[data-reference-label="2"]',
+      )!;
+      [...middleEntry.querySelectorAll<HTMLButtonElement>('button')]
+        .find((b) => b.textContent?.startsWith('Copy '))!
+        .click();
+      await until(() => !!groupedCopy, 'copying an unlinked middle reference');
+      check(
+        groupedCopy.includes('Unique entry 2') &&
+          !groupedCopy.includes('Unique entry 1'),
+        'Each group copy action copies only its own entry',
+      );
+      [...middleEntry.querySelectorAll<HTMLButtonElement>('button')]
+        .find((b) => b.textContent === 'Go to reference')!
+        .click();
+    } finally {
+      if (groupClipboardDescriptor)
+        Object.defineProperty(navigator, 'clipboard', groupClipboardDescriptor);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+    await until(
+      () =>
+        Number(
+          document.querySelector<HTMLInputElement>(
+            'input[aria-label="Page number"]',
+          )!.value,
+        ) === 5,
+      'navigation to unlinked reference 2',
+    );
+    check(
+      !document.querySelector('.citation-preview'),
+      'An unlinked middle reference has working navigation to its bibliography page',
+    );
+    input('Page number', '1');
+    await wait(600);
+    hover(groupCitation('1,4-6')!);
+    await until(
+      () => displayedLabels().join(',') === '1,4,5,6',
+      'mixed comma and range preview',
+    );
+    check(true, 'Mixed groups expand only their listed numbers');
+    document
+      .querySelector<HTMLButtonElement>(
+        '.citation-selector button[aria-current="true"]',
+      )!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+      );
+    await until(
+      () => activeReference() === '4' && position() === '2 / 4',
+      'keyboard group navigation',
+    );
+    check(true, 'Arrow keys navigate the actual mixed-group order');
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    hover(groupCitation('7-9')!);
+    await until(
+      () => displayedLabels().join(',') === '7,8,9',
+      'partially unresolved group',
+    );
+    const boundaryCard =
+      document.querySelector<HTMLElement>('.citation-preview')!;
+    boundaryCard.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'mouse' }),
+    );
+    const headerTop = boundaryCard.getBoundingClientRect().top;
+    const pagerBounds = nextReference().getBoundingClientRect();
+    nextReference().focus();
+    nextReference().click();
+    await until(
+      () => activeReference() === '8',
+      'browse middle entry before boundary',
+    );
+    nextReference().focus();
+    nextReference().click();
+    await until(() => activeReference() === '9', 'select unresolved reference');
+    await wait(350);
+    check(
+      !!document.querySelector('.citation-preview'),
+      'Disabling the final Next button does not dismiss a hovered preview',
+    );
+    check(
+      Math.abs(boundaryCard.getBoundingClientRect().top - headerTop) <= 1,
+      'Changing reference length keeps the pager under the pointer',
+    );
+    const lastPagerBounds = nextReference().getBoundingClientRect();
+    check(
+      Math.abs(lastPagerBounds.left - pagerBounds.left) <= 1 &&
+        Math.abs(lastPagerBounds.top - pagerBounds.top) <= 1,
+      'The arrow stays in place when reference height or scrollbar visibility changes',
+    );
+    const scrollingContent =
+      boundaryCard.querySelector<HTMLElement>('.citation-content')!;
+    const longContent = document.createElement('div');
+    longContent.style.height = '2000px';
+    scrollingContent.append(longContent);
+    try {
+      await until(
+        () => scrollingContent.scrollHeight > scrollingContent.clientHeight,
+        'reference body overflow',
+      );
+      scrollingContent.scrollTop = 100;
+      await wait(100);
+      const scrolledPager = nextReference().getBoundingClientRect();
+      check(
+        Math.abs(scrolledPager.left - pagerBounds.left) <= 1 &&
+          Math.abs(scrolledPager.top - pagerBounds.top) <= 1,
+        'Body-only scrolling keeps the header and pager fixed without reserving header scrollbar space',
+      );
+    } finally {
+      longContent.remove();
+      scrollingContent.scrollTop = 0;
+    }
+    previousReference().focus();
+    previousReference().click();
+    await until(
+      () => activeReference() === '8',
+      'browse backward from last entry',
+    );
+    previousReference().focus();
+    previousReference().click();
+    await until(() => activeReference() === '7', 'browse back to first entry');
+    await wait(250);
+    check(
+      !!document.querySelector('.citation-preview') &&
+        previousReference().disabled,
+      'Disabling the first Previous button also keeps a hovered preview open',
+    );
+    chooseReference('9');
+    await until(
+      () => activeReference() === '9',
+      'return to unresolved reference',
+    );
+    const missingEntry = document.querySelector(
+      '.citation-entry[data-reference-label="9"]',
+    )!;
+    check(
+      missingEntry.textContent!.includes('could not be resolved') &&
+        !missingEntry.querySelector('button'),
+      'Missing references remain explicit and have no guessed navigation or copy action',
+    );
+    (document.activeElement as HTMLElement)?.blur();
+    boundaryCard.dispatchEvent(
+      new FocusEvent('focusout', { bubbles: true, relatedTarget: null }),
+    );
+    await wait(250);
+    check(
+      !!document.querySelector('.citation-preview'),
+      'Loss of keyboard focus does not dismiss a card that still has the pointer',
+    );
+    boundaryCard.dispatchEvent(
+      new PointerEvent('pointerleave', { pointerType: 'mouse' }),
+    );
+    await until(
+      () => !document.querySelector('.citation-preview'),
+      'dismiss after both pointer and keyboard leave the preview',
+    );
+    [
+      ...document.querySelectorAll<HTMLAnchorElement>(
+        'a[data-citation-group="1-8"]',
+      ),
+    ]
+      .at(-1)!
+      .click();
+    await until(
+      () =>
+        Number(
+          document.querySelector<HTMLInputElement>(
+            'input[aria-label="Page number"]',
+          )!.value,
+        ) === 6,
+      'native range endpoint navigation',
+    );
+    check(
+      !document.querySelector('.citation-preview'),
+      'Clicking a range endpoint preserves the PDF destination without pinning',
     );
     if (plan.fixture_port) {
       await progress(

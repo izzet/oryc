@@ -35,6 +35,7 @@ interface Scene {
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 export class Reader {
   private scene?: Scene;
+  private history: { page: number; x: number; y: number }[] = [];
   private ticket = 0;
   private color = 'original';
   private viewListener = () => {};
@@ -82,6 +83,44 @@ export class Reader {
   get scale() {
     return this.scene?.viewer.currentScale ?? 1;
   }
+  get canGoBack() {
+    return this.history.length > 0;
+  }
+  private rememberPosition() {
+    const s = this.scene;
+    if (!s) return;
+    const page = s.viewer.currentPageNumber;
+    const element = s.viewer.getPageView(page - 1)?.div as
+      HTMLElement | undefined;
+    if (!element || !element.clientWidth || !element.clientHeight) return;
+    const bounds = element.getBoundingClientRect();
+    const viewport = s.container.getBoundingClientRect();
+    this.history.push({
+      page,
+      x: (viewport.left - bounds.left) / element.clientWidth,
+      y: (viewport.top - bounds.top) / element.clientHeight,
+    });
+    if (this.history.length > 100) this.history.shift();
+    this.changed();
+  }
+  back() {
+    const s = this.scene;
+    const position = this.history.pop();
+    if (!s || !position) return;
+    const page = Math.min(position.page, s.pdf.numPages);
+    s.viewer.currentPageNumber = page;
+    const element = s.viewer.getPageView(page - 1)?.div as
+      HTMLElement | undefined;
+    if (element) {
+      const bounds = element.getBoundingClientRect();
+      const viewport = s.container.getBoundingClientRect();
+      s.container.scrollLeft +=
+        bounds.left + position.x * element.clientWidth - viewport.left;
+      s.container.scrollTop +=
+        bounds.top + position.y * element.clientHeight - viewport.top;
+    }
+    this.changed();
+  }
   async load(
     data: Uint8Array,
     view: View,
@@ -97,6 +136,11 @@ export class Reader {
     this.host.append(container);
     const bus = new EventBus();
     const link = new PDFLinkService({ eventBus: bus });
+    const goToDestination = link.goToDestination.bind(link);
+    link.goToDestination = async (destination) => {
+      if (this.scene?.link === link) this.rememberPosition();
+      await goToDestination(destination);
+    };
     link.externalLinkEnabled = false;
     const find = new PDFFindController({ eventBus: bus, linkService: link });
     this.host.dataset.stage = 'construct viewer';
@@ -338,6 +382,7 @@ export class Reader {
   }
   async clear() {
     ++this.ticket;
+    this.history = [];
     const old = this.scene;
     this.scene = undefined;
     if (old) {

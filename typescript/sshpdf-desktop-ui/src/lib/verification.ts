@@ -320,6 +320,10 @@ export async function verify(plan: Plan) {
       document.activeElement === firstCitation,
       'Escape restored source focus',
     );
+    const sourceScroller = document.querySelector<HTMLElement>(
+      '.pdf-scroller:not(.staged)',
+    )!;
+    const sourceScrollTop = sourceScroller.scrollTop;
     firstCitation.click();
     await until(
       () =>
@@ -334,6 +338,36 @@ export async function verify(plan: Plan) {
       !document.querySelector('.citation-preview'),
       'Clicking a citation navigates directly and dismisses the preview',
     );
+    const backButton = [
+      ...document.querySelectorAll<HTMLButtonElement>('.toolbar button'),
+    ].find((button) => button.textContent?.trim() === '← Back')!;
+    check(!backButton.disabled, 'Back is available after an internal jump');
+    backButton.click();
+    await until(
+      () => Math.abs(sourceScroller.scrollTop - sourceScrollTop) < 3,
+      'Back restores the source position',
+    );
+    check(backButton.disabled, 'Back is disabled after returning');
+    firstCitation.click();
+    await until(
+      () =>
+        document.querySelector<HTMLInputElement>(
+          'input[aria-label="Page number"]',
+        )!.value === '6',
+      'second citation jump',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowLeft',
+        altKey: true,
+        bubbles: true,
+      }),
+    );
+    await until(
+      () => Math.abs(sourceScroller.scrollTop - sourceScrollTop) < 3,
+      'Alt+Left restores the source position',
+    );
+    check(backButton.disabled, 'Alt+Left consumes the previous position');
     input('Page number', '1');
     await until(
       () => !!citation('1') && !!citation('2'),

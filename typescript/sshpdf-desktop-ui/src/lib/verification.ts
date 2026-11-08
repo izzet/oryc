@@ -1113,6 +1113,10 @@ export async function verify(plan: Plan) {
           const field =
             document.querySelector<HTMLInputElement>('.auth-dialog input');
           check(field?.type === 'password', 'SSH secret prompt is masked');
+          check(
+            document.activeElement === field,
+            'SSH password input receives focus automatically',
+          );
           field!.value = 'sshpdf-test-only';
           field!.dispatchEvent(new Event('input', { bubbles: true }));
           (

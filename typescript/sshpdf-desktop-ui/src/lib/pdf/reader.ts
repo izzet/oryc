@@ -205,6 +205,44 @@ export class Reader {
       container.addEventListener('scroll', this.viewListener, {
         passive: true,
       });
+      container.addEventListener(
+        'wheel',
+        (event) => {
+          if (!event.ctrlKey || !event.deltaY) return;
+          event.preventDefault();
+          // Preserve the point on the page under the pointer as PDF.js relayouts it.
+          const target = document.elementFromPoint(
+            event.clientX,
+            event.clientY,
+          );
+          const page = target?.closest<HTMLElement>('.page');
+          const before = page?.getBoundingClientRect();
+          const scale = viewer.currentScale;
+          const delta =
+            event.deltaY *
+            (event.deltaMode === 1
+              ? 16
+              : event.deltaMode === 2
+                ? container.clientHeight
+                : 1);
+          const next = Math.max(
+            0.25,
+            Math.min(5, scale * Math.exp(-delta * 0.002)),
+          );
+          if (next === scale) return;
+          viewer.currentScaleValue = String(next);
+          if (page && before && before.width && before.height) {
+            const after = page.getBoundingClientRect();
+            const x = (event.clientX - before.left) / before.width;
+            const y = (event.clientY - before.top) / before.height;
+            container.scrollLeft +=
+              after.left + x * after.width - event.clientX;
+            container.scrollTop += after.top + y * after.height - event.clientY;
+          }
+          this.changed();
+        },
+        { passive: false, signal: abort.signal },
+      );
       bus.on('pagechanging', this.viewListener);
       bus.on('scalechanging', this.viewListener);
       // Fit modes follow the reading area's size, including outline and window changes.

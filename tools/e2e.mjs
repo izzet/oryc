@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { resolve } from 'node:path';
 const remote = process.argv.includes('--remote');
-const directory = resolve('.verification/e2e');
+const directory = resolve(process.env.SSHPDF_E2E_DIR ?? '.verification/e2e');
 mkdirSync(directory, { recursive: true });
 function run(command, args) {
   const r = spawnSync(command, args, { stdio: 'inherit' });

@@ -21,11 +21,23 @@ export const defaultView = (): View => ({
   rotation: 0,
   color: 'original',
 });
+export type DocumentStatus =
+  | 'opening'
+  | 'connecting'
+  | 'reading'
+  | 'downloading'
+  | 'ready'
+  | 'watching'
+  | 'waiting'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'unavailable'
+  | 'invalid';
 export interface DocumentInfo {
   id: string;
   target: Target;
   name: string;
-  status: string;
+  status: DocumentStatus;
   detail: string;
   generation: number;
   revision: number;

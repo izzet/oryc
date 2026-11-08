@@ -18,6 +18,9 @@ The production remote test also passed atomic replacement with identical size
 and mtime, using forced verification, while retaining page 5 and 135% zoom.
 
 Reports are generated under `.verification/e2e/`. Run `pnpm e2e` for local checks;
+set `SSHPDF_E2E_DIR` to use a separate test-data/report directory. The compact
+footer checks cover temporary missing output and invalid replacements, amber
+status labels, full diagnostics on demand, and unchanged reading-area height.
 `pnpm e2e --remote` explicitly uses the authorized Ares experiment path and tests
 atomic remote replacement with equal size/mtime. No browser debugging endpoint is
 used. Screenshot/manual visual inspection was unavailable through the native

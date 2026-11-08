@@ -77,15 +77,31 @@ SFTP does not implicitly expand `~` or treat punctuation as shell syntax.
 
 ## Status and recovery
 
-| State                | Reading and recovery behavior                                                    |
-| -------------------- | -------------------------------------------------------------------------------- |
-| Opening / Connecting | Named source, progress, Close/Home cancels                                       |
-| Watching             | Quiet persistent status                                                          |
-| Downloading update   | Existing preview remains usable                                                  |
-| Update ready         | Candidate available for frontend validation                                      |
-| Reconnecting         | Existing preview retained; reason and Retry                                      |
-| Disconnected         | Explicit authentication/trust/cancellation failure; Retry or choose another file |
-| Invalid update       | Existing valid canvas retained; next good rebuild recovers                       |
+The footer is one fixed-height line: source and path on the left, a colored dot
+with a short status label and refresh action on the right. The path truncates
+before the status. Clicking the status opens a floating, keyboard-accessible
+details popover with the full diagnostic and relevant recovery actions. Outside
+click or Escape dismisses it. Diagnostics never add a row or resize the PDF.
+
+| Footer state                        | Indicator and reading behavior                                           |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| Opening / Connecting                | Amber; named source, Close/Home cancels                                  |
+| Watching                            | Green; quiet persistent status                                           |
+| Waiting for PDF                     | Amber; missing output or a changing/incomplete file, retry automatically |
+| Reading PDF / Downloading           | Amber; previous preview remains usable                                   |
+| Updating preview                    | Amber; frontend is preparing a candidate before replacing the preview    |
+| Reconnecting                        | Amber; previous preview retained while reconnecting                      |
+| Sign-in required / Verify host key  | Red; existing authentication/trust dialog requests input                 |
+| Connection failed / PDF unavailable | Red; details expose the reason and recovery actions                      |
+| Waiting for valid PDF               | Amber; an invalid replacement leaves the last valid canvas in place      |
+| Could not display PDF               | Red; initial rendering failed and no valid preview exists                |
+
+Routine read/download/render activity lasting under 300ms stays quiet when a
+valid preview is already displayed. Initial loading, rebuild waits, and failures
+are shown immediately. There is no separate update overlay or recovery row.
+Local reads and SSH downloads have distinct labels; the app does not claim to
+know whether the remote compiler itself is running. Backend state distinguishes
+rebuild waits, file availability failures, connection failures, and invalid PDFs.
 
 A reload restores page plus fractional in-page vertical position, zoom and
 rotation. Page count reductions clamp the position. Do not jump to page 1 or blank

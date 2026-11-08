@@ -8,7 +8,12 @@
   let {
     doc,
     onerror,
-  }: { doc: DocumentInfo; onerror: (message: string) => void } = $props();
+    onbusy,
+  }: {
+    doc: DocumentInfo;
+    onerror: (id: string, message: string) => void;
+    onbusy: (id: string, busy: boolean) => void;
+  } = $props();
   let host = $state<HTMLDivElement>()!;
   let preview = $state<Preview>();
   let engine: Engine | undefined;
@@ -16,7 +21,6 @@
     page = $state(1),
     count = $state(0),
     scale = $state(1),
-    loading = $state(false),
     query = $state(''),
     showFind = $state(false),
     showOutline = $state(false),
@@ -61,7 +65,8 @@
     if (!force && key === currentKey) return;
     currentKey = key;
     const sequence = ++running;
-    loading = true;
+    onerror(t.id, '');
+    onbusy(t.id, true);
     const same = currentId === t.id;
     const view = same && count ? engine.capture() : t.view;
     if (!same) {
@@ -96,7 +101,7 @@
         snapshot,
         success: true,
       });
-      onerror('');
+      onerror(t.id, '');
       outline = await engine.outline();
       changed();
     } catch (error) {
@@ -110,9 +115,9 @@
           success: false,
         }).catch(() => {});
       if (sequence === running)
-        onerror(`Could not display ${t.name}: ${String(error)}`);
+        onerror(t.id, `Could not display ${t.name}: ${String(error)}`);
     } finally {
-      if (sequence === running) loading = false;
+      if (sequence === running) onbusy(t.id, false);
     }
   }
   $effect(() => {
@@ -131,6 +136,7 @@
     clearTimeout(timer);
     void save();
     running++;
+    onbusy(currentId, false);
     void engine?.clear();
   });
   function pageColor(value: string) {
@@ -272,17 +278,22 @@
           onaction={(action, label) => engine?.citation(action, label)}
         />{/if}
       {#if !count}<div class="reader-empty">
-          <div class="spinner"></div>
+          {#if ['opening', 'connecting', 'reading', 'downloading', 'ready'].includes(doc.status)}<div
+              class="spinner"
+            ></div>{/if}
           <h2>
             {doc.status === 'disconnected'
               ? 'Connection needs attention'
-              : 'Opening document'}
+              : doc.status === 'waiting'
+                ? 'Waiting for PDF'
+                : doc.status === 'invalid'
+                  ? 'Could not display PDF'
+                  : doc.status === 'unavailable'
+                    ? 'PDF unavailable'
+                    : 'Opening document'}
           </h2>
           <p>{doc.detail || doc.name}</p>
         </div>{/if}
     </div>
   </div>
-  {#if loading && count}<div class="update-badge">
-      Preparing updated preview…
-    </div>{/if}
 </section>

@@ -1,3 +1,4 @@
+use crate::failure::PendingPdf;
 use crate::{Browser, Prompt, RemoteEntry, Target, auth::Broker, launch::validate_host};
 use anyhow::{Context, Result, bail, ensure};
 use russh::{
@@ -608,7 +609,7 @@ impl Session {
         let after = self.metadata(path).await?;
         ensure!(
             bytes.len() as u64 == size && before.size == after.size && before.mtime == after.mtime,
-            "PDF changed during transfer; waiting for a complete rebuild"
+            PendingPdf("PDF changed during transfer; waiting for a complete rebuild")
         );
         Ok(bytes)
     }

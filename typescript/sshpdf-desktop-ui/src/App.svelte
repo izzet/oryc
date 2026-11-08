@@ -5,6 +5,7 @@
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Reader from './features/reader/Reader.svelte';
+  import StatusBar from './features/reader/StatusBar.svelte';
   import Connection from './features/connection/Connection.svelte';
   import Authentication from './features/connection/Authentication.svelte';
   import type { State, Target, Settings } from './lib/types';
@@ -28,6 +29,23 @@
     theme: 'dark',
   });
   let reader = $state<Reader>();
+  let readerFeedback = $state({ id: '', rendering: false, error: '' });
+  function readerBusy(id: string, rendering: boolean) {
+    if (id === document?.id)
+      readerFeedback = {
+        id,
+        rendering,
+        error: readerFeedback.id === id ? readerFeedback.error : '',
+      };
+  }
+  function readerFailure(id: string, message: string) {
+    if (id === document?.id)
+      readerFeedback = {
+        id,
+        error: message,
+        rendering: readerFeedback.id === id && readerFeedback.rendering,
+      };
+  }
   const unlisten: UnlistenFn[] = [];
   let lastTitle = '',
     closing = false;
@@ -94,22 +112,6 @@
   }
   function label(target: Target) {
     return target.kind === 'local' ? 'Local' : target.host;
-  }
-  function statusText(status: string) {
-    return (
-      (
-        {
-          opening: 'Opening',
-          connecting: 'Connecting',
-          ready: 'Update ready',
-          watching: 'Watching',
-          downloading: 'Downloading update',
-          reconnecting: 'Reconnecting',
-          disconnected: 'Disconnected',
-          error: 'Invalid update',
-        } as Record<string, string>
-      )[status] ?? status
-    );
   }
   onMount(async () => {
     try {
@@ -214,33 +216,23 @@
       >
     </div>{/if}
   {#if document}
-    <Reader doc={document} onerror={fail} bind:this={reader} />
-    <footer class="status-bar">
-      <span class="source-chip"
-        >{document.target.kind === 'remote' ? 'SSH' : 'LOCAL'}</span
-      ><span class="document-path" title={document.target.path}
-        >{label(document.target)} · {document.target.path}</span
-      >
-      <div class="toolbar-spacer"></div>
-      <span
-        class="status-indicator"
-        class:warning={['error', 'disconnected', 'reconnecting'].includes(
-          document.status,
-        )}
-      ></span><span title={document.detail}>{statusText(document.status)}</span
-      ><button
-        onclick={() => void invoke('retry', { id: document!.id })}
-        title="Check for updates or reconnect">↻</button
-      >
-    </footer>
-    {#if document.detail && ['error', 'disconnected', 'reconnecting'].includes(document.status)}<div
-        class="recovery-panel"
-      >
-        <span>{document.detail}</span><button
-          onclick={() => void invoke('retry', { id: document!.id })}
-          >Retry</button
-        ><button onclick={showConnection}>Browse SSH…</button>
-      </div>{/if}
+    <Reader
+      doc={document}
+      onerror={readerFailure}
+      onbusy={readerBusy}
+      bind:this={reader}
+    />
+    {#key document.id}<StatusBar
+        doc={document}
+        challenges={workspace.challenges}
+        rendering={readerFeedback.id === document.id &&
+          readerFeedback.rendering}
+        renderError={readerFeedback.id === document.id
+          ? readerFeedback.error
+          : ''}
+        onretry={() => void invoke('retry', { id: document!.id }).catch(fail)}
+        onbrowse={showConnection}
+      />{/key}
   {:else}
     <main class="home">
       <div class="home-topline">

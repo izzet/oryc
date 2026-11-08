@@ -496,6 +496,62 @@ export async function verify(plan: Plan) {
       before.page === 5 && Math.abs(Number(before.zoom) - 1.35) < 0.01,
       'Page 5 at 135% set and persisted',
     );
+    await progress('Checking compact rebuild status');
+    const readingHeight = document
+      .querySelector('.pdf-host')!
+      .getBoundingClientRect().height;
+    const statusButton = () =>
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="Status details"]',
+      )!;
+    await invoke('test_step', { action: 'missing', report: null });
+    await until(
+      async () => (await state()).document?.status === 'waiting',
+      'missing PDF waits for rebuild',
+    );
+    await until(
+      () => statusButton().textContent?.includes('Waiting for PDF') ?? false,
+      'inline waiting status',
+    );
+    check(
+      statusButton().classList.contains('status-warning') &&
+        !document.querySelector(
+          '.recovery-panel, .update-badge, .error-banner',
+        ) &&
+        Math.abs(
+          document.querySelector('.pdf-host')!.getBoundingClientRect().height -
+            readingHeight,
+        ) < 1,
+      'Temporary rebuild conditions use an amber footer without resizing the preview',
+    );
+    statusButton().click();
+    await until(
+      () =>
+        document
+          .querySelector('#document-status-details')!
+          .matches(':popover-open'),
+      'status details popover',
+    );
+    check(
+      document
+        .querySelector('.status-detail-message')!
+        .textContent!.includes('Local file is unavailable') &&
+        Math.abs(
+          document.querySelector('.pdf-host')!.getBoundingClientRect().height -
+            readingHeight,
+        ) < 1,
+      'Full diagnostics are available on demand without changing reading-area height',
+    );
+    document
+      .querySelector<HTMLButtonElement>('[popovertargetaction="hide"]')!
+      .click();
+    await until(
+      () =>
+        !document
+          .querySelector('#document-status-details')!
+          .matches(':popover-open'),
+      'status details dismissed',
+    );
     await progress('Replacing local fixture');
     await invoke('test_step', { action: 'replace', report: null });
     await until(async () => {
@@ -533,9 +589,21 @@ export async function verify(plan: Plan) {
     await invoke('test_step', { action: 'invalid', report: null });
     await until(async () => {
       const t = (await state()).document!;
-      return t.revision >= 3 && t.status === 'error';
+      return t.revision >= 3 && t.status === 'invalid';
     }, 'invalid revision rejected');
     await wait(400);
+    check(
+      statusButton().textContent!.includes('Waiting for valid PDF') &&
+        statusButton().classList.contains('status-warning') &&
+        !document.querySelector(
+          '.error-banner, .recovery-panel, .update-badge',
+        ) &&
+        Math.abs(
+          document.querySelector('.pdf-host')!.getBoundingClientRect().height -
+            readingHeight,
+        ) < 1,
+      'An invalid replacement stays in the footer and retains a fixed reading area',
+    );
     check(
       oldCanvas === document.querySelector('.pdf-scroller:not(.staged) canvas'),
       'Invalid update retained the original rendered canvas',

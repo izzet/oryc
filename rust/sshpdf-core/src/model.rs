@@ -116,12 +116,28 @@ impl Default for Store {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentStatus {
+    Opening,
+    Connecting,
+    Reading,
+    Downloading,
+    Ready,
+    Watching,
+    Waiting,
+    Reconnecting,
+    Disconnected,
+    Unavailable,
+    Invalid,
+}
+
 #[derive(Clone, Serialize)]
 pub struct DocumentInfo {
     pub id: String,
     pub target: Target,
     pub name: String,
-    pub status: String,
+    pub status: DocumentStatus,
     pub detail: String,
     pub generation: u64,
     pub revision: u64,

@@ -144,7 +144,6 @@ export async function verify(plan: Plan) {
       () => !!citation('1') && !!citation('2') && !!citation('4'),
       'citation classification',
     );
-    const firstCitation = citation('1')!;
     const hover = (anchor: HTMLAnchorElement) =>
       anchor.dispatchEvent(
         new PointerEvent('pointerover', {
@@ -152,6 +151,7 @@ export async function verify(plan: Plan) {
           pointerType: 'mouse',
         }),
       );
+    const firstCitation = citation('1')!;
     hover(firstCitation);
     await until(
       () => !!document.querySelector('.citation-preview'),
@@ -607,6 +607,59 @@ export async function verify(plan: Plan) {
         ) === 135,
       'Reopening restored page and zoom from recents',
     );
+    await progress('Checking internal reference highlights and navigation');
+    input('Page number', '1');
+    await until(
+      () => !!citation('1') && !!citation('4'),
+      'internal reference source page',
+    );
+    await wait(600);
+    // Explicit section destinations and named figure/table destinations share
+    // styling, but must retain ordinary navigation without bibliography previews.
+    const internalReferences = () =>
+      document.querySelectorAll<HTMLAnchorElement>(
+        '.pdf-scroller:not(.staged) .page[data-page-number="1"] .linkAnnotation[data-internal-link] > a:not([data-citation-preview])',
+      );
+    check(
+      internalReferences().length === 3,
+      'Internal reference fixtures rendered',
+    );
+    const citationStyle = getComputedStyle(citation('1')!);
+    const highlight = {
+      background: citationStyle.backgroundColor,
+      underline: citationStyle.boxShadow,
+    };
+    for (const [index, page] of [2, 3, 4].entries()) {
+      const reference = internalReferences()[index]!;
+      const style = getComputedStyle(reference);
+      check(
+        style.backgroundColor === highlight.background &&
+          style.boxShadow === highlight.underline &&
+          style.opacity === '1',
+        'Section, figure, and table references share citation highlighting',
+      );
+      hover(reference);
+      await wait(450);
+      check(
+        !document.querySelector('.citation-preview'),
+        'Internal references do not open bibliography previews',
+      );
+      reference.click();
+      await until(
+        () =>
+          document.querySelector<HTMLInputElement>(
+            'input[aria-label="Page number"]',
+          )!.value === String(page),
+        'internal reference navigation',
+      );
+      check(true, 'Internal reference click reached its destination page');
+      input('Page number', '1');
+      await until(
+        () => !!citation('1') && internalReferences().length === 3,
+        'return from internal reference',
+      );
+      await wait(600);
+    }
     await progress('Checking grouped citation ranges');
     await invoke('open_document', {
       target: { kind: 'local', path: `${plan.directory}/groups.pdf` },

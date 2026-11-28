@@ -123,6 +123,9 @@ impl App {
         *self.warning.lock().unwrap() = Some(message);
         (self.changed)();
     }
+    pub fn recents(&self) -> Vec<Recent> {
+        self.store.lock().unwrap().recents.clone()
+    }
     fn document(&self, id: &str) -> Result<Arc<Document>> {
         self.documents
             .lock()

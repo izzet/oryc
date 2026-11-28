@@ -146,6 +146,10 @@ fn publish(entries: &[Entry]) -> Result<()> {
         let result = (|| {
             let list: ICustomDestinationList =
                 CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+            // Committing a list with no categories can leave the previous list in place.
+            if entries.is_empty() {
+                return list.DeleteList(PCWSTR::null());
+            }
             let mut slots = 0;
             let removed: IObjectArray = list.BeginList(&mut slots)?;
             let result = append(&list, &removed, slots, PCWSTR(executable.as_ptr()), entries)

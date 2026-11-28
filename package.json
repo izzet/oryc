@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node tools/desktop.mjs dev",
     "build": "node tools/desktop.mjs build --debug --no-bundle",
-    "package": "node tools/desktop.mjs build",
+    "package": "node tools/desktop.mjs package",
     "check": "pnpm --filter @sshpdf/desktop-ui check",
     "test": "cargo test -p sshpdf-core --locked",
     "test:citations": "node tools/citations.test.mjs",

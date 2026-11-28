@@ -10,7 +10,7 @@ sshpdf iit-ares:/home/iyildirim/projects/sshpdf/main.pdf
 sshpdf --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
 ```
 
-Every invocation opens a **new window and process**, with one document per window.
+On Windows, launches reuse the running SSHPDF window when one is open.
 `sshpdf.exe` is a small console launcher; `sshpdf-desktop.exe` is the graphical app.
 Keep both executables together. Credentials and host-key decisions appear in the
 app. No remote daemon or filesystem mount is required.
@@ -47,10 +47,15 @@ sshpdf --help
 The launcher looks for the desktop executable beside itself. `SSHPDF_DESKTOP_PATH`
 can explicitly select another desktop executable during development.
 
-`pnpm package` builds a release NSIS installer, including the companion launcher.
-Installer generation and clean-machine installation require separate verification;
-PATH registration is not implemented in the installer yet. No installer has been
-published or installed by this work.
+## Install on Windows
+
+Run `just setup` after cloning, then use `just install` to build the release
+installer and run it interactively. `just package` (or `pnpm package`) builds and
+prints the installer path without running setup. Use `just` to see all recipes.
+
+The installer adds SSHPDF to Start and puts `sshpdf.exe` on your user PATH.
+Open a new terminal to run `sshpdf`. Restart Herdr if its panes still inherit the
+old PATH. Uninstall through Windows Settings → Installed apps.
 
 ## Quality checks and Git hooks
 
@@ -106,11 +111,11 @@ Default tests make no personal remote connections.
 - Native SSH keys, Windows agent, password and keyboard-interactive support;
   asynchronous trust/credential prompts; no persisted secrets.
 - SFTP browsing/direct paths and direct CLI/recent reopening.
-- Separate preview processes with locked atomic settings/recents and leased caches.
+- A Windows Jump List for reopening recent PDFs.
 
 Known limits include advanced OpenSSH routing/certificates/GSSAPI, modal focus and
 accessibility polish, external PDF links (disabled), large-document benchmarks,
-installer/PATH integration and full clean-machine validation. The real latexmk
+and full clean-machine validation. The real latexmk
 workflow remains untested because TeX tools were absent on the experiment host.
 See the [SSH matrix](docs/ssh-support-matrix.md) for supported versus tested paths.
 

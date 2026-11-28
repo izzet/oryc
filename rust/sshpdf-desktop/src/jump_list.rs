@@ -1,0 +1,246 @@
+use crate::Service;
+use sshpdf_core::{Recent, Target};
+use std::{collections::HashSet, os::windows::ffi::OsStrExt, sync::Mutex};
+use tauri::{AppHandle, Manager};
+use windows::{
+    Win32::{
+        Storage::EnhancedStorage::PKEY_Title,
+        System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize, StructuredStorage::PROPVARIANT,
+        },
+        UI::Shell::{
+            Common::{IObjectArray, IObjectCollection},
+            DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW,
+            PropertiesSystem::IPropertyStore,
+            ShellLink,
+        },
+    },
+    core::{HSTRING, Interface, PCWSTR, Result, w},
+};
+
+const MAX_ENTRIES: usize = 8;
+
+#[derive(PartialEq)]
+struct Entry {
+    arguments: String,
+    title: String,
+}
+
+#[derive(Default)]
+pub struct State(Mutex<Option<Vec<Entry>>>);
+
+pub fn schedule(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let recents = handle.state::<Service>().recents();
+        let entries = entries(&recents);
+        let state = handle.state::<State>();
+        let mut previous = state.0.lock().unwrap();
+        if previous.as_ref() != Some(&entries) {
+            if let Err(error) = publish(&entries) {
+                eprintln!("Could not publish Recent PDFs: {error}");
+            }
+            *previous = Some(entries);
+        }
+    });
+}
+
+fn entries(recents: &[Recent]) -> Vec<Entry> {
+    let names: Vec<_> = recents
+        .iter()
+        .map(|recent| format!("{} [{}]", recent.name, recent.target.label()))
+        .collect();
+    let parents: Vec<Vec<_>> = recents
+        .iter()
+        .map(|recent| {
+            let path = recent.target.path();
+            let separator =
+                |c| c == '/' || matches!(recent.target, Target::Local { .. }) && c == '\\';
+            path.rsplit_once(separator)
+                .map(|(parent, _)| parent.split(separator).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+
+    let mut entries: Vec<_> = recents
+        .iter()
+        .enumerate()
+        .map(|(index, recent)| {
+            let name = &names[index];
+            let parent = &parents[index];
+            let peers: Vec<_> = names
+                .iter()
+                .enumerate()
+                .filter(|(other, candidate)| *other != index && *candidate == name)
+                .map(|(other, _)| &parents[other])
+                .collect();
+            let mut title = name.clone();
+            if !peers.is_empty() {
+                let keep = 1 + peers
+                    .iter()
+                    .map(|other| {
+                        parent
+                            .iter()
+                            .rev()
+                            .zip(other.iter().rev())
+                            .take_while(|(a, b)| a == b)
+                            .count()
+                    })
+                    .max()
+                    .unwrap_or_default();
+                let split = parent.len().saturating_sub(keep);
+                let path = parent[..split]
+                    .iter()
+                    .map(|part| {
+                        let length = if part.starts_with('.') { 2 } else { 1 };
+                        part.char_indices()
+                            .nth(length)
+                            .map_or(*part, |(index, _)| &part[..index])
+                    })
+                    .chain(parent[split..].iter().copied())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                title = format!("{name} · {path}");
+            }
+            Entry {
+                arguments: format!("{} {}", crate::OPEN_RECENT, recent.id),
+                title,
+            }
+        })
+        .collect();
+    let mut seen = HashSet::new();
+    let collisions: HashSet<_> = entries
+        .iter()
+        .filter_map(|entry| (!seen.insert(entry.title.clone())).then_some(entry.title.clone()))
+        .collect();
+    for (entry, recent) in entries.iter_mut().zip(recents) {
+        if collisions.contains(&entry.title) {
+            let path = recent.target.path();
+            entry.title = match &recent.target {
+                Target::Local { .. } => format!("{} · {path}", recent.name),
+                Target::Remote {
+                    host, user, port, ..
+                } => {
+                    let user = user
+                        .as_deref()
+                        .map_or(String::new(), |user| format!("{user}@"));
+                    let port = port.map_or(String::new(), |port| format!(":{port}"));
+                    format!("{} [{user}{host}{port}] · {path}", recent.name)
+                }
+            };
+        }
+    }
+    entries
+}
+
+fn publish(entries: &[Entry]) -> Result<()> {
+    let executable: Vec<_> = std::env::current_exe()?
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    // All Shell interfaces are created, used and released on this thread.
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let result = (|| {
+            let list: ICustomDestinationList =
+                CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+            let mut slots = 0;
+            let removed: IObjectArray = list.BeginList(&mut slots)?;
+            let result = append(&list, &removed, slots, PCWSTR(executable.as_ptr()), entries)
+                .and_then(|()| list.CommitList());
+            if result.is_err() {
+                let _ = list.AbortList();
+            }
+            result
+        })();
+        CoUninitialize();
+        result
+    }
+}
+
+fn append(
+    list: &ICustomDestinationList,
+    removed: &IObjectArray,
+    slots: u32,
+    executable: PCWSTR,
+    entries: &[Entry],
+) -> Result<()> {
+    unsafe {
+        let mut excluded = HashSet::new();
+        for index in 0..removed.GetCount()? {
+            if let Ok(link) = removed.GetAt::<IShellLinkW>(index) {
+                let mut arguments = [0u16; 256];
+                link.GetArguments(&mut arguments)?;
+                let length = arguments
+                    .iter()
+                    .position(|&unit| unit == 0)
+                    .unwrap_or(arguments.len());
+                excluded.insert(String::from_utf16_lossy(&arguments[..length]));
+            }
+        }
+
+        let links: IObjectCollection =
+            CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        for entry in entries
+            .iter()
+            .filter(|entry| !excluded.contains(&entry.arguments))
+            .take(MAX_ENTRIES.min(slots as usize))
+        {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(executable)?;
+            link.SetArguments(&HSTRING::from(&entry.arguments))?;
+            link.SetIconLocation(executable, 0)?;
+            let properties: IPropertyStore = link.cast()?;
+            properties.SetValue(&PKEY_Title, &PROPVARIANT::from(entry.title.as_str()))?;
+            properties.Commit()?;
+            links.AddObject(&link)?;
+        }
+        let items: IObjectArray = links.cast()?;
+        if items.GetCount()? > 0 {
+            list.AppendCategory(w!("Recent PDFs"), &items)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_keep_filenames_and_disambiguate_matching_remote_paths() {
+        let recents = [
+            ("first", "draft.pdf", "/workspace/paper/figures/draft.pdf"),
+            ("second", "draft.pdf", "/workspace/poster/figures/draft.pdf"),
+            ("third", "notes.pdf", "/workspace/paper/notes.pdf"),
+        ]
+        .map(|(id, name, path)| Recent {
+            id: id.into(),
+            name: name.into(),
+            target: Target::Remote {
+                host: "lab-server".into(),
+                path: path.into(),
+                user: None,
+                port: None,
+            },
+            opened: 0,
+            view: Default::default(),
+        });
+
+        let entries = entries(&recents);
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| entry.title.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "draft.pdf [lab-server] · /w/paper/figures",
+                "draft.pdf [lab-server] · /w/poster/figures",
+                "notes.pdf [lab-server]",
+            ]
+        );
+        assert_eq!(entries[0].arguments, "--open-recent first");
+    }
+}

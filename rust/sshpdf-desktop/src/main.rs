@@ -3,9 +3,12 @@ use sshpdf_core::{App as Core, Browser, RemoteEntry, Settings, State, Target, Vi
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
+#[cfg(windows)]
+mod jump_list;
 mod verification;
 
 type Service = Arc<Core>;
+const OPEN_RECENT: &str = "--open-recent";
 #[tauri::command]
 fn release_snapshot(
     id: String,
@@ -165,7 +168,12 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     let Some(first) = args.next() else {
         return;
     };
-    let target = if first == "--open-json" {
+    let target = if first == OPEN_RECENT {
+        args.next()
+            .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))
+            .map(|recent| recent.target)
+            .ok_or_else(|| anyhow_error("This PDF is no longer in Recent PDFs."))
+    } else if first == "--open-json" {
         args.next()
             .ok_or_else(|| anyhow_error("Missing launch request"))
             .and_then(|value| serde_json::from_str::<Target>(&value).map_err(|e| e.to_string()))
@@ -177,12 +185,35 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     }
 }
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let integrate_taskbar =
+        !cfg!(debug_assertions) || std::env::var_os("SSHPDF_TEST_DATA_DIR").is_none();
+    #[cfg(windows)]
+    let builder = if integrate_taskbar {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                route(&app, args, &cwd);
+            });
+        }))
+    } else {
+        builder
+    };
+    builder
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let notify = Arc::new(move || {
                 let _ = handle.emit("state-changed", ());
+                #[cfg(windows)]
+                if integrate_taskbar {
+                    jump_list::schedule(&handle);
+                }
             });
             let mut config = app.path().app_config_dir()?;
             let mut cache = app.path().app_cache_dir()?;
@@ -193,6 +224,11 @@ fn main() {
             }
             let service = Core::new(config, cache, notify)?;
             app.manage(service);
+            #[cfg(windows)]
+            if integrate_taskbar {
+                app.manage(jump_list::State::default());
+                jump_list::schedule(app.handle());
+            }
             let args = std::env::args().collect();
             let cwd = std::env::current_dir()?;
             // Core tasks run on Tauri's async runtime, including startup launches.

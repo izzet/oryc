@@ -101,7 +101,7 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                     .chain(parent[split..].iter().copied())
                     .collect::<Vec<_>>()
                     .join("/");
-                title = format!("{name} · {path}");
+                title = format!("{} [{}:{path}]", recent.name, recent.target.label());
             }
             Entry {
                 arguments: format!("{} {}", crate::OPEN_RECENT, recent.id),
@@ -118,7 +118,7 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
         if collisions.contains(&entry.title) {
             let path = recent.target.path();
             entry.title = match &recent.target {
-                Target::Local { .. } => format!("{} · {path}", recent.name),
+                Target::Local { .. } => format!("{} [Local:{path}]", recent.name),
                 Target::Remote {
                     host, user, port, ..
                 } => {
@@ -126,7 +126,7 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                         .as_deref()
                         .map_or(String::new(), |user| format!("{user}@"));
                     let port = port.map_or(String::new(), |port| format!(":{port}"));
-                    format!("{} [{user}{host}{port}] · {path}", recent.name)
+                    format!("{} [{user}{host}{port}:{path}]", recent.name)
                 }
             };
         }
@@ -240,8 +240,8 @@ mod tests {
                 .map(|entry| entry.title.as_str())
                 .collect::<Vec<_>>(),
             [
-                "draft.pdf [lab-server] · /w/paper/figures",
-                "draft.pdf [lab-server] · /w/poster/figures",
+                "draft.pdf [lab-server:/w/paper/figures]",
+                "draft.pdf [lab-server:/w/poster/figures]",
                 "notes.pdf [lab-server]",
             ]
         );

@@ -124,6 +124,11 @@ impl App {
         (self.changed)();
     }
     pub fn recents(&self) -> Vec<Recent> {
+        if self.writable
+            && let Ok(store) = persistence::load(&self.config_file)
+        {
+            return store.recents;
+        }
         self.store.lock().unwrap().recents.clone()
     }
     fn document(&self, id: &str) -> Result<Arc<Document>> {

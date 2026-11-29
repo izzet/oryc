@@ -17,6 +17,8 @@ oryc devbox:/project/docs/report.md --root /project
 ```
 
 On Windows, launches reuse the running Oryc window when one is open.
+To start a separate viewer, right-click Oryc on the taskbar and choose
+**Tasks → New window**.
 `oryc.exe` is the console launcher.
 Keep the launcher beside the graphical executable, `oryc-desktop.exe`.
 Credentials and host-key decisions appear in the app. No remote daemon or filesystem mount is required.
@@ -136,7 +138,7 @@ pnpm e2e
 
 Built-app tests compile the explicit Cargo `e2e` feature and exercise the actual
 Windows WebView2 app. They test rendering/text layers, retained page/zoom/scroll,
-invalid-update fallback, a second CLI process/window and recent-file reopening.
+invalid-update fallback, the New window launch, and recent-file reopening.
 Reports and temporary data are under `.verification/e2e/`. Normal builds disable
 the fixture-writing and test-launch commands.
 

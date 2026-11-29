@@ -9,6 +9,10 @@ mod verification;
 
 type Service = Arc<Core>;
 const OPEN_RECENT: &str = "--open-recent";
+#[cfg(windows)]
+const NEW_WINDOW: &str = "--new-window";
+#[cfg(windows)]
+const INDEPENDENT_WINDOW: &str = "--independent-window";
 #[tauri::command]
 fn release_snapshot(
     id: String,
@@ -214,6 +218,10 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     let Some(first) = args.next() else {
         return;
     };
+    #[cfg(windows)]
+    if matches!(first.as_str(), NEW_WINDOW | INDEPENDENT_WINDOW) {
+        return;
+    }
     let target = if first == OPEN_RECENT {
         args.next()
             .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))
@@ -238,12 +246,38 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
 }
 fn main() {
     let builder = tauri::Builder::default();
+    let context = tauri::generate_context!();
     #[cfg(windows)]
     let integrate_taskbar =
         !cfg!(debug_assertions) || std::env::var_os("ORYC_TEST_DATA_DIR").is_none();
+    #[cfg(all(windows, feature = "e2e", debug_assertions))]
+    let context = {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut context = context;
+        if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+            let mut hasher = DefaultHasher::new();
+            directory.hash(&mut hasher);
+            // Exercise the real single-instance callback without contacting installed Oryc.
+            context.config_mut().identifier = format!("dev.oryc.e2e-{:x}", hasher.finish());
+        }
+        context
+    };
     #[cfg(windows)]
-    let builder = if integrate_taskbar {
+    let builder = if (integrate_taskbar || cfg!(feature = "e2e"))
+        && std::env::args().nth(1).as_deref() != Some(INDEPENDENT_WINDOW)
+    {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if args.get(1).is_some_and(|arg| arg == NEW_WINDOW) {
+                if let Err(error) = std::env::current_exe().and_then(|exe| {
+                    std::process::Command::new(exe)
+                        .arg(INDEPENDENT_WINDOW)
+                        .spawn()
+                }) {
+                    app.state::<Service>()
+                        .launch_error(format!("Could not open a new window: {error}"));
+                }
+                return;
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -316,7 +350,7 @@ fn main() {
             verification::test_step,
             verification::test_child_report
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Could not start Oryc")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {

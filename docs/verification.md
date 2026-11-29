@@ -10,7 +10,7 @@ windows, snapshot authorization and cancellation on document replacement.
 
 The opt-in in-process Windows app harness verified selectable text, changed-PDF
 rendering, page 5 at 135% with fractional scroll retained, invalid update retaining
-the original canvas, independent CLI process/window creation, recent reopening,
+the original canvas, the New window launch alongside an open document, recent reopening,
 and a real Ares PDF rendered over native SFTP. A separate disposable Linux fixture
 verified the built-app trust fingerprint dialog, masked password submission,
 SFTP directory listing and authenticated-session handoff into the reader.

@@ -26,6 +26,14 @@ for (const revision of [1, 2])
 for (const name of ['live.pdf', 'second.pdf'])
   copyFileSync(`${directory}/revision-1.pdf`, `${directory}/${name}`);
 run('python', ['tools/make_fixture.py', `${directory}/groups.pdf`, '--groups']);
+run('python', ['tools/make_fixture.py', `${directory}/live.png`, '--png']);
+run('python', [
+  'tools/make_fixture.py',
+  `${directory}/revision-2.png`,
+  '--png',
+  '--revision',
+  '2',
+]);
 for (const name of ['report.json', 'progress.log', 'child-report.json'])
   rmSync(`${directory}/${name}`, { force: true });
 const remotePath = 'iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf';

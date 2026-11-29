@@ -54,6 +54,12 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
                 std::fs::read(directory.join("revision-1.pdf")).map_err(|e| e.to_string())?,
             )
             .map_err(|e| e.to_string())?,
+            "image_invalid" => std::fs::write(directory.join("live.png"), b"incomplete PNG")
+                .map_err(|e| e.to_string())?,
+            "image_replace" => {
+                std::fs::copy(directory.join("revision-2.png"), directory.join("live.png"))
+                    .map_err(|e| e.to_string())?;
+            }
             "launch" => {
                 std::process::Command::new(
                     std::env::current_exe()

@@ -1,0 +1,596 @@
+<script lang="ts">
+  import { onMount, onDestroy, untrack } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import type { DocumentInfo, ImageView, ImageZoomMode } from '../../lib/types';
+  import {
+    colorText,
+    decodeImage,
+    PixelSampler,
+    type Pixel,
+  } from '../../lib/image/pixels';
+  import {
+    initialView,
+    panBy,
+    rectangleBetween,
+    sourcePixel,
+    transformFor,
+    zoomAround,
+    type Point,
+    type Rectangle,
+    type Size,
+  } from '../../lib/image/viewport';
+  import ImageInspector from './ImageInspector.svelte';
+
+  let {
+    doc,
+    fullscreen,
+    onfullscreen,
+    onerror,
+    onbusy,
+  }: {
+    doc: DocumentInfo;
+    fullscreen: boolean;
+    onfullscreen: (value: boolean) => Promise<void>;
+    onerror: (id: string, message: string) => void;
+    onbusy: (id: string, busy: boolean) => void;
+  } = $props();
+
+  let surface = $state<HTMLDivElement>()!;
+  let canvas = $state<HTMLCanvasElement>()!;
+  let bitmap = $state.raw<ImageBitmap>();
+  let viewport = $state<Size>({ width: 0, height: 0 });
+  let dpr = $state(1);
+  const initial = untrack(() => ({ id: doc.id, view: doc.view }));
+  let view = $state<ImageView>(initial.view.image ?? initialView());
+  let hover = $state<Pixel>();
+  let samples = $state<Pixel[]>([]);
+  let selection = $state<Rectangle>();
+  let inspector = $state(false);
+  let colorFormat = $state<'hex' | 'rgb'>('hex');
+  let crosshair = $state(true);
+  let space = $state(false);
+  let panning = $state(false);
+  let copied = $state(false);
+  let imageBytes = $state(0);
+  let displayedSnapshot = $state('');
+  let savingCopy = $state(false);
+  let sampler: PixelSampler;
+  let active = true;
+  let requested = '';
+  let generation = 0;
+  let saveTimer: ReturnType<typeof setTimeout>;
+  let copyTimer: ReturnType<typeof setTimeout>;
+  let dirty = false;
+  let pendingSample: Point | undefined;
+  let sampleFrame: number | undefined;
+  let gesture:
+    | {
+        id: number;
+        mode: 'pan' | 'select';
+        start: Point;
+        last: Point;
+        pixel?: Point;
+      }
+    | undefined;
+  let dragged = false;
+  let menu = $state<Point>();
+  let transform = $derived(
+    bitmap && viewport.width && viewport.height
+      ? transformFor(bitmap, viewport, view, dpr)
+      : undefined,
+  );
+  let cursorPosition = $derived(
+    hover && transform
+      ? {
+          x: transform.x + (hover.x + 0.5) * transform.scale,
+          y: transform.y + (hover.y + 0.5) * transform.scale,
+        }
+      : undefined,
+  );
+  const modes: [ImageZoomMode, string][] = [
+    ['fit_width', 'Fit width'],
+    ['fit_image', 'Fit image'],
+    ['fill', 'Fill'],
+    ['actual', '1:1'],
+  ];
+  const selectionText = (rect: Rectangle) =>
+    `${rect.x}, ${rect.y} · ${rect.width} × ${rect.height} px`;
+
+  async function load(t: DocumentInfo) {
+    if (
+      !t.snapshot ||
+      t.snapshot === requested ||
+      t.snapshot === displayedSnapshot ||
+      t.format === 'pdf'
+    )
+      return;
+    const snapshot = (requested = t.snapshot);
+    const sequence = ++generation;
+    const isCurrent = () => active && sequence === generation;
+    const args = { id: t.id, snapshot };
+    let leased = false;
+    let candidate: ImageBitmap | undefined;
+    onerror(t.id, '');
+    onbusy(t.id, true);
+    try {
+      const bytes = await invoke<ArrayBuffer>('snapshot', args);
+      leased = true;
+      if (!isCurrent()) return;
+      candidate = await decodeImage(bytes, t.format);
+      if (!isCurrent()) return;
+      await invoke('acknowledge', {
+        ...args,
+        generation: t.generation,
+        success: true,
+      });
+      leased = false;
+      if (!isCurrent()) return;
+      if (
+        candidate.width !== bitmap?.width ||
+        candidate.height !== bitmap?.height
+      )
+        selection = undefined;
+      bitmap?.close();
+      bitmap = candidate;
+      candidate = undefined;
+      hover = undefined;
+      imageBytes = bytes.byteLength;
+      displayedSnapshot = snapshot;
+    } catch (error) {
+      if (isCurrent()) {
+        if (leased) {
+          await invoke('acknowledge', {
+            ...args,
+            generation: t.generation,
+            success: false,
+          }).catch(() => {});
+          leased = false;
+        }
+        if (isCurrent())
+          onerror(t.id, `Could not display ${t.name}: ${String(error)}`);
+      }
+    } finally {
+      candidate?.close();
+      if (leased) await invoke('release_snapshot', args).catch(() => {});
+      if (isCurrent()) onbusy(t.id, false);
+    }
+  }
+
+  $effect(() => {
+    // Read the individual snapshot field so status and view updates do not decode again.
+    const snapshot = doc.snapshot;
+    if (snapshot) untrack(() => void load(doc));
+  });
+
+  $effect(() => {
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+    const { width, height } = viewport;
+    const physicalWidth = Math.max(1, Math.round(width * dpr));
+    const physicalHeight = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== physicalWidth || canvas.height !== physicalHeight) {
+      canvas.width = physicalWidth;
+      canvas.height = physicalHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (bitmap && transform) {
+      ctx.imageSmoothingEnabled = transform.scale * dpr < 1;
+      ctx.drawImage(
+        bitmap,
+        transform.x,
+        transform.y,
+        bitmap.width * transform.scale,
+        bitmap.height * transform.scale,
+      );
+    }
+  });
+
+  onMount(() => {
+    sampler = new PixelSampler();
+    const resize = () => {
+      const { width, height } = surface.getBoundingClientRect();
+      viewport = { width, height };
+      dpr = window.devicePixelRatio;
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(surface);
+    window.addEventListener('resize', resize);
+    surface.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+      surface.removeEventListener('wheel', wheel);
+    };
+  });
+
+  onDestroy(() => {
+    active = false;
+    clearTimeout(saveTimer);
+    clearTimeout(copyTimer);
+    if (sampleFrame !== undefined) cancelAnimationFrame(sampleFrame);
+    void save();
+    bitmap?.close();
+  });
+
+  export async function save() {
+    if (!dirty) return;
+    dirty = false;
+    await invoke('update_view', {
+      id: initial.id,
+      view: { ...initial.view, image: { ...view } },
+    }).catch(() => {});
+  }
+
+  function point(event: MouseEvent): Point {
+    const bounds = surface.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  }
+
+  function moveView(next: ImageView) {
+    view = next;
+    hover = undefined;
+    dirty = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => void save(), 350);
+  }
+
+  function zoom(
+    factor: number,
+    at: Point = { x: viewport.width / 2, y: viewport.height / 2 },
+  ) {
+    if (bitmap && transform)
+      moveView(zoomAround(bitmap, viewport, transform, at, factor, dpr));
+  }
+
+  function pan(movement: Point) {
+    if (bitmap && transform)
+      moveView(panBy(bitmap, viewport, view, transform, movement));
+  }
+
+  function pixelAt(at: Point, bound = false) {
+    return bitmap && transform
+      ? sourcePixel(bitmap, transform, at, bound)
+      : undefined;
+  }
+
+  function queueSample(at: Point | undefined) {
+    pendingSample = at;
+    if (sampleFrame !== undefined) return;
+    sampleFrame = requestAnimationFrame(() => {
+      sampleFrame = undefined;
+      const pixel = pendingSample && pixelAt(pendingSample);
+      if (bitmap && pixel && sampler) {
+        if (hover?.x !== pixel.x || hover.y !== pixel.y)
+          hover = sampler.sample(bitmap, pixel);
+      } else {
+        hover = undefined;
+      }
+    });
+  }
+
+  function wheel(event: WheelEvent) {
+    if (!transform || gesture) return;
+    event.preventDefault();
+    const unit =
+      event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.height : 1;
+    const at = point(event);
+    if (event.ctrlKey) zoom(Math.exp((-event.deltaY * unit) / 480), at);
+    else if (event.shiftKey && !event.deltaX)
+      pan({ x: -event.deltaY * unit, y: 0 });
+    else pan({ x: -event.deltaX * unit, y: -event.deltaY * unit });
+    queueSample(at);
+  }
+
+  function pointerDown(event: PointerEvent) {
+    if (
+      gesture ||
+      (event.target instanceof Element &&
+        event.target.closest('.image-context-menu'))
+    )
+      return;
+    menu = undefined;
+    dragged = false;
+    const at = point(event);
+    const pixel = pixelAt(at);
+    const grab = event.button === 1 || (event.button === 0 && space);
+    if (grab || (event.button === 2 && pixel)) {
+      event.preventDefault();
+      surface.focus();
+      surface.setPointerCapture(event.pointerId);
+      gesture = {
+        id: event.pointerId,
+        mode: grab ? 'pan' : 'select',
+        start: at,
+        last: at,
+        pixel,
+      };
+      panning = grab;
+    } else if (event.button === 0 && bitmap && pixel && sampler) {
+      surface.focus();
+      hover = sampler.sample(bitmap, pixel);
+      samples = [hover, ...samples].slice(0, 50);
+    }
+  }
+
+  function pointerMove(event: PointerEvent) {
+    if (
+      menu &&
+      event.target instanceof Element &&
+      event.target.closest('.image-context-menu')
+    )
+      return;
+    const at = point(event);
+    if (gesture?.id === event.pointerId) {
+      if (gesture.mode === 'pan') {
+        pan({ x: at.x - gesture.last.x, y: at.y - gesture.last.y });
+      } else if (
+        gesture.pixel &&
+        (dragged ||
+          Math.hypot(at.x - gesture.start.x, at.y - gesture.start.y) >= 3)
+      ) {
+        dragged = true;
+        const end = pixelAt(at, true);
+        if (end) selection = rectangleBetween(gesture.pixel, end);
+      }
+      gesture.last = at;
+    }
+    queueSample(at);
+  }
+
+  function pointerEnd(event: PointerEvent) {
+    if (gesture?.id !== event.pointerId) return;
+    if (event.type === 'pointerup') pointerMove(event);
+    if (surface.hasPointerCapture(event.pointerId))
+      surface.releasePointerCapture(event.pointerId);
+    gesture = undefined;
+    panning = false;
+  }
+
+  function contextMenu(event: MouseEvent) {
+    event.preventDefault();
+    if (dragged || !bitmap) return;
+    const at = point(event);
+    queueSample(at);
+    menu = {
+      x: Math.max(0, Math.min(viewport.width - 172, at.x)),
+      y: Math.max(0, Math.min(viewport.height - 110, at.y)),
+    };
+  }
+
+  function blur() {
+    space = false;
+    gesture = undefined;
+    panning = false;
+    menu = undefined;
+  }
+
+  function keyboard(event: KeyboardEvent) {
+    if (event.key === 'F11') {
+      event.preventDefault();
+      void onfullscreen(!fullscreen);
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (menu) menu = undefined;
+      else if (selection) selection = undefined;
+      else if (fullscreen) void onfullscreen(false);
+      return;
+    }
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest('button, input, select, textarea, [contenteditable]')
+    )
+      return;
+    if (event.code === 'Space' && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      space = true;
+    }
+    if (event.ctrlKey && ['+', '=', '-'].includes(event.key)) {
+      event.preventDefault();
+      zoom(event.key === '-' ? 1 / 1.15 : 1.15);
+    }
+  }
+
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      copied = true;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copied = false;
+      }, 1400);
+    } catch (error) {
+      onerror(doc.id, `Could not copy to the clipboard: ${String(error)}`);
+    }
+  }
+
+  async function saveCopy() {
+    if (!displayedSnapshot || savingCopy) return;
+    savingCopy = true;
+    try {
+      await invoke('save_to_local', {
+        id: doc.id,
+        snapshot: displayedSnapshot,
+        name: doc.name,
+      });
+    } catch (error) {
+      onerror(doc.id, `Could not save a copy: ${String(error)}`);
+    } finally {
+      savingCopy = false;
+    }
+  }
+</script>
+
+<svelte:window
+  onkeydown={keyboard}
+  onkeyup={(event) => {
+    if (event.code === 'Space') space = false;
+  }}
+  onblur={blur}
+/>
+
+<section class="image-viewer" class:fullscreen>
+  {#if !fullscreen}
+    <div class="toolbar image-toolbar" aria-label="Image tools">
+      <button
+        onclick={() => zoom(1 / 1.15)}
+        disabled={!bitmap}
+        aria-label="Zoom out">−</button
+      >
+      <span class="image-zoom"
+        >{transform ? `${Math.round(transform.scale * dpr * 100)}%` : '—'}</span
+      >
+      <button onclick={() => zoom(1.15)} disabled={!bitmap} aria-label="Zoom in"
+        >+</button
+      >
+      <div class="separator"></div>
+      {#each modes as [mode, label] (mode)}
+        <button
+          class:pressed={view.mode === mode}
+          aria-pressed={view.mode === mode}
+          disabled={!bitmap}
+          onclick={() => moveView(initialView(mode))}>{label}</button
+        >
+      {/each}
+      <div class="toolbar-spacer"></div>
+      {#if doc.target.kind === 'remote'}<button
+          onclick={saveCopy}
+          disabled={!displayedSnapshot || savingCopy}>Save a copy</button
+        >{/if}
+      <button
+        class:pressed={crosshair}
+        aria-pressed={crosshair}
+        onclick={() => (crosshair = !crosshair)}>Crosshair</button
+      >
+      <button
+        class:pressed={inspector}
+        aria-pressed={inspector}
+        onclick={() => (inspector = !inspector)}>Inspector</button
+      >
+      <button title="Fullscreen (F11)" onclick={() => void onfullscreen(true)}
+        >Fullscreen</button
+      >
+    </div>
+  {/if}
+  <div class="image-workspace">
+    <div
+      class="image-surface"
+      class:panning
+      class:grab={space}
+      bind:this={surface}
+      data-document-id={doc.id}
+      role="application"
+      aria-label="Image. Left click to sample a color, right drag to measure, and Space drag to pan."
+      tabindex="-1"
+      onpointerdown={pointerDown}
+      onpointermove={pointerMove}
+      onpointerup={pointerEnd}
+      onpointercancel={pointerEnd}
+      onlostpointercapture={pointerEnd}
+      onpointerleave={() => queueSample(undefined)}
+      oncontextmenu={contextMenu}
+    >
+      <canvas bind:this={canvas} aria-label={doc.name}></canvas>
+      {#if bitmap && transform}
+        <div
+          class="image-overlay"
+          style:left={`${transform.x}px`}
+          style:top={`${transform.y}px`}
+          style:width={`${bitmap.width * transform.scale}px`}
+          style:height={`${bitmap.height * transform.scale}px`}
+        >
+          {#if crosshair && cursorPosition && !panning}
+            <div
+              class="image-guide horizontal"
+              style:top={`${cursorPosition.y - transform.y}px`}
+            ></div>
+            <div
+              class="image-guide vertical"
+              style:left={`${cursorPosition.x - transform.x}px`}
+            ></div>
+          {/if}
+          {#if selection}
+            <div
+              class="image-selection"
+              style:left={`${selection.x * transform.scale}px`}
+              style:top={`${selection.y * transform.scale}px`}
+              style:width={`${selection.width * transform.scale}px`}
+              style:height={`${selection.height * transform.scale}px`}
+            ></div>
+          {/if}
+        </div>
+      {:else}
+        <div class="reader-empty image-empty">
+          {#if ['opening', 'connecting', 'reading', 'downloading', 'ready'].includes(doc.status)}<div
+              class="spinner"
+            ></div>{/if}
+          <h2>
+            {doc.status === 'invalid'
+              ? 'Could not display image'
+              : doc.status === 'unavailable'
+                ? 'Image unavailable'
+                : 'Opening image'}
+          </h2>
+          <p>{doc.detail || doc.name}</p>
+        </div>
+      {/if}
+      {#if menu}
+        <div
+          class="image-context-menu"
+          style:left={`${menu.x}px`}
+          style:top={`${menu.y}px`}
+        >
+          <button
+            disabled={!hover}
+            onclick={() => {
+              if (hover) void copy(colorText(hover, colorFormat));
+              menu = undefined;
+            }}>Copy color</button
+          >
+          <button
+            disabled={!selection}
+            onclick={() => {
+              if (selection) void copy(selectionText(selection));
+              menu = undefined;
+            }}>Copy selection</button
+          >
+          <button
+            disabled={!selection}
+            onclick={() => {
+              selection = undefined;
+              menu = undefined;
+            }}>Clear selection</button
+          >
+        </div>
+      {/if}
+    </div>
+    {#if inspector && bitmap && !fullscreen}
+      <ImageInspector
+        name={doc.name}
+        kind={doc.format}
+        size={bitmap}
+        bytes={imageBytes}
+        {hover}
+        {samples}
+        {selection}
+        bind:format={colorFormat}
+        oncopy={copy}
+        onclear={() => (samples = [])}
+      />
+    {/if}
+  </div>
+  {#if bitmap && (!fullscreen || hover || selection || copied)}
+    <div class="image-readout" aria-label="Image coordinates">
+      <span>{bitmap.width} × {bitmap.height} px</span>
+      {#if hover}<span>{hover.x}, {hover.y}</span><span
+          class="image-readout-color"
+        >
+          <span class="image-swatch" style:background={colorText(hover, 'rgb')}
+          ></span>{colorText(hover, colorFormat)}
+        </span>{/if}
+      {#if selection}<span>Selection {selectionText(selection)}</span>{/if}
+      {#if copied}<span role="status">Copied</span>{/if}
+    </div>
+  {/if}
+</section>

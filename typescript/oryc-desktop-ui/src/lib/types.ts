@@ -7,12 +7,23 @@ export type Target =
       user?: string | null;
       port?: number | null;
     };
+export type DocumentFormat = 'pdf' | 'png' | 'jpeg' | 'webp';
+export type ImageZoomMode =
+  'fit_width' | 'fit_image' | 'fill' | 'actual' | 'custom';
+export interface ImageView {
+  mode: ImageZoomMode;
+  scale: number;
+  x: number;
+  y: number;
+}
+
 export interface View {
   page: number;
   fraction: number;
   zoom: string;
   rotation: number;
   color: string;
+  image?: ImageView;
 }
 export const defaultView = (): View => ({
   page: 1,
@@ -37,6 +48,7 @@ export interface DocumentInfo {
   id: string;
   target: Target;
   name: string;
+  format: DocumentFormat;
   status: DocumentStatus;
   detail: string;
   generation: number;

@@ -1,6 +1,6 @@
 use crate::{
     auth::{Broker, Changed},
-    failure::{PendingPdf, is_pending},
+    failure::{PendingFile, is_pending},
     ssh::Session,
     *,
 };
@@ -183,12 +183,13 @@ impl App {
             .path()
             .rsplit(['/', '\\'])
             .next()
-            .unwrap_or("PDF")
+            .unwrap_or("File")
             .to_owned();
         let document = Arc::new(Document {
             info: Mutex::new(DocumentInfo {
                 id: id.clone(),
                 target: target.clone(),
+                format: DocumentFormat::from_name(&name),
                 name,
                 status: DocumentStatus::Opening,
                 detail: String::new(),
@@ -318,9 +319,9 @@ impl App {
         } else if info.snapshot.as_deref() == Some(snapshot) {
             info.status = DocumentStatus::Invalid;
             info.detail = if info.confirmed.is_some() {
-                "The updated PDF could not be rendered. Keeping the previous preview; waiting for a good rebuild."
+                "The updated file could not be rendered. Keeping the previous preview; waiting for a good rebuild."
             } else {
-                "The PDF could not be rendered. Waiting for a complete, valid PDF."
+                "The file could not be rendered. Waiting for a complete, valid revision."
             }.into();
             info.snapshot = info.confirmed.clone();
         }
@@ -427,7 +428,7 @@ impl App {
                 let meta = tokio::fs::metadata(path)
                     .await
                     .context("Local file is unavailable")?;
-                ensure!(meta.is_file(), "Select a regular PDF file");
+                ensure!(meta.is_file(), "Select a regular file");
                 Ok((
                     meta.len(),
                     meta.modified()?
@@ -453,12 +454,12 @@ impl App {
             } else {
                 DocumentStatus::Reading
             },
-            "Reading a complete PDF snapshot".into(),
+            "Reading a complete snapshot".into(),
         );
         let bytes = match target {
             Target::Local { path } => {
                 let before = tokio::fs::metadata(path).await?;
-                ensure!(before.len() <= max, "PDF exceeds configured size limit");
+                ensure!(before.len() <= max, "File exceeds configured size limit");
                 let mut bytes = vec![];
                 tokio::fs::File::open(path)
                     .await?
@@ -470,7 +471,7 @@ impl App {
                     bytes.len() as u64 == before.len()
                         && before.len() == after.len()
                         && before.modified()? == after.modified()?,
-                    PendingPdf("PDF changed during read; waiting for a complete rebuild")
+                    PendingFile("File changed during read; waiting for a complete rebuild")
                 );
                 bytes
             }
@@ -481,11 +482,11 @@ impl App {
         };
         ensure!(
             bytes.len() as u64 <= max,
-            "PDF exceeds configured size limit"
+            "File exceeds configured size limit"
         );
         ensure!(
             !bytes.is_empty(),
-            PendingPdf("PDF is empty; waiting for a complete rebuild")
+            PendingFile("File is empty; waiting for a complete rebuild")
         );
         Ok(bytes)
     }
@@ -526,7 +527,7 @@ impl App {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                     ensure!(
                         self.metadata(&doc, &target).await? == metadata,
-                        PendingPdf("Waiting for the PDF rebuild to settle")
+                        PendingFile("Waiting for the rebuild to settle")
                     );
                     let bytes = self
                         .fetch(&doc, &target, settings.max_mb * 1024 * 1024)
@@ -568,7 +569,7 @@ impl App {
                             self.status(
                                 &doc,
                                 DocumentStatus::Invalid,
-                                "The latest PDF is still invalid. Keeping the last valid preview."
+                                "The latest revision is still invalid. Keeping the last valid preview."
                                     .into(),
                             );
                         } else {

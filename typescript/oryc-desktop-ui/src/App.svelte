@@ -4,7 +4,7 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import Reader from './features/reader/Reader.svelte';
+  import DocumentViewer from './features/document/DocumentViewer.svelte';
   import StatusBar from './features/reader/StatusBar.svelte';
   import Connection from './features/connection/Connection.svelte';
   import Authentication from './features/connection/Authentication.svelte';
@@ -28,7 +28,20 @@
     max_mb: 250,
     theme: 'dark',
   });
-  let reader = $state<Reader>();
+  let reader = $state<DocumentViewer>();
+  let imageFullscreen = $state(false);
+  async function setImageFullscreen(value: boolean) {
+    try {
+      await getCurrentWindow().setFullscreen(value);
+      imageFullscreen = value;
+    } catch (error) {
+      fail(String(error));
+    }
+  }
+  $effect(() => {
+    if (imageFullscreen && (!document || document.format === 'pdf'))
+      void setImageFullscreen(false);
+  });
   let readerFeedback = $state({ id: '', rendering: false, error: '' });
   function readerBusy(id: string, rendering: boolean) {
     if (id === document?.id)
@@ -180,6 +193,7 @@
 <svelte:window onkeydown={keyboard} />
 <div
   class="app"
+  class:image-fullscreen={imageFullscreen}
   class:light={workspace.settings.theme === 'light'}
   class:follow-system={workspace.settings.theme === 'system'}
 >
@@ -192,8 +206,8 @@
     <div class="window-document">
       {document?.name ?? 'Your reading workspace'}
     </div>
-    <button onclick={() => void local()} title="Open a local PDF (Ctrl+O)"
-      >Open PDF</button
+    <button onclick={() => void local()} title="Open a local file (Ctrl+O)"
+      >Open file</button
     >
     <button onclick={showConnection}>Open from SSH</button>
     <button
@@ -216,23 +230,25 @@
       >
     </div>{/if}
   {#if document}
-    <Reader
+    <DocumentViewer
       doc={document}
+      fullscreen={imageFullscreen}
+      onfullscreen={setImageFullscreen}
       onerror={readerFailure}
       onbusy={readerBusy}
       bind:this={reader}
     />
-    {#key document.id}<StatusBar
-        doc={document}
-        challenges={workspace.challenges}
-        rendering={readerFeedback.id === document.id &&
-          readerFeedback.rendering}
-        renderError={readerFeedback.id === document.id
-          ? readerFeedback.error
-          : ''}
-        onretry={() => void invoke('retry', { id: document!.id }).catch(fail)}
-        onbrowse={showConnection}
-      />{/key}
+    {#if !imageFullscreen}{#key document.id}<StatusBar
+          doc={document}
+          challenges={workspace.challenges}
+          rendering={readerFeedback.id === document.id &&
+            readerFeedback.rendering}
+          renderError={readerFeedback.id === document.id
+            ? readerFeedback.error
+            : ''}
+          onretry={() => void invoke('retry', { id: document!.id }).catch(fail)}
+          onbrowse={showConnection}
+        />{/key}{/if}
   {:else}
     <main class="home">
       <div class="home-topline">
@@ -243,28 +259,27 @@
       </div>
       <section class="home-intro">
         <p class="eyebrow">YOUR DOCUMENTS, WITHIN REACH</p>
-        <h1>Keep reading.<br /><span>Let the PDF keep up.</span></h1>
+        <h1>Open files.<br /><span>Follow your changes.</span></h1>
         <p class="intro-copy">
-          Open a paper here or over SSH. Read comfortably while every rebuild
-          finds its way to your preview.
+          Preview a PDF or image from this computer or over SSH. Oryc refreshes
+          the preview when the file changes.
         </p>
       </section>
       <div class="open-actions">
         <button class="open-card" onclick={() => void local()}
-          ><span class="action-icon">▤</span><strong>Open PDF</strong><span
-            >Choose a document on this computer</span
+          ><span class="action-icon">▤</span><strong>Open file</strong><span
+            >Choose a PDF or image on this computer</span
           ><kbd>Ctrl O</kbd></button
         >
         <button class="open-card remote" onclick={showConnection}
-          ><span class="action-icon">⇄</span><strong>Open PDF from SSH</strong
-          ><span>Connect, browse, and watch remotely</span><span
-            class="action-arrow">↗</span
-          ></button
+          ><span class="action-icon">⇄</span><strong>Open from SSH</strong><span
+            >Connect, browse, and watch remotely</span
+          ><span class="action-arrow">↗</span></button
         >
       </div>
       <section class="recents">
         <div class="section-heading">
-          <h2>Recent documents</h2>
+          <h2>Recent files</h2>
           {#if workspace.recents.length}<button
               class="text-button"
               onclick={() => void invoke('remove_recent', { id: null })}
@@ -380,7 +395,7 @@
             and timestamp. More frequent checks use more bandwidth.
           </p>
           <label
-            >Maximum PDF size (MiB)<input
+            >Maximum file size (MiB)<input
               type="number"
               min="1"
               max="2048"

@@ -1,4 +1,4 @@
-use crate::failure::PendingPdf;
+use crate::failure::PendingFile;
 use crate::{Browser, Prompt, RemoteEntry, Target, auth::Broker, launch::validate_host};
 use anyhow::{Context, Result, bail, ensure};
 use russh::{
@@ -602,14 +602,14 @@ impl Session {
         let before = self.metadata(path).await?;
         ensure!(before.is_regular(), "The remote path is not a regular file");
         let size = before.size.context("Server omitted the file size")?;
-        ensure!(size <= max, "PDF exceeds configured size limit");
+        ensure!(size <= max, "File exceeds configured size limit");
         let file = self.sftp.open(path).await?;
         let mut bytes = Vec::new();
         file.take(max + 1).read_to_end(&mut bytes).await?;
         let after = self.metadata(path).await?;
         ensure!(
             bytes.len() as u64 == size && before.size == after.size && before.mtime == after.mtime,
-            PendingPdf("PDF changed during transfer; waiting for a complete rebuild")
+            PendingFile("File changed during transfer; waiting for a complete rebuild")
         );
         Ok(bytes)
     }
@@ -688,10 +688,10 @@ mod tests {
             assert!(!transport_failure(&error));
         }
         assert!(!transport_failure(&anyhow::anyhow!(
-            "PDF changed during transfer"
+            "File changed during transfer"
         )));
         assert!(!transport_failure(&anyhow::anyhow!(
-            "Waiting for the PDF rebuild to settle"
+            "Waiting for the rebuild to settle"
         )));
         assert!(transport_failure(&anyhow::Error::new(SftpError::Timeout)));
         assert!(transport_failure(&anyhow::Error::new(std::io::Error::new(

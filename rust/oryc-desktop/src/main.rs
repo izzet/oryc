@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use oryc_core::{App as Core, Browser, RemoteEntry, Settings, State, Target, View};
+use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -122,8 +122,8 @@ async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
-        .set_title("Open PDF")
-        .add_filter("PDF documents", &["pdf"])
+        .set_title("Open file")
+        .add_filter("Supported files", &["pdf", "png", "jpg", "jpeg", "webp"])
         .add_filter("All files", &["*"])
         .pick_file(move |path| {
             let _ = tx.send(path.map(|p| p.to_string()));
@@ -143,11 +143,17 @@ async fn save_to_local(
     let bytes = service.snapshot(&id, &snapshot).await.map_err(error)?;
     let _ = service.release(&id, &snapshot);
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let (description, extensions): (_, &[_]) = match DocumentFormat::from_name(&name) {
+        DocumentFormat::Pdf => ("PDF documents", &["pdf"]),
+        DocumentFormat::Png => ("PNG images", &["png"]),
+        DocumentFormat::Jpeg => ("JPEG images", &["jpg", "jpeg"]),
+        DocumentFormat::Webp => ("WebP images", &["webp"]),
+    };
     app.dialog()
         .file()
         .set_title("Save a copy")
         .set_file_name(&name)
-        .add_filter("PDF documents", &["pdf"])
+        .add_filter(description, extensions)
         .save_file(move |path| {
             let _ = tx.send(path);
         });
@@ -172,7 +178,7 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
         args.next()
             .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))
             .map(|recent| recent.target)
-            .ok_or_else(|| anyhow_error("This PDF is no longer in Recent PDFs."))
+            .ok_or_else(|| anyhow_error("This file is no longer in Recent files."))
     } else if first == "--open-json" {
         args.next()
             .ok_or_else(|| anyhow_error("Missing launch request"))

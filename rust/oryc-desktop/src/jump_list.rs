@@ -39,7 +39,7 @@ pub fn schedule(app: &AppHandle) {
         let mut previous = state.0.lock().unwrap();
         if previous.as_ref() != Some(&entries) {
             if let Err(error) = publish(&entries) {
-                eprintln!("Could not publish Recent PDFs: {error}");
+                eprintln!("Could not publish Recent files: {error}");
             }
             *previous = Some(entries);
         }
@@ -204,7 +204,7 @@ fn append(
         }
         let items: IObjectArray = links.cast()?;
         if items.GetCount()? > 0 {
-            list.AppendCategory(w!("Recent PDFs"), &items)?;
+            list.AppendCategory(w!("Recent files"), &items)?;
         }
         Ok(())
     }

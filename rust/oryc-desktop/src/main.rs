@@ -11,8 +11,6 @@ type Service = Arc<Core>;
 const OPEN_RECENT: &str = "--open-recent";
 #[cfg(windows)]
 const NEW_WINDOW: &str = "--new-window";
-#[cfg(windows)]
-const INDEPENDENT_WINDOW: &str = "--independent-window";
 #[tauri::command]
 fn release_snapshot(
     id: String,
@@ -219,7 +217,7 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
         return;
     };
     #[cfg(windows)]
-    if matches!(first.as_str(), NEW_WINDOW | INDEPENDENT_WINDOW) {
+    if first == NEW_WINDOW {
         return;
     }
     let target = if first == OPEN_RECENT {
@@ -264,20 +262,9 @@ fn main() {
     };
     #[cfg(windows)]
     let builder = if (integrate_taskbar || cfg!(feature = "e2e"))
-        && std::env::args().nth(1).as_deref() != Some(INDEPENDENT_WINDOW)
+        && std::env::args().nth(1).as_deref() != Some(NEW_WINDOW)
     {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if args.get(1).is_some_and(|arg| arg == NEW_WINDOW) {
-                if let Err(error) = std::env::current_exe().and_then(|exe| {
-                    std::process::Command::new(exe)
-                        .arg(INDEPENDENT_WINDOW)
-                        .spawn()
-                }) {
-                    app.state::<Service>()
-                        .launch_error(format!("Could not open a new window: {error}"));
-                }
-                return;
-            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();

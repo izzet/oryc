@@ -13,7 +13,7 @@ pub struct Plan {
 #[cfg(feature = "e2e")]
 fn is_child() -> bool {
     #[cfg(windows)]
-    return std::env::args().nth(1).as_deref() == Some(crate::INDEPENDENT_WINDOW);
+    return std::env::args().nth(1).as_deref() == Some(crate::NEW_WINDOW);
     #[cfg(not(windows))]
     false
 }

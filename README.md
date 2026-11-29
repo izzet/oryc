@@ -16,7 +16,7 @@ oryc devbox:/tmp/screenshot.png
 oryc devbox:/project/docs/report.md --root /project
 ```
 
-On Windows, launches reuse the running Oryc window when one is open.
+On Windows, regular launches reuse the main Oryc window when it is open.
 To start a separate viewer, right-click Oryc on the taskbar and choose
 **Tasks → New window**.
 `oryc.exe` is the console launcher.

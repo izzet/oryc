@@ -28,9 +28,10 @@ fn state(service: tauri::State<Service>) -> State {
 #[tauri::command]
 async fn open_document(
     target: Target,
+    root: Option<String>,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    service.open(target).map_err(error)
+    service.open_at(target, root).map_err(error)
 }
 #[tauri::command]
 fn close_document(id: String, service: tauri::State<Service>) -> Result<(), String> {
@@ -51,6 +52,41 @@ async fn snapshot(
         .await
         .map(tauri::ipc::Response::new)
         .map_err(error)
+}
+#[tauri::command]
+async fn markdown_image(
+    id: String,
+    relative: String,
+    service: tauri::State<'_, Service>,
+) -> Result<tauri::ipc::Response, String> {
+    service
+        .markdown_image(&id, &relative)
+        .await
+        .map(tauri::ipc::Response::new)
+        .map_err(error)
+}
+#[tauri::command]
+async fn open_markdown_link(
+    id: String,
+    relative: String,
+    service: tauri::State<'_, Service>,
+) -> Result<String, String> {
+    service
+        .open_markdown_link(&id, &relative)
+        .await
+        .map_err(error)
+}
+#[tauri::command]
+fn open_markdown_url(url: String) -> Result<(), String> {
+    let url = tauri::Url::parse(&url).map_err(error)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Only HTTP and HTTPS links can open in the browser".into());
+    }
+    tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(error)
 }
 #[tauri::command]
 fn acknowledge(
@@ -123,7 +159,10 @@ async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
     app.dialog()
         .file()
         .set_title("Open file")
-        .add_filter("Supported files", &["pdf", "png", "jpg", "jpeg", "webp"])
+        .add_filter(
+            "Supported files",
+            &["pdf", "png", "jpg", "jpeg", "webp", "md", "markdown"],
+        )
         .add_filter("All files", &["*"])
         .pick_file(move |path| {
             let _ = tx.send(path.map(|p| p.to_string()));
@@ -148,6 +187,7 @@ async fn save_to_local(
         DocumentFormat::Png => ("PNG images", &["png"]),
         DocumentFormat::Jpeg => ("JPEG images", &["jpg", "jpeg"]),
         DocumentFormat::Webp => ("WebP images", &["webp"]),
+        DocumentFormat::Markdown => ("Markdown files", &["md", "markdown"]),
     };
     app.dialog()
         .file()
@@ -186,7 +226,13 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     } else {
         oryc_core::launch::parse(&first, Path::new(cwd)).map_err(|e| e.to_string())
     };
-    if let Err(error) = target.and_then(|target| service.open(target).map_err(|e| e.to_string())) {
+    let root = match args.next().as_deref() {
+        Some("--root") => args.next(),
+        _ => None,
+    };
+    if let Err(error) =
+        target.and_then(|target| service.open_at(target, root).map_err(|e| e.to_string()))
+    {
         service.launch_error(error);
     }
 }
@@ -250,6 +296,9 @@ fn main() {
             close_document,
             retry,
             snapshot,
+            markdown_image,
+            open_markdown_link,
+            open_markdown_url,
             release_snapshot,
             acknowledge,
             update_view,

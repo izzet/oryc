@@ -60,6 +60,11 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
                 std::fs::copy(directory.join("revision-2.png"), directory.join("live.png"))
                     .map_err(|e| e.to_string())?;
             }
+            "markdown_replace" => std::fs::write(
+                directory.join("docs/report.md"),
+                "# Updated report\n\n[Next report](./next.md)\n",
+            )
+            .map_err(|e| e.to_string())?,
             "launch" => {
                 std::process::Command::new(
                     std::env::current_exe()

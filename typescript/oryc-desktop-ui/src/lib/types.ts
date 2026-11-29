@@ -7,7 +7,11 @@ export type Target =
       user?: string | null;
       port?: number | null;
     };
-export type DocumentFormat = 'pdf' | 'png' | 'jpeg' | 'webp';
+export type DocumentFormat = 'pdf' | 'png' | 'jpeg' | 'webp' | 'markdown';
+export interface MarkdownView {
+  source: boolean;
+  fraction: number;
+}
 export type ImageZoomMode =
   'fit_width' | 'fit_image' | 'fill' | 'actual' | 'custom';
 export interface ImageView {
@@ -24,6 +28,7 @@ export interface View {
   rotation: number;
   color: string;
   image?: ImageView;
+  markdown?: MarkdownView;
 }
 export const defaultView = (): View => ({
   page: 1,
@@ -56,6 +61,7 @@ export interface DocumentInfo {
   snapshot: string | null;
   confirmed: string | null;
   view: View;
+  asset_root: string | null;
 }
 export interface Recent {
   id: string;

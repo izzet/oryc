@@ -232,6 +232,7 @@ mod tests {
             },
             opened: 0,
             view: Default::default(),
+            asset_root: None,
         });
 
         let entries = entries(&recents);

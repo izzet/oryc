@@ -101,7 +101,8 @@
       !t.snapshot ||
       t.snapshot === requested ||
       t.snapshot === displayedSnapshot ||
-      t.format === 'pdf'
+      t.format === 'pdf' ||
+      t.format === 'markdown'
     )
       return;
     const snapshot = (requested = t.snapshot);

@@ -39,7 +39,10 @@
     }
   }
   $effect(() => {
-    if (imageFullscreen && (!document || document.format === 'pdf'))
+    if (
+      imageFullscreen &&
+      (!document || document.format === 'pdf' || document.format === 'markdown')
+    )
       void setImageFullscreen(false);
   });
   let readerFeedback = $state({ id: '', rendering: false, error: '' });
@@ -261,14 +264,14 @@
         <p class="eyebrow">YOUR DOCUMENTS, WITHIN REACH</p>
         <h1>Open files.<br /><span>Follow your changes.</span></h1>
         <p class="intro-copy">
-          Preview a PDF or image from this computer or over SSH. Oryc refreshes
-          the preview when the file changes.
+          Preview a PDF, image, or Markdown file from this computer or over SSH.
+          Oryc refreshes the preview when the file changes.
         </p>
       </section>
       <div class="open-actions">
         <button class="open-card" onclick={() => void local()}
           ><span class="action-icon">▤</span><strong>Open file</strong><span
-            >Choose a PDF or image on this computer</span
+            >Choose a PDF, image, or Markdown file</span
           ><kbd>Ctrl O</kbd></button
         >
         <button class="open-card remote" onclick={showConnection}

@@ -1204,15 +1204,42 @@ export async function verify(plan: Plan) {
       const image = entries.find(
         (entry) => entry.name === 'live.png' && !entry.directory,
       );
+      const markdown = entries.find(
+        (entry) => entry.name === 'report.md' && !entry.directory,
+      );
       await invoke('open_browsed', {
         id: browser.id,
-        path: image?.path ?? '/fixture.pdf',
+        path: markdown?.path ?? image?.path ?? '/fixture.pdf',
       });
       await until(
         async () => !!(await state()).document?.confirmed,
         'browsed remote render',
       );
-      if (image) {
+      if (markdown) {
+        await until(
+          () =>
+            document.querySelector<HTMLImageElement>(
+              '.markdown-preview img[alt="SSH image"]',
+            )?.naturalWidth === 48,
+          'SSH Markdown loaded its sibling image',
+        );
+        document
+          .querySelector<HTMLAnchorElement>(
+            '.markdown-preview a[data-oryc-link="./docs/next.md"]',
+          )!
+          .click();
+        await until(
+          () =>
+            document.querySelector<HTMLImageElement>(
+              '.markdown-preview img[alt="Parent image"]',
+            )?.naturalWidth === 48,
+          'SSH relative Markdown link and inherited root',
+        );
+        check(
+          !(await state()).challenges.length,
+          'SSH Markdown links and images reuse the authenticated source',
+        );
+      } else if (image) {
         await until(
           () => !!document.querySelector('.image-readout'),
           'SFTP PNG displayed',
@@ -1445,6 +1472,105 @@ export async function verify(plan: Plan) {
     await until(
       () => !document.querySelector('.app.image-fullscreen'),
       'exit image fullscreen',
+    );
+
+    await progress('Checking Markdown preview');
+    const markdownTarget: Target = {
+      kind: 'local',
+      path: `${plan.directory}/docs/report.md`,
+    };
+    for (const recent of (await state()).recents) {
+      if (recent.name === 'report.md' && recent.target.kind === 'local')
+        await invoke('remove_recent', { id: recent.id });
+    }
+    const markdownId = await invoke<string>('open_document', {
+      target: markdownTarget,
+    });
+    const preview = () =>
+      document.querySelector<HTMLElement>('.markdown-preview');
+    const inline = (alt: string) =>
+      preview()?.querySelector<HTMLImageElement>(`img[alt="${alt}"]`);
+    await until(
+      () =>
+        inline('Sibling image')?.naturalWidth === 48 &&
+        (preview()?.querySelector<HTMLImageElement>('.markdown-diagram')
+          ?.naturalWidth ?? 0) > 0 &&
+        !!preview()?.querySelector('.markdown-diagram-error'),
+      'Markdown preview, image, and Pele diagram',
+    );
+    check(
+      !!preview()?.querySelector('table') &&
+        !!preview()?.querySelector('.hljs-keyword'),
+      'Markdown preview renders tables and highlighted fenced code',
+    );
+    check(
+      !!preview()?.querySelector('img.markdown-diagram[src^="blob:"]') &&
+        !!preview()?.querySelector('pre[data-oryc-diagram]'),
+      'Pele renders valid diagrams and leaves the source visible for failed ones',
+    );
+    await until(
+      () =>
+        !!inline('Parent image')?.title.includes('outside the Markdown root'),
+      'parent image blocked by default',
+    );
+    check(
+      !inline('Network image')?.hasAttribute('src') &&
+        !preview()?.querySelector('#unsafe-markup') &&
+        !!preview()?.textContent?.includes('<img id="unsafe-markup"'),
+      'Markdown keeps raw HTML inert and skips network images',
+    );
+    const same = await invoke<string>('open_document', {
+      target: markdownTarget,
+      root: plan.directory,
+    });
+    await until(
+      () => inline('Parent image')?.naturalWidth === 48,
+      'parent image with explicit root',
+    );
+    check(
+      same === markdownId,
+      'An explicit root resolves sibling assets without reopening the document',
+    );
+    const markdownButton = (label: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '.markdown-viewer .toolbar button',
+        ),
+      ).find((button) => button.textContent?.trim() === label)!;
+    markdownButton('Source').click();
+    await until(
+      () =>
+        document
+          .querySelector('.markdown-source')
+          ?.textContent?.includes('```mermaid') === true,
+      'original Markdown source',
+    );
+    await invoke('test_step', { action: 'markdown_replace', report: null });
+    await until(
+      () =>
+        document
+          .querySelector('.markdown-source')
+          ?.textContent?.includes('# Updated report') === true,
+      'live Markdown update while showing source',
+    );
+    check(true, 'Markdown reload preserves Source mode');
+    markdownButton('Preview').click();
+    await until(
+      () => preview()?.querySelector('h1')?.textContent === 'Updated report',
+      'updated Markdown preview',
+    );
+    preview()!
+      .querySelector<HTMLAnchorElement>('a[data-oryc-link="./next.md"]')!
+      .click();
+    await until(
+      () =>
+        preview()?.querySelector('h1')?.textContent === 'Next report' &&
+        inline('Parent image')?.naturalWidth === 48,
+      'linked Markdown and inherited root',
+    );
+    check(
+      !!(await state()).document?.asset_root,
+      'Relative Markdown links open in Oryc with the same asset root',
     );
 
     await invoke('test_step', {

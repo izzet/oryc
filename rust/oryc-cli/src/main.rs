@@ -5,7 +5,7 @@ fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|s| s == "--help" || s == "-h") {
         println!(
-            "Oryc — live PDF previews\n\nUsage: oryc [LOCAL_PDF | HOST_ALIAS:/absolute/path.pdf]\n       oryc --remote HOST_ALIAS /absolute/path.pdf\n\nUses the running Oryc window when available.\nQuote paths containing spaces. SSH credentials are requested in the app."
+            "Oryc — live PDF and image previews\n\nUsage: oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path]\n       oryc --remote HOST_ALIAS /absolute/path\n\nUses the running Oryc window when available.\nQuote paths containing spaces. SSH credentials are requested in the app."
         );
         return Ok(());
     }
@@ -28,7 +28,7 @@ fn run() -> Result<()> {
         [value] if !value.starts_with('-') => {
             Some(oryc_core::launch::parse(value, &std::env::current_dir()?)?)
         }
-        _ => bail!("Expected a PDF path. Run oryc --help for usage."),
+        _ => bail!("Expected a file path. Run oryc --help for usage."),
     };
     let sibling = std::env::current_exe()?
         .parent()

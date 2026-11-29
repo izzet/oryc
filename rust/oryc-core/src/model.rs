@@ -29,6 +29,48 @@ impl Target {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocumentFormat {
+    Pdf,
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl DocumentFormat {
+    pub fn from_name(name: &str) -> Self {
+        match name
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("png") => Self::Png,
+            Some("jpg" | "jpeg") => Self::Jpeg,
+            Some("webp") => Self::Webp,
+            _ => Self::Pdf,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImageView {
+    pub mode: ImageZoomMode,
+    pub scale: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageZoomMode {
+    FitWidth,
+    FitImage,
+    Fill,
+    Actual,
+    Custom,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct View {
@@ -37,6 +79,8 @@ pub struct View {
     pub zoom: String,
     pub rotation: u16,
     pub color: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageView>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -46,6 +90,7 @@ impl Default for View {
             zoom: "page-width".into(),
             rotation: 0,
             color: "original".into(),
+            image: None,
         }
     }
 }
@@ -69,6 +114,11 @@ impl View {
         if !["original", "dark", "invert"].contains(&self.color.as_str()) {
             self.color = "original".into();
         }
+        self.image = self.image.filter(|image| {
+            (0.01..=64.).contains(&image.scale)
+                && (0.0..=1.0).contains(&image.x)
+                && (0.0..=1.0).contains(&image.y)
+        });
         self
     }
 }
@@ -137,6 +187,7 @@ pub struct DocumentInfo {
     pub id: String,
     pub target: Target,
     pub name: String,
+    pub format: DocumentFormat,
     pub status: DocumentStatus,
     pub detail: String,
     pub generation: u64,

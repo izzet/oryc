@@ -4,20 +4,26 @@
   Oryc
 </h1>
 
-A Windows desktop PDF reader for local files and PDFs over SSH/SFTP, with live
-updates that preserve reading position.
+A Windows viewer for local and SSH/SFTP PDFs and images, with live reload that
+preserves the current view.
 
 ```powershell
 oryc
 oryc "C:\papers\main.pdf"
 oryc iit-ares:/home/iyildirim/projects/sshpdf/main.pdf
 oryc --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
+oryc devbox:/tmp/screenshot.png
 ```
 
 On Windows, launches reuse the running Oryc window when one is open.
 `oryc.exe` is the console launcher.
 Keep the launcher beside the graphical executable, `oryc-desktop.exe`.
 Credentials and host-key decisions appear in the app. No remote daemon or filesystem mount is required.
+
+PNG, JPEG, and WebP open edge to edge. Use **Ctrl+wheel** to zoom, **Space+drag**
+to pan, **left-click** to pin a color, and **right-drag** to measure a region in
+source pixels. Open **Inspector** to copy colors or the sample history, and
+press **F11** for fullscreen.
 
 ## Development on Windows
 

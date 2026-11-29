@@ -1201,11 +1201,27 @@ export async function verify(plan: Plan) {
         entries.some((e) => e.name === 'fixture.pdf' && !e.directory),
         'Authenticated browser listed remote PDF over SFTP',
       );
-      await invoke('open_browsed', { id: browser.id, path: '/fixture.pdf' });
+      const image = entries.find(
+        (entry) => entry.name === 'live.png' && !entry.directory,
+      );
+      await invoke('open_browsed', {
+        id: browser.id,
+        path: image?.path ?? '/fixture.pdf',
+      });
       await until(
         async () => !!(await state()).document?.confirmed,
         'browsed remote render',
       );
+      if (image) {
+        await until(
+          () => !!document.querySelector('.image-readout'),
+          'SFTP PNG displayed',
+        );
+        check(
+          (await state()).document?.format === 'png',
+          'Image fetched over SSH/SFTP used the image viewer',
+        );
+      }
       check(
         !browserError,
         'Browser handed its authenticated session to the reader',
@@ -1267,6 +1283,170 @@ export async function verify(plan: Plan) {
         'Remote forced verification refreshed same-size/same-mtime content and retained reading state',
       );
     }
+    await progress('Checking image inspection');
+    const imageTarget: Target = {
+      kind: 'local',
+      path: `${plan.directory}/live.png`,
+    };
+    const imageId = await invoke<string>('open_document', {
+      target: imageTarget,
+    });
+    const readout = () =>
+      document.querySelector('.image-readout')?.textContent ?? '';
+    await until(
+      () =>
+        document.querySelector<HTMLElement>('.image-surface')?.dataset
+          .documentId === imageId && readout().includes('48 × 32 px'),
+      'PNG displayed',
+    );
+    const surface = document.querySelector<HTMLDivElement>('.image-surface')!;
+    const overlay = document.querySelector<HTMLDivElement>('.image-overlay')!;
+    check(
+      Math.abs(surface.clientWidth - overlay.getBoundingClientRect().width) <
+        2 && !document.querySelector('.image-inspector'),
+      'Images start edge to edge with the inspector closed',
+    );
+    function atPixel(x: number, y: number) {
+      const rect = overlay.getBoundingClientRect();
+      return {
+        clientX: rect.left + ((x + 0.5) / 48) * rect.width,
+        clientY: rect.top + ((y + 0.5) / 32) * rect.height,
+      };
+    }
+    function pointer(type: string, x: number, y: number, button = 0) {
+      surface.dispatchEvent(
+        new PointerEvent(type, {
+          ...atPixel(x, y),
+          bubbles: true,
+          cancelable: true,
+          pointerId: 5,
+          button,
+        }),
+      );
+    }
+    pointer('pointermove', 2, 3);
+    await until(
+      () => readout().includes('2, 3') && readout().includes('#FF0000'),
+      'source pixel readout',
+    );
+    check(
+      !!document.querySelector('.image-guide.horizontal'),
+      'Hover renders a crosshair and samples the source pixel',
+    );
+    const zoomBefore = overlay.getBoundingClientRect().width;
+    surface.dispatchEvent(
+      new WheelEvent('wheel', {
+        ...atPixel(2, 3),
+        ctrlKey: true,
+        deltaY: -120,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () =>
+        overlay.getBoundingClientRect().width > zoomBefore &&
+        readout().includes('2, 3') &&
+        readout().includes('#FF0000'),
+      'zoom around sampled pixel',
+    );
+    check(true, 'Ctrl+wheel zoom preserves the sampled source position');
+    pointer('pointerdown', 2, 3);
+    pointer('pointerup', 2, 3);
+    // Synthetic pointer events do not register an active native pointer.
+    const capture = surface.setPointerCapture;
+    surface.setPointerCapture = () => {};
+    try {
+      pointer('pointerdown', 2, 3, 2);
+      pointer('pointermove', 8, 9, 2);
+      pointer('pointerup', 8, 9, 2);
+    } finally {
+      surface.setPointerCapture = capture;
+    }
+    await until(() => readout().includes('7 × 7 px'), 'right-drag dimensions');
+    check(
+      true,
+      'Right-drag reports pixel-snapped rectangle dimensions at custom zoom',
+    );
+    const button = (label: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.image-toolbar button'),
+      ).find((button) => button.textContent?.trim() === label)!;
+    button('Inspector').click();
+    await until(
+      () => !!document.querySelector('.image-inspector .image-history-row'),
+      'sample history',
+    );
+    check(
+      document
+        .querySelector('.image-history-row')!
+        .textContent!.includes('#FF0000'),
+      'Pinned samples remain available in inspector history',
+    );
+    button('1:1').click();
+    await until(
+      () => document.querySelector('.image-zoom')?.textContent === '100%',
+      'actual image size',
+    );
+    check(
+      Math.abs(
+        overlay.getBoundingClientRect().width * window.devicePixelRatio - 48,
+      ) < 1,
+      '1:1 uses one screen pixel per source pixel',
+    );
+    button('Fit width').click();
+    const originalImage = (await state()).document!.confirmed;
+    await invoke('test_step', { action: 'image_invalid', report: null });
+    await until(
+      async () => (await state()).document?.status === 'invalid',
+      'invalid image update',
+    );
+    pointer('pointermove', 2, 3);
+    await until(
+      () => readout().includes('#FF0000'),
+      'last good image after invalid update',
+    );
+    check(
+      (await state()).document?.confirmed === originalImage,
+      'Invalid image rebuild retains the last good preview',
+    );
+    await invoke('test_step', { action: 'image_replace', report: null });
+    await until(async () => {
+      const t = (await state()).document;
+      return (
+        !!t?.confirmed &&
+        t.confirmed !== originalImage &&
+        t.status === 'watching'
+      );
+    }, 'recovered image');
+    await until(
+      () =>
+        !!document
+          .querySelector('.image-inspector-heading')
+          ?.textContent?.includes('48 × 32'),
+      'image inspector after reload',
+    );
+    await until(() => {
+      pointer('pointermove', 2, 3);
+      return readout().includes('#0000FF');
+    }, 'updated source color');
+    check(true, 'Live reload replaces the decoded image and updates sampling');
+    button('Fullscreen').click();
+    await until(
+      () => !!document.querySelector('.app.image-fullscreen'),
+      'native image fullscreen',
+    );
+    check(
+      !document.querySelector('.image-toolbar'),
+      'Fullscreen gives the entire window to the image',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F11', cancelable: true }),
+    );
+    await until(
+      () => !document.querySelector('.app.image-fullscreen'),
+      'exit image fullscreen',
+    );
+
     await invoke('test_step', {
       action: 'report',
       report: JSON.stringify({ passed: true, results, before, after }, null, 2),

@@ -195,7 +195,8 @@ fn append(
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(executable)?;
             link.SetArguments(&HSTRING::from(&entry.arguments))?;
-            link.SetIconLocation(executable, 0)?;
+            // The secondary icon embedded by build.rs is the folded-page document icon.
+            link.SetIconLocation(executable, 1)?;
             let properties: IPropertyStore = link.cast()?;
             properties.SetValue(&PKEY_Title, &PROPVARIANT::from(entry.title.as_str()))?;
             properties.Commit()?;

@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -52,10 +52,16 @@ pub struct App {
     trust_file: PathBuf,
     pub broker: Arc<Broker>,
     changed: Changed,
+    recents_changed: Option<Changed>,
     transfers: Semaphore,
 }
 impl App {
-    pub fn new(config_dir: PathBuf, cache_dir: PathBuf, changed: Changed) -> Result<Arc<Self>> {
+    pub fn new(
+        config_dir: PathBuf,
+        cache_dir: PathBuf,
+        changed: Changed,
+        recents_changed: Option<Changed>,
+    ) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&config_dir)?;
         std::fs::create_dir_all(&cache_dir)?;
         let config_file = config_dir.join("settings.json");
@@ -84,22 +90,27 @@ impl App {
             trust_file: config_dir.join("known_hosts"),
             broker: Arc::new(Broker::new(changed.clone())),
             changed,
+            recents_changed,
             transfers: Semaphore::new(2),
         }))
     }
-    pub fn state(&self) -> State {
+    fn refresh_store(&self) -> MutexGuard<'_, Store> {
+        let mut current = self.store.lock().unwrap();
         if self.writable
             && let Ok(store) = persistence::load(&self.config_file)
         {
-            *self.store.lock().unwrap() = store;
+            *current = store;
         }
+        current
+    }
+    pub fn state(&self) -> State {
         let document = self
             .documents
             .lock()
             .unwrap()
             .first()
             .map(|d| d.info.lock().unwrap().clone());
-        let store = self.store.lock().unwrap();
+        let store = self.refresh_store();
         State {
             document,
             challenges: self.broker.list(),
@@ -108,15 +119,41 @@ impl App {
             warning: self.warning.lock().unwrap().clone(),
         }
     }
-    fn mutate_store(&self, mutate: impl FnOnce(&mut Store)) {
+    fn mutate_store(&self, mutate: impl FnOnce(&mut Store)) -> bool {
         if !self.writable {
-            return;
+            return false;
         }
         match persistence::update(&self.config_file, mutate) {
-            Ok(store) => *self.store.lock().unwrap() = store,
-            Err(error) => {
-                *self.warning.lock().unwrap() = Some(format!("Could not save preferences: {error}"))
+            Ok(store) => {
+                *self.store.lock().unwrap() = store;
+                true
             }
+            Err(error) => {
+                *self.warning.lock().unwrap() =
+                    Some(format!("Could not save preferences: {error}"));
+                false
+            }
+        }
+    }
+    fn mutate_recent_list(&self, mutate: impl FnOnce(&mut Vec<Recent>)) {
+        let Some(notify) = &self.recents_changed else {
+            self.mutate_store(|store| mutate(&mut store.recents));
+            return;
+        };
+        let mut changed = false;
+        let saved = self.mutate_store(|store| {
+            let previous: Vec<_> = store
+                .recents
+                .iter()
+                .map(|recent| recent.id.clone())
+                .collect();
+            mutate(&mut store.recents);
+            changed = previous
+                .iter()
+                .ne(store.recents.iter().map(|recent| &recent.id));
+        });
+        if saved && changed {
+            notify();
         }
     }
     pub fn launch_error(&self, message: String) {
@@ -124,12 +161,7 @@ impl App {
         (self.changed)();
     }
     pub fn recents(&self) -> Vec<Recent> {
-        if self.writable
-            && let Ok(store) = persistence::load(&self.config_file)
-        {
-            return store.recents;
-        }
-        self.store.lock().unwrap().recents.clone()
+        self.refresh_store().recents.clone()
     }
     fn document(&self, id: &str) -> Result<Arc<Document>> {
         self.documents
@@ -300,7 +332,7 @@ impl App {
         Ok(())
     }
     pub fn remove_recent(&self, id: Option<&str>) {
-        self.mutate_store(|store| store.recents.retain(|r| id.is_some_and(|id| r.id != id)));
+        self.mutate_recent_list(|recents| recents.retain(|r| id.is_some_and(|id| r.id != id)));
         (self.changed)();
     }
     pub fn settings(&self, settings: Settings) -> Result<()> {
@@ -498,9 +530,8 @@ impl App {
         let recorded = info.clone();
         drop(info);
         if success {
-            self.mutate_store(|store| {
-                let existing = store
-                    .recents
+            self.mutate_recent_list(|recents| {
+                let existing = recents
                     .iter()
                     .find(|r| r.target == recorded.target)
                     .cloned();
@@ -523,10 +554,10 @@ impl App {
                     view: recorded.view.clone(),
                     asset_root: recorded.asset_root.clone(),
                 };
-                store.recents.retain(|r| r.target != recorded.target);
-                store.recents.push(recent);
-                store.recents.sort_by_key(|r| std::cmp::Reverse(r.opened));
-                store.recents.truncate(30);
+                recents.retain(|r| r.target != recorded.target);
+                recents.push(recent);
+                recents.sort_by_key(|r| std::cmp::Reverse(r.opened));
+                recents.truncate(30);
             });
         }
         (self.changed)();
@@ -937,6 +968,7 @@ mod tests {
             root.path().join("config"),
             root.path().join("cache"),
             Arc::new(|| {}),
+            None,
         )
         .unwrap();
         app.store.lock().unwrap().settings.poll_ms = 50;
@@ -978,6 +1010,7 @@ mod tests {
             root.path().join("config"),
             root.path().join("cache"),
             Arc::new(|| {}),
+            None,
         )
         .unwrap();
         app.store.lock().unwrap().settings.poll_ms = 50;
@@ -1087,15 +1120,32 @@ mod tests {
     }
     #[tokio::test]
     async fn snapshots_survive_failure_and_replacement_cancels_old_document() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
         let root = tempfile::tempdir().unwrap();
         let a = root.path().join("a.pdf");
         let b = root.path().join("b.pdf");
         std::fs::write(&a, b"%PDF-1 good first").unwrap();
         std::fs::write(&b, b"%PDF-1 another").unwrap();
+        let updates = Arc::new(AtomicUsize::new(0));
+        let recents_changed = {
+            let updates = updates.clone();
+            Arc::new(move || {
+                updates.fetch_add(1, Ordering::Relaxed);
+            })
+        };
+        let other_window = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+            None,
+        )
+        .unwrap();
         let app = App::new(
             root.path().join("config"),
             root.path().join("cache"),
             Arc::new(|| {}),
+            Some(recents_changed),
         )
         .unwrap();
         let first = app
@@ -1108,7 +1158,12 @@ mod tests {
         })
         .await;
         let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        assert_eq!(updates.load(Ordering::Relaxed), 0);
         app.acknowledge(&first, 1, &snapshot, true).unwrap();
+        assert_eq!(updates.load(Ordering::Relaxed), 1);
+        assert_eq!(other_window.recents()[0].name, "a.pdf");
+        app.update_view(&first, View::default()).unwrap();
+        app.remove_recent(Some("missing-id"));
         std::fs::write(&a, b"invalid replacement").unwrap();
         app.retry(&first).unwrap();
         until(&app, |s| s.document.as_ref().unwrap().revision == 2).await;
@@ -1128,6 +1183,10 @@ mod tests {
         assert!(app.acknowledge(&first, 1, &changed, true).is_err());
         app.close(&second).unwrap();
         assert!(app.state().document.is_none());
+        assert_eq!(updates.load(Ordering::Relaxed), 1);
+        app.remove_recent(None);
+        assert_eq!(updates.load(Ordering::Relaxed), 2);
+        assert!(other_window.recents().is_empty());
         app.shutdown();
     }
 }

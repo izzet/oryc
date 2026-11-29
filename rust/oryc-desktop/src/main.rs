@@ -283,11 +283,14 @@ fn main() {
             let handle = app.handle().clone();
             let notify = Arc::new(move || {
                 let _ = handle.emit("state-changed", ());
-                #[cfg(windows)]
-                if integrate_taskbar {
-                    jump_list::schedule(&handle);
-                }
             });
+            #[cfg(windows)]
+            let recents_changed = integrate_taskbar.then(|| {
+                let handle = app.handle().clone();
+                Arc::new(move || jump_list::schedule(&handle)) as Arc<dyn Fn() + Send + Sync>
+            });
+            #[cfg(not(windows))]
+            let recents_changed = None;
             let mut config = app.path().app_config_dir()?;
             let mut cache = app.path().app_cache_dir()?;
             #[cfg(debug_assertions)]
@@ -295,11 +298,13 @@ fn main() {
                 config = std::path::PathBuf::from(path);
                 cache = config.join("cache");
             }
-            let service = Core::new(config, cache, notify)?;
+            #[cfg(windows)]
+            let jump_list_lock = config.join("jump-list.lock");
+            let service = Core::new(config, cache, notify, recents_changed)?;
             app.manage(service);
             #[cfg(windows)]
             if integrate_taskbar {
-                app.manage(jump_list::State::default());
+                app.manage(jump_list::State::new(jump_list_lock));
                 jump_list::schedule(app.handle());
             }
             let args = std::env::args().collect();

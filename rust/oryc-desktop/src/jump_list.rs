@@ -1,6 +1,8 @@
 use crate::Service;
 use oryc_core::{Recent, Target};
-use std::{collections::HashSet, os::windows::ffi::OsStrExt, sync::Mutex};
+use std::{
+    collections::HashSet, fs::OpenOptions, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex,
+};
 use tauri::{AppHandle, Manager};
 use windows::{
     Win32::{
@@ -28,16 +30,45 @@ struct Entry {
     title: String,
 }
 
-#[derive(Default)]
-pub struct State(Mutex<Option<Vec<Entry>>>);
+pub struct State {
+    previous: Mutex<Option<Vec<Entry>>>,
+    lock_path: PathBuf,
+}
+
+impl State {
+    pub fn new(lock_path: PathBuf) -> Self {
+        Self {
+            previous: Mutex::new(None),
+            lock_path,
+        }
+    }
+}
 
 pub fn schedule(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<State>();
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&state.lock_path)
+            .and_then(|file| {
+                file.lock()?;
+                Ok(file)
+            });
+        let _lock = match lock {
+            Ok(lock) => lock,
+            Err(error) => {
+                eprintln!("Could not lock Jump List: {error}");
+                return;
+            }
+        };
+        // Read after taking the lock so an older notification cannot overwrite a newer list.
         let recents = handle.state::<Service>().recents();
         let entries = entries(&recents);
-        let state = handle.state::<State>();
-        let mut previous = state.0.lock().unwrap();
+        let mut previous = state.previous.lock().unwrap();
         if previous.as_ref() != Some(&entries) {
             match publish(&entries) {
                 Ok(()) => *previous = Some(entries),

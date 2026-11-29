@@ -55,7 +55,7 @@ Add this binding to your Herdr config, then reload the config:
 [[keys.command]]
 key = "prefix+o"
 type = "plugin_action"
-command = "oryc.viewer.open"
+command = "oryc.open"
 description = "Open in Oryc"
 ```
 

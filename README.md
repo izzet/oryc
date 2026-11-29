@@ -33,6 +33,39 @@ inside a project, such as `../assets` from `docs/report.md`. Relative links to
 supported files open in Oryc. HTTP and HTTPS links open in your browser when
 clicked, and inline images from websites are skipped.
 
+## Use Oryc with coding agents
+
+Install the [Oryc skill](skills/oryc/SKILL.md) for your agent, then ask it to
+“open the artifact you just generated in Oryc.” The agent needs access to a
+Windows shell with Oryc installed to open the viewer directly.
+
+```powershell
+npx skills add izzet/oryc --skill oryc -g
+```
+
+For Herdr running on Windows, install the **Open in Oryc** action:
+
+```powershell
+herdr plugin install izzet/oryc/integrations/herdr
+```
+
+Add this binding to your Herdr config, then reload the config:
+
+```toml
+[[keys.command]]
+key = "prefix+o"
+type = "plugin_action"
+command = "oryc.viewer.open"
+description = "Open in Oryc"
+```
+
+Select a full Windows path or an SSH target such as
+`devbox:/work/output/chart.png` in the focused pane, then press `prefix+o`.
+When the terminal renders a clickable Oryc artifact link, Ctrl-click it to
+open the file with mouse capture enabled. This also works for output from an
+SSH shell inside a Windows-hosted Herdr session. If the agent's interface
+displays the path as plain text, use the selection binding.
+
 ## Development on Windows
 
 Install the Rust MSVC toolchain, Visual Studio C++ build tools, WebView2, Node.js,

@@ -1,0 +1,18 @@
+id = "oryc.viewer"
+name = "Oryc"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Open local and SSH artifacts in Oryc"
+platforms = ["windows"]
+
+[[actions]]
+id = "open"
+title = "Open in Oryc"
+contexts = ["selection", "pane"]
+command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "open-in-oryc.ps1"]
+
+[[link_handlers]]
+id = "artifact"
+title = "Open in Oryc"
+pattern = '^oryc://open\?'
+action = "open"

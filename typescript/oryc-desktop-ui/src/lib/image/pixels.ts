@@ -1,7 +1,7 @@
 import type { DocumentFormat } from '../types';
 import type { Point, Size } from './viewport';
 
-export type ImageFormat = Exclude<DocumentFormat, 'pdf'>;
+export type ImageFormat = Exclude<DocumentFormat, 'pdf' | 'markdown'>;
 
 export interface Pixel extends Point {
   rgba: [number, number, number, number];

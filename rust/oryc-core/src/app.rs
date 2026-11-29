@@ -135,13 +135,17 @@ impl App {
             .cloned()
             .context("This document has been closed")
     }
-    pub fn open(self: &Arc<Self>, mut target: Target) -> Result<String> {
-        self.open_with_session(&mut target, None)
+    pub fn open(self: &Arc<Self>, target: Target) -> Result<String> {
+        self.open_at(target, None)
+    }
+    pub fn open_at(self: &Arc<Self>, mut target: Target, root: Option<String>) -> Result<String> {
+        self.open_with_session(&mut target, None, root)
     }
     fn open_with_session(
         self: &Arc<Self>,
         target: &mut Target,
         session: Option<Session>,
+        root: Option<String>,
     ) -> Result<String> {
         match target {
             Target::Local { path } => {
@@ -157,25 +161,60 @@ impl App {
                 );
             }
         }
-        if let Some(existing) = self
+        let format = DocumentFormat::from_name(target.path());
+        if let Some(root) = &root {
+            ensure!(
+                format == DocumentFormat::Markdown,
+                "An asset root is only used for Markdown"
+            );
+            ensure!(
+                !root.contains('\0')
+                    && match target {
+                        Target::Local { .. } => Path::new(root).is_absolute(),
+                        Target::Remote { .. } => root.starts_with('/'),
+                    },
+                "Use an absolute asset root on the document's host"
+            );
+        }
+        let existing = self
             .documents
             .lock()
             .unwrap()
             .iter()
             .find(|d| d.info.lock().unwrap().target == *target)
-        {
-            let id = existing.info.lock().unwrap().id.clone();
+            .cloned();
+        if let Some(existing) = existing {
+            let mut info = existing.info.lock().unwrap();
+            let id = info.id.clone();
+            if let Some(root) = root {
+                info.asset_root = Some(root.clone());
+                drop(info);
+                self.mutate_store(|store| {
+                    if let Some(recent) = store
+                        .recents
+                        .iter_mut()
+                        .find(|recent| recent.target == *target)
+                    {
+                        recent.asset_root = Some(root);
+                    }
+                });
+            } else {
+                drop(info);
+            }
             (self.changed)();
             return Ok(id);
         }
         let id = uuid::Uuid::new_v4().to_string();
-        let view = self
+        let recent = self
             .store
             .lock()
             .unwrap()
             .recents
             .iter()
             .find(|r| r.target == *target)
+            .cloned();
+        let view = recent
+            .as_ref()
             .map(|r| r.view.clone())
             .unwrap_or_default()
             .sanitize();
@@ -189,7 +228,7 @@ impl App {
             info: Mutex::new(DocumentInfo {
                 id: id.clone(),
                 target: target.clone(),
-                format: DocumentFormat::from_name(&name),
+                format,
                 name,
                 status: DocumentStatus::Opening,
                 detail: String::new(),
@@ -198,6 +237,7 @@ impl App {
                 snapshot: None,
                 confirmed: None,
                 view,
+                asset_root: root.or_else(|| recent.and_then(|recent| recent.asset_root)),
             }),
             snapshots: Mutex::new(HashMap::new()),
             cache: tempfile::tempdir_in(&self.cache_dir)?,
@@ -291,6 +331,129 @@ impl App {
         }
         Ok(())
     }
+    async fn markdown_target(doc: &Document, relative: &str) -> Result<(Target, String)> {
+        ensure!(
+            !relative.is_empty()
+                && relative.len() <= 4096
+                && !relative.starts_with('/')
+                && !relative.contains(['\\', ':', '\0', '\r', '\n']),
+            "Use a relative path on the same source"
+        );
+        let (mut target, root) = {
+            let info = doc.info.lock().unwrap();
+            ensure!(
+                info.format == DocumentFormat::Markdown,
+                "Open a Markdown file first"
+            );
+            (info.target.clone(), info.asset_root.clone())
+        };
+        let root = match &mut target {
+            Target::Local { path } => {
+                let parent = Path::new(path)
+                    .parent()
+                    .context("Markdown has no parent folder")?;
+                let base = tokio::fs::canonicalize(parent).await?;
+                let root = match root {
+                    Some(root) => tokio::fs::canonicalize(root).await?,
+                    None => base.clone(),
+                };
+                let resolved = tokio::fs::canonicalize(base.join(relative)).await?;
+                ensure!(
+                    base.starts_with(&root) && resolved.starts_with(&root),
+                    "Path is outside the Markdown root"
+                );
+                *path = resolved.to_string_lossy().into_owned();
+                root.to_string_lossy().into_owned()
+            }
+            Target::Remote { path, .. } => {
+                let session = doc.session.lock().await;
+                let session = session
+                    .as_ref()
+                    .context("The SSH connection is unavailable")?;
+                let parent = path
+                    .rsplit_once('/')
+                    .context("Markdown has no parent folder")?
+                    .0;
+                let base = session
+                    .sftp
+                    .canonicalize(if parent.is_empty() { "/" } else { parent })
+                    .await?;
+                let root = match root {
+                    Some(root) => session.sftp.canonicalize(root).await?,
+                    None => base.clone(),
+                };
+                let resolved = session
+                    .sftp
+                    .canonicalize(format!("{}/{relative}", base.trim_end_matches('/')))
+                    .await?;
+                let within = |path: &str| {
+                    path.starts_with('/')
+                        && (path == root
+                            || path
+                                .strip_prefix(root.trim_end_matches('/'))
+                                .is_some_and(|suffix| suffix.starts_with('/')))
+                };
+                ensure!(
+                    root.starts_with('/') && within(&base) && within(&resolved),
+                    "Path is outside the Markdown root"
+                );
+                *path = resolved;
+                root
+            }
+        };
+        Ok((target, root))
+    }
+
+    pub async fn markdown_image(&self, id: &str, relative: &str) -> Result<Vec<u8>> {
+        let doc = self.document(id)?;
+        // Inline assets share transfer capacity with the document watcher.
+        let operation = async {
+            let _permit = self.transfers.acquire().await?;
+            let (target, _) = Self::markdown_target(&doc, relative).await?;
+            ensure!(
+                DocumentFormat::from_name(relative).is_image()
+                    && DocumentFormat::from_name(target.path()).is_image(),
+                "Only PNG, JPEG, and WebP images can be embedded"
+            );
+            let max = self.store.lock().unwrap().settings.max_mb.min(16) * 1024 * 1024;
+            match target {
+                Target::Local { path } => Self::read_local_file(Path::new(&path), max).await,
+                Target::Remote { path, .. } => {
+                    let session = doc.session.lock().await;
+                    session
+                        .as_ref()
+                        .context("The SSH connection is unavailable")?
+                        .fetch(&path, max)
+                        .await
+                }
+            }
+        };
+        tokio::select! {
+            _ = doc.cancel.cancelled() => anyhow::bail!("The document was closed"),
+            result = operation => result,
+        }
+    }
+
+    pub async fn open_markdown_link(self: &Arc<Self>, id: &str, relative: &str) -> Result<String> {
+        let doc = self.document(id)?;
+        let (mut target, root) = Self::markdown_target(&doc, relative).await?;
+        ensure!(
+            DocumentFormat::supports_name(target.path()),
+            "This link does not point to a supported file"
+        );
+        let current = doc.info.lock().unwrap().target.clone();
+        if target == current {
+            return Ok(id.into());
+        }
+        let root =
+            (DocumentFormat::from_name(target.path()) == DocumentFormat::Markdown).then_some(root);
+        let session = {
+            let mut session = doc.session.lock().await;
+            ensure!(!doc.cancel.is_cancelled(), "The document was closed");
+            session.take()
+        };
+        self.open_with_session(&mut target, session, root)
+    }
     pub fn acknowledge(
         &self,
         id: &str,
@@ -353,6 +516,7 @@ impl App {
                         existing.as_ref().map(|r| r.opened).unwrap_or(now)
                     },
                     view: recorded.view.clone(),
+                    asset_root: recorded.asset_root.clone(),
                 };
                 store.recents.retain(|r| r.target != recorded.target);
                 store.recents.push(recent);
@@ -445,6 +609,26 @@ impl App {
             }
         }
     }
+    async fn read_local_file(path: &Path, max: u64) -> Result<Vec<u8>> {
+        let before = tokio::fs::metadata(path).await?;
+        ensure!(before.is_file(), "Select a regular file");
+        ensure!(before.len() <= max, "File exceeds configured size limit");
+        let mut bytes = vec![];
+        tokio::fs::File::open(path)
+            .await?
+            .take(max + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        let after = tokio::fs::metadata(path).await?;
+        ensure!(
+            bytes.len() as u64 == before.len()
+                && before.len() == after.len()
+                && before.modified()? == after.modified()?,
+            PendingFile("File changed during read; waiting for a complete rebuild")
+        );
+        Ok(bytes)
+    }
+
     async fn fetch(&self, doc: &Document, target: &Target, max: u64) -> Result<Vec<u8>> {
         let _permit = self.transfers.acquire().await?;
         self.status(
@@ -457,24 +641,7 @@ impl App {
             "Reading a complete snapshot".into(),
         );
         let bytes = match target {
-            Target::Local { path } => {
-                let before = tokio::fs::metadata(path).await?;
-                ensure!(before.len() <= max, "File exceeds configured size limit");
-                let mut bytes = vec![];
-                tokio::fs::File::open(path)
-                    .await?
-                    .take(max + 1)
-                    .read_to_end(&mut bytes)
-                    .await?;
-                let after = tokio::fs::metadata(path).await?;
-                ensure!(
-                    bytes.len() as u64 == before.len()
-                        && before.len() == after.len()
-                        && before.modified()? == after.modified()?,
-                    PendingFile("File changed during read; waiting for a complete rebuild")
-                );
-                bytes
-            }
+            Target::Local { path } => Self::read_local_file(Path::new(path), max).await?,
             Target::Remote { path, .. } => {
                 let session = self.session(doc, target).await?;
                 session.as_ref().unwrap().fetch(path, max).await?
@@ -485,7 +652,7 @@ impl App {
             "File exceeds configured size limit"
         );
         ensure!(
-            !bytes.is_empty(),
+            !bytes.is_empty() || doc.info.lock().unwrap().format == DocumentFormat::Markdown,
             PendingFile("File is empty; waiting for a complete rebuild")
         );
         Ok(bytes)
@@ -529,9 +696,12 @@ impl App {
                         self.metadata(&doc, &target).await? == metadata,
                         PendingFile("Waiting for the rebuild to settle")
                     );
-                    let bytes = self
-                        .fetch(&doc, &target, settings.max_mb * 1024 * 1024)
-                        .await?;
+                    let max_mb = if doc.info.lock().unwrap().format == DocumentFormat::Markdown {
+                        settings.max_mb.min(8)
+                    } else {
+                        settings.max_mb
+                    };
+                    let bytes = self.fetch(&doc, &target, max_mb * 1024 * 1024).await?;
                     let hash: [u8; 32] = Sha256::digest(&bytes).into();
                     let duplicate = doc
                         .snapshots
@@ -722,7 +892,7 @@ impl App {
         if let Target::Remote { path, .. } = &mut target {
             *path = canonical;
         }
-        let info = self.open_with_session(&mut target, Some(session))?;
+        let info = self.open_with_session(&mut target, Some(session), None)?;
         self.browsers.lock().unwrap().remove(id);
         Ok(info)
     }
@@ -813,7 +983,9 @@ mod tests {
             port: Some(session.config.port),
             path: "/paper.pdf".into(),
         };
-        let id = app.open_with_session(&mut target, Some(session)).unwrap();
+        let id = app
+            .open_with_session(&mut target, Some(session), None)
+            .unwrap();
         until(&app, |s| s.document.as_ref().unwrap().snapshot.is_some()).await;
         let original = app.state().document.unwrap().snapshot.unwrap();
         app.acknowledge(&id, 1, &original, true).unwrap();

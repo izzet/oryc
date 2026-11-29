@@ -4,7 +4,7 @@
   Oryc
 </h1>
 
-A Windows viewer for local and SSH/SFTP PDFs and images, with live reload that
+A Windows viewer for local and SSH/SFTP PDFs, images, and Markdown, with live reload that
 preserves the current view.
 
 ```powershell
@@ -13,6 +13,7 @@ oryc "C:\papers\main.pdf"
 oryc iit-ares:/home/iyildirim/projects/sshpdf/main.pdf
 oryc --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
 oryc devbox:/tmp/screenshot.png
+oryc devbox:/project/docs/report.md --root /project
 ```
 
 On Windows, launches reuse the running Oryc window when one is open.
@@ -24,6 +25,13 @@ PNG, JPEG, and WebP open edge to edge. Use **Ctrl+wheel** to zoom, **Space+drag*
 to pan, **left-click** to pin a color, and **right-drag** to measure a region in
 source pixels. Open **Inspector** to copy colors or the sample history, and
 press **F11** for fullscreen.
+
+Markdown has **Preview** and **Source** modes, with tables, highlighted fenced
+code, and offline Mermaid diagrams. Inline PNG, JPEG, and WebP images load from
+relative paths on the document's source. Use `--root` to allow sibling folders
+inside a project, such as `../assets` from `docs/report.md`. Relative links to
+supported files open in Oryc. HTTP and HTTPS links open in your browser when
+clicked, and inline images from websites are skipped.
 
 ## Development on Windows
 

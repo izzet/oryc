@@ -1,0 +1,111 @@
+import MarkdownIt from 'markdown-it';
+import hljs from 'highlight.js/lib/common';
+import type { ImageFormat } from '../image/pixels';
+
+const markdown = new MarkdownIt({
+  html: false,
+  linkify: true,
+  highlight(code, language) {
+    if (code.length > 100_000 || !hljs.getLanguage(language)) return '';
+    return hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  },
+});
+
+export function fragmentText(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function slug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}_\-\s]/gu, '')
+    .replace(/\s/g, '-');
+}
+
+export const headingId = (value: string) =>
+  `oryc-md-${slug(fragmentText(value))}`;
+
+export function relativePath(value: string) {
+  const path = fragmentText(value.split(/[?#]/, 1)[0]);
+  if (
+    !path ||
+    path.startsWith('/') ||
+    path.includes('\0') ||
+    /[\\:\r\n]/.test(path)
+  )
+    return undefined;
+  return path;
+}
+
+export function imageFormat(path: string): ImageFormat | undefined {
+  if (/\.png$/i.test(path)) return 'png';
+  if (/\.jpe?g$/i.test(path)) return 'jpeg';
+  if (/\.webp$/i.test(path)) return 'webp';
+}
+
+markdown.renderer.rules.heading_open = (
+  tokens,
+  index,
+  options,
+  env,
+  renderer,
+) => {
+  const title =
+    tokens[index + 1].children
+      ?.filter((token) => ['text', 'code_inline', 'image'].includes(token.type))
+      .map((token) => token.content)
+      .join('') ?? '';
+  const base = `oryc-md-${slug(title) || 'heading'}`;
+  let id = base;
+  const headings = env?.headings;
+  if (headings instanceof Set) {
+    for (let i = 1; headings.has(id); i++) id = `${base}-${i}`;
+    headings.add(id);
+  }
+  tokens[index].attrSet('id', id);
+  return renderer.renderToken(tokens, index, options);
+};
+
+const renderImage = markdown.renderer.rules.image!;
+markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
+  const token = tokens[index];
+  const source = token.attrGet('src') ?? '';
+  token.attrs = token.attrs?.filter(([name]) => name !== 'src') ?? [];
+  token.attrSet('data-oryc-image', source);
+  token.attrSet('title', source);
+  return renderImage(tokens, index, options, env, renderer);
+};
+
+markdown.renderer.rules.link_open = (
+  tokens,
+  index,
+  options,
+  _env,
+  renderer,
+) => {
+  const token = tokens[index];
+  const href = token.attrGet('href') ?? '';
+  token.attrSet('data-oryc-link', href);
+  token.attrSet('title', token.attrGet('title') || href);
+  token.attrSet('href', '#');
+  return renderer.renderToken(tokens, index, options);
+};
+
+const renderFence = markdown.renderer.rules.fence!;
+markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {
+  const token = tokens[index];
+  const language = token.info.trim().split(/\s/, 1)[0].toLowerCase();
+  if (language === 'mermaid') {
+    return `<pre data-oryc-diagram aria-label="Mermaid source"><code>${markdown.utils.escapeHtml(token.content)}</code></pre>\n`;
+  }
+  return `<div class="markdown-code"><button type="button" data-oryc-copy>Copy code</button>${renderFence(tokens, index, options, env, renderer)}</div>\n`;
+};
+
+export function renderMarkdown(source: string) {
+  return markdown.render(source, { headings: new Set<string>() });
+}

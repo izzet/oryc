@@ -36,6 +36,7 @@ pub enum DocumentFormat {
     Png,
     Jpeg,
     Webp,
+    Markdown,
 }
 
 impl DocumentFormat {
@@ -48,9 +49,31 @@ impl DocumentFormat {
             Some("png") => Self::Png,
             Some("jpg" | "jpeg") => Self::Jpeg,
             Some("webp") => Self::Webp,
+            Some("md" | "markdown") => Self::Markdown,
             _ => Self::Pdf,
         }
     }
+}
+
+impl DocumentFormat {
+    pub fn supports_name(name: &str) -> bool {
+        name.rsplit_once('.').is_some_and(|(_, ext)| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "pdf" | "png" | "jpg" | "jpeg" | "webp" | "md" | "markdown"
+            )
+        })
+    }
+
+    pub fn is_image(self) -> bool {
+        matches!(self, Self::Png | Self::Jpeg | Self::Webp)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct MarkdownView {
+    pub source: bool,
+    pub fraction: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -81,6 +104,8 @@ pub struct View {
     pub color: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<MarkdownView>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -91,6 +116,7 @@ impl Default for View {
             rotation: 0,
             color: "original".into(),
             image: None,
+            markdown: None,
         }
     }
 }
@@ -119,6 +145,13 @@ impl View {
                 && (0.0..=1.0).contains(&image.x)
                 && (0.0..=1.0).contains(&image.y)
         });
+        if let Some(markdown) = &mut self.markdown {
+            markdown.fraction = if markdown.fraction.is_finite() {
+                markdown.fraction.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+        }
         self
     }
 }
@@ -130,6 +163,8 @@ pub struct Recent {
     pub name: String,
     pub opened: u64,
     pub view: View,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_root: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -195,6 +230,7 @@ pub struct DocumentInfo {
     pub snapshot: Option<String>,
     pub confirmed: Option<String>,
     pub view: View,
+    pub asset_root: Option<String>,
 }
 #[derive(Clone, Serialize)]
 pub struct Prompt {

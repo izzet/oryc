@@ -7,6 +7,7 @@ import {
   existsSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
 const remote = process.argv.includes('--remote');
@@ -34,6 +35,49 @@ run('python', [
   '--revision',
   '2',
 ]);
+mkdirSync(`${directory}/docs`, { recursive: true });
+copyFileSync(`${directory}/live.png`, `${directory}/docs/inline.png`);
+writeFileSync(
+  `${directory}/docs/report.md`,
+  [
+    '# Local report',
+    '',
+    '| Check | Result |',
+    '| --- | --- |',
+    '| PNG | Ready |',
+    '',
+    '```js',
+    'const result = 42;',
+    '```',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  Source --> Preview',
+    '```',
+    '',
+    '```mermaid',
+    'not valid Mermaid',
+    '```',
+    '',
+    '![Sibling image](./inline.png)',
+    '',
+    '![Parent image](../live.png)',
+    '',
+    '![Network image](https://example.invalid/private.png)',
+    '',
+    '<img id="unsafe-markup" src="https://example.invalid/raw.png">',
+    '',
+    '[Next report](./next.md)',
+  ].join('\n'),
+);
+writeFileSync(
+  `${directory}/docs/next.md`,
+  '# Next report\n\n![Parent image](../live.png)\n',
+);
+writeFileSync(
+  `${directory}/report.md`,
+  '# SSH report\n\n![SSH image](./live.png)\n\n[Next report](./docs/next.md)\n',
+);
 for (const name of ['report.json', 'progress.log', 'child-report.json'])
   rmSync(`${directory}/${name}`, { force: true });
 const remotePath = 'iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf';

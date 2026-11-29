@@ -8,7 +8,7 @@ const desktop = resolve(root, 'rust/sshpdf-desktop');
 const [command, ...options] = process.argv.slice(2);
 const packageApp = command === 'package' || command === 'install';
 if (packageApp && process.platform !== 'win32') {
-  throw new Error('The SSHPDF installer must be built on Windows.');
+  throw new Error('The Oryc installer must be built on Windows.');
 }
 const args = packageApp
   ? ['build', '--bundles', 'nsis']
@@ -27,19 +27,15 @@ if (args[0] === 'build' || args[0] === 'dev') {
     /^host: (.+)$/m,
   )?.[1];
   if (!host) throw new Error('Could not determine Rust target triple');
-  const binary = resolve(
-    targetRoot,
-    `${release ? 'release' : 'debug'}/sshpdf${process.platform === 'win32' ? '.exe' : ''}`,
-  );
+  const extension = process.platform === 'win32' ? '.exe' : '';
+  const profile = resolve(targetRoot, release ? 'release' : 'debug');
+  const binary = resolve(profile, `oryc${extension}`);
+  copyFileSync(binary, resolve(profile, `sshpdf${extension}`));
   const directory = resolve(desktop, 'binaries');
   mkdirSync(directory, { recursive: true });
-  copyFileSync(
-    binary,
-    resolve(
-      directory,
-      `sshpdf-${host}${process.platform === 'win32' ? '.exe' : ''}`,
-    ),
-  );
+  for (const name of ['oryc', 'sshpdf']) {
+    copyFileSync(binary, resolve(directory, `${name}-${host}${extension}`));
+  }
 }
 const cli = resolve(root, 'node_modules/@tauri-apps/cli/tauri.js');
 const child = spawn(process.execPath, [cli, ...args], {
@@ -71,14 +67,12 @@ child.on('exit', (code) => {
     const setup = spawnSync(installer, [], { stdio: 'inherit' });
     if (setup.error) throw setup.error;
     if (setup.status === 0) {
-      console.log(
-        'SSHPDF setup completed. Open a fresh terminal to use sshpdf.',
-      );
+      console.log('Oryc setup completed. Open a fresh terminal to use oryc.');
     } else if (setup.status === 1) {
-      console.error('SSHPDF setup was cancelled.');
+      console.error('Oryc setup was cancelled.');
     } else {
       console.error(
-        `SSHPDF setup exited with code ${setup.status ?? 'unknown'}.`,
+        `Oryc setup exited with code ${setup.status ?? 'unknown'}.`,
       );
     }
     process.exitCode = setup.status ?? 1;

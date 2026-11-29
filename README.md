@@ -1,19 +1,19 @@
-# SSHPDF
+# Oryc
 
 A Windows desktop PDF reader for local files and PDFs over SSH/SFTP, with live
 updates that preserve reading position.
 
 ```powershell
-sshpdf
-sshpdf "C:\papers\main.pdf"
-sshpdf iit-ares:/home/iyildirim/projects/sshpdf/main.pdf
-sshpdf --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
+oryc
+oryc "C:\papers\main.pdf"
+oryc iit-ares:/home/iyildirim/projects/sshpdf/main.pdf
+oryc --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
 ```
 
-On Windows, launches reuse the running SSHPDF window when one is open.
-`sshpdf.exe` is a small console launcher; `sshpdf-desktop.exe` is the graphical app.
-Keep both executables together. Credentials and host-key decisions appear in the
-app. No remote daemon or filesystem mount is required.
+On Windows, launches reuse the running Oryc window when one is open.
+`oryc.exe` is the console launcher. `sshpdf.exe` is a compatibility alias.
+Keep the launchers beside the graphical executable, `sshpdf-desktop.exe`.
+Credentials and host-key decisions appear in the app. No remote daemon or filesystem mount is required.
 
 ## Development on Windows
 
@@ -32,20 +32,21 @@ Build the desktop app and companion launcher with embedded frontend assets:
 
 ```powershell
 pnpm build
-& .\target\debug\sshpdf.exe --help
-& .\target\debug\sshpdf.exe iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf
+& .\target\debug\oryc.exe --help
+& .\target\debug\oryc.exe iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf
 ```
 
-The debug build produces both executables under `target/debug/`. It does not add
+The debug build puts the executables under `target/debug/`. It does not add
 them to PATH. For the current terminal, optionally use:
 
 ```powershell
 $env:PATH = "$PWD\target\debug;$env:PATH"
-sshpdf --help
+oryc --help
 ```
 
-The launcher looks for the desktop executable beside itself. `SSHPDF_DESKTOP_PATH`
-can explicitly select another desktop executable during development.
+The launcher looks for the desktop executable beside itself. `ORYC_DESKTOP_PATH`
+(or the legacy `SSHPDF_DESKTOP_PATH`) can select another desktop executable during
+development.
 
 ## Install on Windows
 
@@ -53,8 +54,9 @@ Run `just setup` after cloning, then use `just install` to build the release
 installer and run it interactively. `just package` (or `pnpm package`) builds and
 prints the installer path without running setup. Use `just` to see all recipes.
 
-The installer adds SSHPDF to Start and puts `sshpdf.exe` on your user PATH.
-Open a new terminal to run `sshpdf`. Restart Herdr if its panes still inherit the
+The installer adds Oryc to Start and puts `oryc.exe` and the compatibility
+launcher on your user PATH. It upgrades existing SSHPDF installations in place.
+Open a new terminal to run `oryc`. Restart Herdr if its panes still inherit the
 old PATH. Uninstall through Windows Settings → Installed apps.
 
 ## Quality checks and Git hooks

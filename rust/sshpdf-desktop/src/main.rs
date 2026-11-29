@@ -262,7 +262,7 @@ fn main() {
             verification::test_child_report
         ])
         .build(tauri::generate_context!())
-        .expect("Could not start SSHPDF")
+        .expect("Could not start Oryc")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<Service>().shutdown();

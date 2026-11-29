@@ -68,8 +68,8 @@
         if (alive) {
           workspace = result;
           const title = result.document
-            ? `${result.document.name} · ${label(result.document.target)} — SSHPDF`
-            : 'SSHPDF';
+            ? `${result.document.name} · ${label(result.document.target)} — Oryc`
+            : 'Oryc';
           if (title !== lastTitle) {
             await getCurrentWindow().setTitle(title);
             lastTitle = title;
@@ -187,7 +187,7 @@
     <button
       class="brand"
       onclick={() => void home()}
-      title="Close document and return Home">⇄ <span>SSHPDF</span></button
+      title="Close document and return Home">⇄ <span>Oryc</span></button
     >
     <div class="window-document">
       {document?.name ?? 'Your reading workspace'}
@@ -236,7 +236,7 @@
   {:else}
     <main class="home">
       <div class="home-topline">
-        <span class="wordmark">SSHPDF<span class="version">PREVIEW</span></span
+        <span class="wordmark">Oryc<span class="version">PREVIEW</span></span
         ><span class="muted small"
           >Local files. Remote machines. One reader.</span
         >
@@ -308,7 +308,7 @@
       </section>
       <div class="cli-hint">
         <span class="muted">From your terminal</span><code
-          >sshpdf iit-ares:/home/iyildirim/paper/main.pdf</code
+          >oryc iit-ares:/home/iyildirim/paper/main.pdf</code
         >
       </div>
       <p class="privacy-note">

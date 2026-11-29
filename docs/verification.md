@@ -2,8 +2,8 @@
 
 ## Production application checks
 
-The production workspace now has a console launcher (`sshpdf.exe`) and GUI app
-(`sshpdf-desktop.exe`). Each CLI call starts an independent one-document window.
+The production workspace now has a console launcher (`oryc.exe`) and GUI app
+(`sshpdf-desktop.exe`). On Windows, CLI calls reuse the running viewer.
 Svelte/TypeScript checks pass without diagnostics. Core tests cover launch routing,
 atomic persistence, concurrent update merging, cache cleanup protecting live
 windows, snapshot authorization and cancellation on document replacement.
@@ -143,7 +143,7 @@ local path; otherwise the probe retains no PDF cache.
 
 The foundational native SSH/SFTP and embedded PDF rendering routes work on this
 Windows machine. Proceed with the real application and its first-class Windows
-CLI: `sshpdf [LOCAL_PATH | HOST_ALIAS:/absolute/remote/path.pdf]` always opens the
+CLI: `oryc [LOCAL_PATH | HOST_ALIAS:/absolute/remote/path.pdf]` opens the
 UI, and no arguments opens Home. Remote paths must be passed directly to SFTP.
 
 Still required: shared document/snapshot controller, background watching and

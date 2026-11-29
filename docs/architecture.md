@@ -1,4 +1,4 @@
-# SSHPDF architecture
+# Oryc architecture
 
 Status: initial implementation, 2026-11-07. See [UX](ux.md),
 [verification](verification.md), and [SSH support](ssh-support-matrix.md).
@@ -6,8 +6,8 @@ Status: initial implementation, 2026-11-07. See [UX](ux.md),
 ## Product decisions
 
 - Windows first; Rust, Tauri 2, Svelte + TypeScript + Vite, bundled PDF.js.
-- Every Windows `sshpdf` invocation opens a **new desktop process/window**.
-- One document per window; no tabs or single-instance forwarding.
+- Windows launches reuse the running Oryc window when available.
+- One document per window, without tabs.
 - A window may replace its document through Open, SSH browsing, or recents.
 - Local and SSH/SFTP documents use the same immutable-snapshot reload pipeline.
 - No remote daemon, remote shell, mounts, accounts, telemetry, or saved credentials.
@@ -23,7 +23,7 @@ sshpdf/
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
 ├── rust/
-│   ├── sshpdf-cli/                    # console binary: sshpdf.exe
+│   ├── sshpdf-cli/                    # console binary: oryc.exe
 │   │   └── src/main.rs
 │   ├── sshpdf-desktop/                # GUI binary: sshpdf-desktop.exe
 │   │   ├── Cargo.toml
@@ -76,7 +76,7 @@ Tauri, SSH, PDF.js or an async runtime. The desktop enables the core backend.
 
 ```mermaid
 flowchart LR
-  Terminal[sshpdf.exe] --> Parse[Parse / resolve caller-relative path]
+  Terminal[oryc.exe] --> Parse[Parse / resolve caller-relative path]
   Parse --> Spawn[Start sibling sshpdf-desktop.exe]
   Spawn --> Request[Structured JSON open request]
   Request --> Controller[Document controller]

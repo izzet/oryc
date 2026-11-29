@@ -1,21 +1,21 @@
-# SSHPDF UX
+# Oryc UX
 
-One document per window. Every `sshpdf` invocation starts a new window/process;
+One document per window. On Windows, `oryc` reuses the running viewer;
 there are no tabs. Opening a file through an existing window replaces that
 window's document. Home closes the current source and shows opening actions and
-recents. The other preview windows continue independently.
+recents.
 
 ## Entry points
 
-| Entry                             | Result                                                        |
-| --------------------------------- | ------------------------------------------------------------- |
-| `sshpdf` / desktop shortcut       | A new Home window                                             |
-| `sshpdf LOCAL_PATH`               | New local preview, saved view restored, watch starts          |
-| `sshpdf ALIAS:/absolute/file.pdf` | New remote preview; trust/auth if needed; no browsing         |
-| Home or toolbar: Open PDF         | Native PDF/all-files chooser; Cancel preserves current state  |
-| Open from SSH                     | Alias/custom host → connect → browse or direct path → preview |
-| Recent local file                 | Saved absolute path → preview and saved view                  |
-| Recent remote file                | Current profile → auth if necessary → saved path → saved view |
+| Entry                           | Result                                                        |
+| ------------------------------- | ------------------------------------------------------------- |
+| `oryc` / desktop shortcut       | Focus the running window or open Home                         |
+| `oryc LOCAL_PATH`               | New local preview, saved view restored, watch starts          |
+| `oryc ALIAS:/absolute/file.pdf` | New remote preview; trust/auth if needed; no browsing         |
+| Home or toolbar: Open PDF       | Native PDF/all-files chooser; Cancel preserves current state  |
+| Open from SSH                   | Alias/custom host → connect → browse or direct path → preview |
+| Recent local file               | Saved absolute path → preview and saved view                  |
+| Recent remote file              | Current profile → auth if necessary → saved path → saved view |
 
 CLI local relative paths resolve in the terminal's current directory. Quote paths
 with spaces. Unknown keys and credentials are handled inside the graphical app.
@@ -23,7 +23,7 @@ with spaces. Unknown keys and credentials are handled inside the graphical app.
 ## Window layout
 
 ```text
-SSHPDF / Home      document filename             Open PDF  Open from SSH  Settings
+Oryc / Home      document filename             Open PDF  Open from SSH  Settings
 ────────────────────────────────────────────────────────────────────────────────
 Outline  Find    Previous  5 / 12  Next    Zoom  Fit width  Fit page  Rotate  Colors
 ────────────────────────────────────────────────────────────────────────────────

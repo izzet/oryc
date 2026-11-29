@@ -39,7 +39,7 @@ importers:
         specifier: 8.72.1
         version: 8.72.1(eslint@10.14.0)(typescript@5.9.3)
 
-  typescript/sshpdf-desktop-ui:
+  typescript/oryc-desktop-ui:
     dependencies:
       '@tauri-apps/api':
         specifier: 2.12.4

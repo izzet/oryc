@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import svelte from 'eslint-plugin-svelte';
 import ts from 'typescript-eslint';
 import globals from 'globals';
-import svelteConfig from './typescript/sshpdf-desktop-ui/svelte.config.js';
+import svelteConfig from './typescript/oryc-desktop-ui/svelte.config.js';
 
 export default defineConfig([
   globalIgnores([
@@ -24,7 +24,7 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['typescript/sshpdf-desktop-ui/src/**/*.{ts,svelte}'],
+    files: ['typescript/oryc-desktop-ui/src/**/*.{ts,svelte}'],
     languageOptions: { globals: globals.browser },
   },
   {

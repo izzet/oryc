@@ -11,8 +11,8 @@ oryc --remote iit-ares "/home/iyildirim/papers with spaces/main.pdf"
 ```
 
 On Windows, launches reuse the running Oryc window when one is open.
-`oryc.exe` is the console launcher. `sshpdf.exe` is a compatibility alias.
-Keep the launchers beside the graphical executable, `sshpdf-desktop.exe`.
+`oryc.exe` is the console launcher.
+Keep the launcher beside the graphical executable, `oryc-desktop.exe`.
 Credentials and host-key decisions appear in the app. No remote daemon or filesystem mount is required.
 
 ## Development on Windows
@@ -45,8 +45,7 @@ oryc --help
 ```
 
 The launcher looks for the desktop executable beside itself. `ORYC_DESKTOP_PATH`
-(or the legacy `SSHPDF_DESKTOP_PATH`) can select another desktop executable during
-development.
+can select another desktop executable during development.
 
 ## Install on Windows
 
@@ -54,8 +53,7 @@ Run `just setup` after cloning, then use `just install` to build the release
 installer and run it interactively. `just package` (or `pnpm package`) builds and
 prints the installer path without running setup. Use `just` to see all recipes.
 
-The installer adds Oryc to Start and puts `oryc.exe` and the compatibility
-launcher on your user PATH. It upgrades existing SSHPDF installations in place.
+The installer adds Oryc to Start and puts `oryc.exe` on your user PATH.
 Open a new terminal to run `oryc`. Restart Herdr if its panes still inherit the
 old PATH. Uninstall through Windows Settings → Installed apps.
 

@@ -1,22 +1,22 @@
 [package]
-name = "sshpdf-desktop"
+name = "oryc-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "sshpdf-desktop"
+default-run = "oryc-desktop"
 
 [features]
 e2e = []
 
 [[bin]]
-name = "sshpdf-desktop"
+name = "oryc-desktop"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-sshpdf-core = { path = "../sshpdf-core" }
+oryc-core = { path = "../oryc-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "=2.8.4"
 serde.workspace = true

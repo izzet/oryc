@@ -16,31 +16,29 @@ fn run() -> Result<()> {
     let target = match args.as_slice() {
         [] => None,
         [flag, host, path] if flag == "--remote" => {
-            sshpdf_core::launch::validate_host(host)?;
+            oryc_core::launch::validate_host(host)?;
             ensure!(path.starts_with('/'), "Remote path must be absolute");
-            Some(sshpdf_core::Target::Remote {
+            Some(oryc_core::Target::Remote {
                 host: host.clone(),
                 path: path.clone(),
                 user: None,
                 port: None,
             })
         }
-        [value] if !value.starts_with('-') => Some(sshpdf_core::launch::parse(
-            value,
-            &std::env::current_dir()?,
-        )?),
+        [value] if !value.starts_with('-') => {
+            Some(oryc_core::launch::parse(value, &std::env::current_dir()?)?)
+        }
         _ => bail!("Expected a PDF path. Run oryc --help for usage."),
     };
     let sibling = std::env::current_exe()?
         .parent()
         .context("Cannot find install directory")?
         .join(if cfg!(windows) {
-            "sshpdf-desktop.exe"
+            "oryc-desktop.exe"
         } else {
-            "sshpdf-desktop"
+            "oryc-desktop"
         });
     let desktop: PathBuf = std::env::var_os("ORYC_DESKTOP_PATH")
-        .or_else(|| std::env::var_os("SSHPDF_DESKTOP_PATH"))
         .map(PathBuf::from)
         .unwrap_or(sibling);
     ensure!(

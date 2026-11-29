@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use sshpdf_core::{App as Core, Browser, RemoteEntry, Settings, State, Target, View};
+use oryc_core::{App as Core, Browser, RemoteEntry, Settings, State, Target, View};
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -78,7 +78,7 @@ fn update_settings(settings: Settings, service: tauri::State<Service>) -> Result
 }
 #[tauri::command]
 fn list_hosts() -> Vec<String> {
-    sshpdf_core::ssh::aliases()
+    oryc_core::ssh::aliases()
 }
 #[tauri::command]
 fn respond_auth(
@@ -178,7 +178,7 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
             .ok_or_else(|| anyhow_error("Missing launch request"))
             .and_then(|value| serde_json::from_str::<Target>(&value).map_err(|e| e.to_string()))
     } else {
-        sshpdf_core::launch::parse(&first, Path::new(cwd)).map_err(|e| e.to_string())
+        oryc_core::launch::parse(&first, Path::new(cwd)).map_err(|e| e.to_string())
     };
     if let Err(error) = target.and_then(|target| service.open(target).map_err(|e| e.to_string())) {
         service.launch_error(error);
@@ -188,7 +188,7 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let integrate_taskbar =
-        !cfg!(debug_assertions) || std::env::var_os("SSHPDF_TEST_DATA_DIR").is_none();
+        !cfg!(debug_assertions) || std::env::var_os("ORYC_TEST_DATA_DIR").is_none();
     #[cfg(windows)]
     let builder = if integrate_taskbar {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -218,7 +218,7 @@ fn main() {
             let mut config = app.path().app_config_dir()?;
             let mut cache = app.path().app_cache_dir()?;
             #[cfg(debug_assertions)]
-            if let Some(path) = std::env::var_os("SSHPDF_TEST_DATA_DIR") {
+            if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
                 config = std::path::PathBuf::from(path);
                 cache = config.join("cache");
             }

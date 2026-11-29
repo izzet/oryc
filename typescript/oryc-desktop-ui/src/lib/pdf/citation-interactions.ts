@@ -370,7 +370,7 @@ export class CitationInteractions {
     this.anchor?.setAttribute('aria-expanded', 'false');
     this.anchor = anchor;
     anchor.setAttribute('aria-expanded', 'true');
-    anchor.setAttribute('aria-controls', 'sshpdf-citation-preview');
+    anchor.setAttribute('aria-controls', 'oryc-citation-preview');
     this.preview = {
       id: ++this.request,
       anchor: {

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { accessSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const targetRoot = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
-const desktop = resolve(root, 'rust/sshpdf-desktop');
+const desktop = resolve(root, 'rust/oryc-desktop');
 const [command, ...options] = process.argv.slice(2);
 const packageApp = command === 'package' || command === 'install';
 if (packageApp && process.platform !== 'win32') {
@@ -19,7 +19,7 @@ if (args[0] === 'build' || args[0] === 'dev') {
   const release = args[0] === 'build' && !args.includes('--debug');
   const result = spawnSync(
     'cargo',
-    ['build', '-p', 'sshpdf-cli', ...(release ? ['--release'] : [])],
+    ['build', '-p', 'oryc-cli', ...(release ? ['--release'] : [])],
     { cwd: root, env, stdio: 'inherit' },
   );
   if (result.status !== 0) process.exit(result.status ?? 1);
@@ -30,12 +30,9 @@ if (args[0] === 'build' || args[0] === 'dev') {
   const extension = process.platform === 'win32' ? '.exe' : '';
   const profile = resolve(targetRoot, release ? 'release' : 'debug');
   const binary = resolve(profile, `oryc${extension}`);
-  copyFileSync(binary, resolve(profile, `sshpdf${extension}`));
   const directory = resolve(desktop, 'binaries');
   mkdirSync(directory, { recursive: true });
-  for (const name of ['oryc', 'sshpdf']) {
-    copyFileSync(binary, resolve(directory, `${name}-${host}${extension}`));
-  }
+  copyFileSync(binary, resolve(directory, `oryc-${host}${extension}`));
 }
 const cli = resolve(root, 'node_modules/@tauri-apps/cli/tauri.js');
 const child = spawn(process.execPath, [cli, ...args], {

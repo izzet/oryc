@@ -11,7 +11,7 @@ if ($directory.Contains(';')) {
 
 $user = [Microsoft.Win32.Registry]::CurrentUser
 $environment = $user.CreateSubKey('Environment')
-$ownership = $user.CreateSubKey('Software\SSHPDF\Installer\PathEntries')
+$ownership = $user.CreateSubKey('Software\Oryc\Installer\PathEntries')
 $rawOption = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
 
 try {

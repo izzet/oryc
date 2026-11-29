@@ -3,7 +3,7 @@
 ## Production application checks
 
 The production workspace now has a console launcher (`oryc.exe`) and GUI app
-(`sshpdf-desktop.exe`). On Windows, CLI calls reuse the running viewer.
+(`oryc-desktop.exe`). On Windows, CLI calls reuse the running viewer.
 Svelte/TypeScript checks pass without diagnostics. Core tests cover launch routing,
 atomic persistence, concurrent update merging, cache cleanup protecting live
 windows, snapshot authorization and cancellation on document replacement.
@@ -18,7 +18,7 @@ The production remote test also passed atomic replacement with identical size
 and mtime, using forced verification, while retaining page 5 and 135% zoom.
 
 Reports are generated under `.verification/e2e/`. Run `pnpm e2e` for local checks;
-set `SSHPDF_E2E_DIR` to use a separate test-data/report directory. The compact
+set `ORYC_E2E_DIR` to use a separate test-data/report directory. The compact
 footer checks cover temporary missing output and invalid replacements, amber
 status labels, full diagnostics on demand, and unchanged reading-area height.
 `pnpm e2e --remote` explicitly uses the authorized Ares experiment path and tests
@@ -86,7 +86,7 @@ original, replacement, and a report destination as three positional arguments:
 ```powershell
 python tools/make_fixture.py .verification/fixture.pdf --revision 1
 python tools/make_fixture.py .verification/replacement.pdf --revision 2
-& tools/viewer-verify/src-tauri/target/debug/sshpdf.exe .verification/fixture.pdf .verification/replacement.pdf .verification/viewer-report.json
+& tools/viewer-verify/src-tauri/target/debug/oryc-viewer-verify.exe .verification/fixture.pdf .verification/replacement.pdf .verification/viewer-report.json
 ```
 
 The harness sets zoom and scroll, loads the second PDF, compares reading position
@@ -115,8 +115,8 @@ Keep that terminal running; use another terminal for the probe:
 
 ```powershell
 scp iit-ares:/home/iyildirim/projects/sshpdf/fixture_known_hosts .verification/fixture_known_hosts
-$env:SSHPDF_VERIFY_KNOWN_HOSTS = Join-Path (Get-Location) '.verification/fixture_known_hosts'
-$env:SSHPDF_VERIFY_PORT = '22230'
+$env:ORYC_VERIFY_KNOWN_HOSTS = Join-Path (Get-Location) '.verification/fixture_known_hosts'
+$env:ORYC_VERIFY_PORT = '22230'
 cargo run --locked --manifest-path tools/ssh-verify/Cargo.toml -- fixture@127.0.0.1 /fixture.pdf --fixture-password
 cargo run --locked --manifest-path tools/ssh-verify/Cargo.toml -- fixture@127.0.0.1 /fixture.pdf
 ```
@@ -135,8 +135,8 @@ Run the probe with `--identity .verification/encrypted_ed25519
 the `fixture` user at `127.0.0.1`. Normal `--password` and encrypted-key paths use
 masked terminal prompts; app authentication dialogs remain unimplemented.
 
-Unset `SSHPDF_VERIFY_PORT` and `SSHPDF_VERIFY_KNOWN_HOSTS` before probing the real
-host again. `SSHPDF_VERIFY_OUTPUT` optionally saves the downloaded bytes to a
+Unset `ORYC_VERIFY_PORT` and `ORYC_VERIFY_KNOWN_HOSTS` before probing the real
+host again. `ORYC_VERIFY_OUTPUT` optionally saves the downloaded bytes to a
 local path; otherwise the probe retains no PDF cache.
 
 ## Original post-spike implementation boundary (historical)

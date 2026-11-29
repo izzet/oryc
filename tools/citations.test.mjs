@@ -11,7 +11,7 @@ const directory = resolve('.verification/citations');
 mkdirSync(directory, { recursive: true });
 for (const module of ['reference-layout', 'citations']) {
   const source = readFileSync(
-    `typescript/sshpdf-desktop-ui/src/lib/pdf/${module}.ts`,
+    `typescript/oryc-desktop-ui/src/lib/pdf/${module}.ts`,
     'utf8',
   );
   const output = ts
@@ -36,7 +36,7 @@ const { CitationResolver } = await import(
   pathToFileURL(`${directory}/citations.mjs`)
 );
 const require = createRequire(
-  resolve('typescript/sshpdf-desktop-ui/package.json'),
+  resolve('typescript/oryc-desktop-ui/package.json'),
 );
 const pdfjs = await import(
   pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.mjs'))

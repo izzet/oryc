@@ -1,5 +1,5 @@
 [package]
-name = "sshpdf-cli"
+name = "oryc-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,6 @@ name = "oryc"
 path = "src/main.rs"
 
 [dependencies]
-sshpdf-core = { path = "../sshpdf-core", default-features = false }
+oryc-core = { path = "../oryc-core", default-features = false }
 anyhow.workspace = true
 serde_json.workspace = true

@@ -11,7 +11,7 @@ def make_pdf(revision: int, grouped: bool = False) -> bytes:
         pages.append(page_id)
         content_id = page_id + 1
         objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>".encode())
-        content = f"BT /F1 24 Tf 72 700 Td (SSHPDF verification - revision {revision:04d}) Tj 0 -50 Td (Page {page} of 6) Tj ET".encode()
+        content = f"BT /F1 24 Tf 72 700 Td (Oryc verification - revision {revision:04d}) Tj 0 -50 Td (Page {page} of 6) Tj ET".encode()
         if page == 1:
             content += b"\nBT /F1 12 Tf 72 570 Td ([1]) Tj 50 0 Td ([2]) Tj 50 0 Td ([4]) Tj 50 0 Td (Section 2) Tj ET"
             content += b"\nBT /F1 12 Tf 72 430 Td (Figure 1) Tj 100 0 Td (Table 1) Tj ET"

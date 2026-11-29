@@ -1,5 +1,5 @@
 use crate::Service;
-use sshpdf_core::{Recent, Target};
+use oryc_core::{Recent, Target};
 use std::{collections::HashSet, os::windows::ffi::OsStrExt, sync::Mutex};
 use tauri::{AppHandle, Manager};
 use windows::{

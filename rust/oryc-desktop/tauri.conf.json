@@ -7,7 +7,7 @@
     "beforeDevCommand": { "script": "pnpm ui:dev", "cwd": "../.." },
     "beforeBuildCommand": { "script": "pnpm ui:build", "cwd": "../.." },
     "devUrl": "http://localhost:1420",
-    "frontendDist": "../../typescript/sshpdf-desktop-ui/dist"
+    "frontendDist": "../../typescript/oryc-desktop-ui/dist"
   },
   "app": {
     "windows": [
@@ -30,7 +30,7 @@
     "targets": ["nsis"],
     "shortDescription": "Live PDF previews over SSH",
     "icon": ["icons/icon.ico"],
-    "externalBin": ["binaries/oryc", "binaries/sshpdf"],
+    "externalBin": ["binaries/oryc"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

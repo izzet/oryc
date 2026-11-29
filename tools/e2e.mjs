@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { resolve } from 'node:path';
 const remote = process.argv.includes('--remote');
-const directory = resolve(process.env.SSHPDF_E2E_DIR ?? '.verification/e2e');
+const directory = resolve(process.env.ORYC_E2E_DIR ?? '.verification/e2e');
 mkdirSync(directory, { recursive: true });
 function run(command, args) {
   const r = spawnSync(command, args, { stdio: 'inherit' });
@@ -50,15 +50,15 @@ if (remote) {
   run('ssh', timestamp);
 }
 const app = spawn(
-  resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/sshpdf-desktop.exe'),
+  resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/oryc-desktop.exe'),
   [],
   {
     stdio: 'inherit',
     windowsHide: true,
     env: {
       ...process.env,
-      SSHPDF_TEST_DATA_DIR: directory,
-      SSHPDF_E2E_REMOTE: remote ? '1' : '0',
+      ORYC_TEST_DATA_DIR: directory,
+      ORYC_E2E_REMOTE: remote ? '1' : '0',
     },
   },
 );

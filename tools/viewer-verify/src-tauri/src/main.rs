@@ -25,7 +25,7 @@ async fn snapshot(
     };
     let path = path
         .as_ref()
-        .ok_or("Launch sshpdf with a PDF path to preview it")?;
+        .ok_or("Launch oryc-viewer-verify with a PDF path to preview it")?;
     let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if metadata.len() > 250 * 1024 * 1024 {
         return Err("PDF exceeds verification size cap".into());
@@ -62,5 +62,5 @@ fn main() {
             record_report
         ])
         .run(tauri::generate_context!())
-        .expect("Failed to launch SSHPDF verification");
+        .expect("Failed to launch Oryc verification");
 }

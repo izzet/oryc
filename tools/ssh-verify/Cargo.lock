@@ -1695,7 +1695,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sshpdf-verify"
+name = "oryc-verify"
 version = "0.1.0"
 dependencies = [
  "anyhow",

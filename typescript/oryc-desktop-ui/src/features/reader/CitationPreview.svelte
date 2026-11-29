@@ -133,7 +133,7 @@
 </script>
 
 <div
-  id="sshpdf-citation-preview"
+  id="oryc-citation-preview"
   class="citation-preview"
   role="dialog"
   aria-modal="false"

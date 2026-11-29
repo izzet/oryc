@@ -6,6 +6,6 @@
 **/__pycache__/
 **/public/pdfjs/
 **/gen/schemas/
-rust/sshpdf-desktop/binaries/
+rust/oryc-desktop/binaries/
 lefthook-local.yml
 .eslintcache

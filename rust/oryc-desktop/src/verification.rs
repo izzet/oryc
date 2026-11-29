@@ -13,13 +13,13 @@ pub struct Plan {
 #[tauri::command]
 pub fn test_plan() -> Option<Plan> {
     #[cfg(feature = "e2e")]
-    if let Some(directory) = std::env::var_os("SSHPDF_TEST_DATA_DIR") {
+    if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
         return Some(Plan {
             directory: directory.to_string_lossy().into(),
-            remote: std::env::var("SSHPDF_E2E_REMOTE").as_deref() == Ok("1"),
-            child: std::env::var("SSHPDF_E2E_CHILD").as_deref() == Ok("1"),
+            remote: std::env::var("ORYC_E2E_REMOTE").as_deref() == Ok("1"),
+            child: std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1"),
             process_id: std::process::id(),
-            fixture_port: std::env::var("SSHPDF_E2E_FIXTURE_PORT")
+            fixture_port: std::env::var("ORYC_E2E_FIXTURE_PORT")
                 .ok()
                 .and_then(|s| s.parse().ok()),
             fingerprint: std::fs::read_to_string(
@@ -37,7 +37,7 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
     {
         use std::{io::Write, path::PathBuf};
         let directory =
-            PathBuf::from(std::env::var_os("SSHPDF_TEST_DATA_DIR").ok_or("No test directory")?);
+            PathBuf::from(std::env::var_os("ORYC_TEST_DATA_DIR").ok_or("No test directory")?);
         match action.as_str() {
             "missing" => {
                 std::fs::remove_file(directory.join("live.pdf")).map_err(|e| e.to_string())?
@@ -58,10 +58,10 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
                 std::process::Command::new(
                     std::env::current_exe()
                         .map_err(|e| e.to_string())?
-                        .with_file_name("sshpdf.exe"),
+                        .with_file_name("oryc.exe"),
                 )
                 .arg(directory.join("second.pdf"))
-                .env("SSHPDF_E2E_CHILD", "1")
+                .env("ORYC_E2E_CHILD", "1")
                 .spawn()
                 .map_err(|e| e.to_string())?;
             }
@@ -70,7 +70,7 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
                     serde_json::from_str(report.as_deref().ok_or("Missing report")?)
                         .map_err(|e| e.to_string())?;
                 value["process_id"] = std::process::id().into();
-                let name = if std::env::var("SSHPDF_E2E_CHILD").as_deref() == Ok("1") {
+                let name = if std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1") {
                     "child-report.json"
                 } else {
                     "report.json"
@@ -104,7 +104,7 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
 pub fn test_child_report() -> Option<serde_json::Value> {
     #[cfg(feature = "e2e")]
     {
-        let directory = std::path::PathBuf::from(std::env::var_os("SSHPDF_TEST_DATA_DIR")?);
+        let directory = std::path::PathBuf::from(std::env::var_os("ORYC_TEST_DATA_DIR")?);
         serde_json::from_slice(&std::fs::read(directory.join("child-report.json")).ok()?).ok()
     }
     #[cfg(not(feature = "e2e"))]

@@ -1,5 +1,5 @@
 [workspace]
-members = ["rust/sshpdf-core", "rust/sshpdf-cli", "rust/sshpdf-desktop"]
+members = ["rust/oryc-core", "rust/oryc-cli", "rust/oryc-desktop"]
 exclude = ["tools/ssh-verify", "tools/viewer-verify/src-tauri"]
 resolver = "3"
 

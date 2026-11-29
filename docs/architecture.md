@@ -1,4 +1,4 @@
-# SSHPDF architecture
+# Oryc architecture
 
 Status: initial implementation, 2026-11-07. See [UX](ux.md),
 [verification](verification.md), and [SSH support](ssh-support-matrix.md).
@@ -6,8 +6,8 @@ Status: initial implementation, 2026-11-07. See [UX](ux.md),
 ## Product decisions
 
 - Windows first; Rust, Tauri 2, Svelte + TypeScript + Vite, bundled PDF.js.
-- Every Windows `sshpdf` invocation opens a **new desktop process/window**.
-- One document per window; no tabs or single-instance forwarding.
+- Windows launches reuse the running Oryc window when available.
+- One document per window, without tabs.
 - A window may replace its document through Open, SSH browsing, or recents.
 - Local and SSH/SFTP documents use the same immutable-snapshot reload pipeline.
 - No remote daemon, remote shell, mounts, accounts, telemetry, or saved credentials.
@@ -16,16 +16,16 @@ Status: initial implementation, 2026-11-07. See [UX](ux.md),
 ## Packages and outputs
 
 ```text
-sshpdf/
+oryc/
 ├── Cargo.toml                         # Rust workspace
 ├── Cargo.lock
 ├── package.json                       # root commands
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
 ├── rust/
-│   ├── sshpdf-cli/                    # console binary: sshpdf.exe
+│   ├── oryc-cli/                    # console binary: oryc.exe
 │   │   └── src/main.rs
-│   ├── sshpdf-desktop/                # GUI binary: sshpdf-desktop.exe
+│   ├── oryc-desktop/                # GUI binary: oryc-desktop.exe
 │   │   ├── Cargo.toml
 │   │   ├── build.rs
 │   │   ├── tauri.conf.json
@@ -34,7 +34,7 @@ sshpdf/
 │   │   └── src/
 │   │       ├── main.rs                # desktop setup, commands, launch request
 │   │       └── verification.rs        # opt-in built-app test hooks
-│   └── sshpdf-core/
+│   └── oryc-core/
 │       └── src/
 │           ├── lib.rs
 │           ├── model.rs               # wire types / preferences
@@ -44,7 +44,7 @@ sshpdf/
 │           ├── auth.rs                # cancellable UI challenge broker
 │           ├── cache.rs               # per-process cache and stale cleanup
 │           └── persistence.rs         # locked atomic settings transactions
-├── typescript/sshpdf-desktop-ui/
+├── typescript/oryc-desktop-ui/
 │   ├── package.json
 │   ├── vite.config.ts
 │   ├── tsconfig.json
@@ -67,7 +67,7 @@ sshpdf/
 Files are split further when their responsibilities warrant it, rather than
 creating empty modules. Both workspaces have root lockfiles. The UI package owns
 its frontend dependencies and Vite/TypeScript configuration. Tauri embeds its
-production output from `typescript/sshpdf-desktop-ui/dist/`.
+production output from `typescript/oryc-desktop-ui/dist/`.
 
 The CLI depends on core with backend features disabled. It does not initialize
 Tauri, SSH, PDF.js or an async runtime. The desktop enables the core backend.
@@ -76,8 +76,8 @@ Tauri, SSH, PDF.js or an async runtime. The desktop enables the core backend.
 
 ```mermaid
 flowchart LR
-  Terminal[sshpdf.exe] --> Parse[Parse / resolve caller-relative path]
-  Parse --> Spawn[Start sibling sshpdf-desktop.exe]
+  Terminal[oryc.exe] --> Parse[Parse / resolve caller-relative path]
+  Parse --> Spawn[Start sibling oryc-desktop.exe]
   Spawn --> Request[Structured JSON open request]
   Request --> Controller[Document controller]
   Home[Home / recents / file browser] --> Controller

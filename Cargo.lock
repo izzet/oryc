@@ -3039,6 +3039,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "oryc-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "oryc-core",
+ "serde_json",
+]
+
+[[package]]
+name = "oryc-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glob",
+ "notify",
+ "rand",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "oryc-desktop"
+version = "0.1.0"
+dependencies = [
+ "oryc-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-single-instance",
+ "tokio",
+ "windows",
+]
+
+[[package]]
 name = "p256"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4418,50 +4462,6 @@ dependencies = [
  "ssh-cipher",
  "ssh-encoding",
  "zeroize",
-]
-
-[[package]]
-name = "sshpdf-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sshpdf-core",
-]
-
-[[package]]
-name = "sshpdf-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glob",
- "notify",
- "rand",
- "russh",
- "russh-sftp",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tokio-util",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "sshpdf-desktop"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sshpdf-core",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-single-instance",
- "tokio",
- "windows",
 ]
 
 [[package]]

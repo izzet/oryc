@@ -68,14 +68,14 @@ async fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     ensure!(
         args.len() >= 2,
-        "Usage: sshpdf-verify ALIAS ABSOLUTE_PDF_PATH [--password]"
+        "Usage: oryc-verify ALIAS ABSOLUTE_PDF_PATH [--password]"
     );
     let (host, user, mut port) = effective_config(&args[0])?;
-    if let Ok(value) = std::env::var("SSHPDF_VERIFY_PORT") {
+    if let Ok(value) = std::env::var("ORYC_VERIFY_PORT") {
         port = value.parse()?;
     }
     ensure!(args[1].starts_with('/'), "Remote path must be absolute");
-    let known_hosts = std::env::var_os("SSHPDF_VERIFY_KNOWN_HOSTS")
+    let known_hosts = std::env::var_os("ORYC_VERIFY_KNOWN_HOSTS")
         .map(PathBuf::from)
         .unwrap_or(
             PathBuf::from(std::env::var_os("USERPROFILE").context("No USERPROFILE")?)
@@ -215,7 +215,7 @@ async fn run() -> Result<()> {
         bytes.len(),
         Sha256::digest(&bytes)
     );
-    if let Some(path) = std::env::var_os("SSHPDF_VERIFY_OUTPUT") {
+    if let Some(path) = std::env::var_os("ORYC_VERIFY_OUTPUT") {
         tokio::fs::write(path, &bytes).await?;
         println!("Saved requested local verification snapshot");
     }

@@ -35,7 +35,7 @@ The initial proposal is feasible, with three qualifications:
 - Successful loads replace `Scene` atomically. Failed replacements retain the
   old scene. Color changes currently reload the PDF too.
 
-Paths above are relative to `typescript/sshpdf-desktop-ui/`.
+Paths above are relative to `typescript/oryc-desktop-ui/`.
 
 ## First-release contract
 
@@ -323,7 +323,7 @@ successful/failed replacement. Group checks hover the actual unlinked dash,
 select entries by number, arrows, and keyboard, verify the counter and boundary
 button states, copy and navigate to an unlinked middle member, verify mixed
 groups and missing-member messages, and preserve native endpoint clicks.
-It uses `SSHPDF_TEST_DATA_DIR` under the current worktree. The user's clipboard
+It uses `ORYC_TEST_DATA_DIR` under the current worktree. The user's clipboard
 is not modified by this harness.
 
 The combined harness retains the continuous-page layout tests and verifies dismissal

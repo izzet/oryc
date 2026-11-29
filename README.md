@@ -1,6 +1,8 @@
-<img src="rust/oryc-desktop/icons/oryc.png" width="80" height="80" alt="" />
-
-# Oryc
+<h1>
+  <img src="rust/oryc-desktop/icons/oryc.png" width="80" height="80" alt="" />
+  <br />
+  Oryc
+</h1>
 
 A Windows desktop PDF reader for local files and PDFs over SSH/SFTP, with live
 updates that preserve reading position.

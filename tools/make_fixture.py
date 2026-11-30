@@ -73,7 +73,7 @@ def make_pdf(revision: int, grouped: bool = False) -> bytes:
     return bytes(result)
 
 
-def make_png(revision: int) -> bytes:
+def make_png(revision: int, height: int) -> bytes:
     import struct
     import zlib
 
@@ -82,10 +82,10 @@ def make_png(revision: int) -> bytes:
 
     left = bytes((255, 0, 0, 255) if revision == 1 else (0, 0, 255, 255))
     right = bytes((0, 128, 0, 128))
-    rows = (b"\0" + left * 24 + right * 24) * 32
+    rows = (b"\0" + left * 24 + right * 24) * height
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 48, 32, 8, 6, 0, 0, 0))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 48, height, 8, 6, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(rows))
         + chunk(b"IEND", b"")
     )
@@ -97,6 +97,7 @@ if __name__ == "__main__":
     parser.add_argument("--revision", type=int, default=1)
     parser.add_argument("--groups", action="store_true")
     parser.add_argument("--png", action="store_true")
+    parser.add_argument("--height", type=int, default=32)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(make_png(args.revision) if args.png else make_pdf(args.revision, args.groups))
+    args.output.write_bytes(make_png(args.revision, args.height) if args.png else make_pdf(args.revision, args.groups))

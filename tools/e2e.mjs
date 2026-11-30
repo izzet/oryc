@@ -30,6 +30,13 @@ run('python', ['tools/make_fixture.py', `${directory}/groups.pdf`, '--groups']);
 run('python', ['tools/make_fixture.py', `${directory}/live.png`, '--png']);
 run('python', [
   'tools/make_fixture.py',
+  `${directory}/tall.png`,
+  '--png',
+  '--height',
+  '8192',
+]);
+run('python', [
+  'tools/make_fixture.py',
   `${directory}/revision-2.png`,
   '--png',
   '--revision',

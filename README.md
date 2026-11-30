@@ -23,8 +23,9 @@ To start a separate viewer, right-click Oryc on the taskbar and choose
 Keep the launcher beside the graphical executable, `oryc-desktop.exe`.
 Credentials and host-key decisions appear in the app. No remote daemon or filesystem mount is required.
 
-PNG, JPEG, and WebP open at **1:1** on the first visit and reopen at their saved
-zoom. Use **Ctrl+wheel** to zoom, **Space+drag**
+PNG, JPEG, and WebP open at **1:1** when the whole image fits at actual size.
+Larger images open in **Fit image** so the whole image is visible. Reopening an
+image restores any saved zoom. Use **Ctrl+wheel** to zoom, **Space+drag**
 to pan, **left-click** to pin a color, and **right-drag** to measure a region in
 source pixels. Open **Inspector** to copy colors or the sample history, and
 press **F11** for fullscreen.

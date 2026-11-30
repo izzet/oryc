@@ -9,6 +9,8 @@ mod verification;
 
 type Service = Arc<Core>;
 const OPEN_RECENT: &str = "--open-recent";
+#[cfg(windows)]
+const NEW_WINDOW: &str = "--new-window";
 #[tauri::command]
 fn release_snapshot(
     id: String,
@@ -214,6 +216,10 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     let Some(first) = args.next() else {
         return;
     };
+    #[cfg(windows)]
+    if first == NEW_WINDOW {
+        return;
+    }
     let target = if first == OPEN_RECENT {
         args.next()
             .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))
@@ -238,11 +244,26 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
 }
 fn main() {
     let builder = tauri::Builder::default();
+    let context = tauri::generate_context!();
     #[cfg(windows)]
     let integrate_taskbar =
         !cfg!(debug_assertions) || std::env::var_os("ORYC_TEST_DATA_DIR").is_none();
+    #[cfg(all(windows, feature = "e2e", debug_assertions))]
+    let context = {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut context = context;
+        if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+            let mut hasher = DefaultHasher::new();
+            directory.hash(&mut hasher);
+            // Exercise the real single-instance callback without contacting installed Oryc.
+            context.config_mut().identifier = format!("dev.oryc.e2e-{:x}", hasher.finish());
+        }
+        context
+    };
     #[cfg(windows)]
-    let builder = if integrate_taskbar {
+    let builder = if (integrate_taskbar || cfg!(feature = "e2e"))
+        && std::env::args().nth(1).as_deref() != Some(NEW_WINDOW)
+    {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -262,11 +283,14 @@ fn main() {
             let handle = app.handle().clone();
             let notify = Arc::new(move || {
                 let _ = handle.emit("state-changed", ());
-                #[cfg(windows)]
-                if integrate_taskbar {
-                    jump_list::schedule(&handle);
-                }
             });
+            #[cfg(windows)]
+            let recents_changed = integrate_taskbar.then(|| {
+                let handle = app.handle().clone();
+                Arc::new(move || jump_list::schedule(&handle)) as Arc<dyn Fn() + Send + Sync>
+            });
+            #[cfg(not(windows))]
+            let recents_changed = None;
             let mut config = app.path().app_config_dir()?;
             let mut cache = app.path().app_cache_dir()?;
             #[cfg(debug_assertions)]
@@ -274,11 +298,13 @@ fn main() {
                 config = std::path::PathBuf::from(path);
                 cache = config.join("cache");
             }
-            let service = Core::new(config, cache, notify)?;
+            #[cfg(windows)]
+            let jump_list_lock = config.join("jump-list.lock");
+            let service = Core::new(config, cache, notify, recents_changed)?;
             app.manage(service);
             #[cfg(windows)]
             if integrate_taskbar {
-                app.manage(jump_list::State::default());
+                app.manage(jump_list::State::new(jump_list_lock));
                 jump_list::schedule(app.handle());
             }
             let args = std::env::args().collect();
@@ -316,7 +342,7 @@ fn main() {
             verification::test_step,
             verification::test_child_report
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Could not start Oryc")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {

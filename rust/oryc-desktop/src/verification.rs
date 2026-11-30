@@ -10,6 +10,14 @@ pub struct Plan {
     pub fingerprint: Option<String>,
 }
 
+#[cfg(feature = "e2e")]
+fn is_child() -> bool {
+    #[cfg(windows)]
+    return std::env::args().nth(1).as_deref() == Some(crate::NEW_WINDOW);
+    #[cfg(not(windows))]
+    false
+}
+
 #[tauri::command]
 pub fn test_plan() -> Option<Plan> {
     #[cfg(feature = "e2e")]
@@ -17,7 +25,7 @@ pub fn test_plan() -> Option<Plan> {
         return Some(Plan {
             directory: directory.to_string_lossy().into(),
             remote: std::env::var("ORYC_E2E_REMOTE").as_deref() == Ok("1"),
-            child: std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1"),
+            child: is_child(),
             process_id: std::process::id(),
             fixture_port: std::env::var("ORYC_E2E_FIXTURE_PORT")
                 .ok()
@@ -65,23 +73,19 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
                 "# Updated report\n\n[Next report](./next.md)\n",
             )
             .map_err(|e| e.to_string())?,
+            #[cfg(windows)]
             "launch" => {
-                std::process::Command::new(
-                    std::env::current_exe()
-                        .map_err(|e| e.to_string())?
-                        .with_file_name("oryc.exe"),
-                )
-                .arg(directory.join("second.pdf"))
-                .env("ORYC_E2E_CHILD", "1")
-                .spawn()
-                .map_err(|e| e.to_string())?;
+                std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+                    .arg(crate::NEW_WINDOW)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
             }
             "report" => {
                 let mut value: serde_json::Value =
                     serde_json::from_str(report.as_deref().ok_or("Missing report")?)
                         .map_err(|e| e.to_string())?;
                 value["process_id"] = std::process::id().into();
-                let name = if std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1") {
+                let name = if is_child() {
                     "child-report.json"
                 } else {
                     "report.json"

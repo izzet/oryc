@@ -43,6 +43,17 @@ export async function verify(plan: Plan) {
   try {
     if (plan.child) {
       await until(
+        () => !!document.querySelector('.open-card'),
+        'new window open screen',
+      );
+      check(!(await state()).document, 'New window starts without a document');
+      await invoke('open_document', {
+        target: {
+          kind: 'local',
+          path: `${plan.directory}/second.pdf`,
+        } satisfies Target,
+      });
+      await until(
         async () => !!(await state()).document?.confirmed,
         'child window first render',
       );
@@ -646,7 +657,7 @@ export async function verify(plan: Plan) {
       !!document.querySelector('.citation-preview'),
       'Invalid update retained the committed citation preview',
     );
-    await progress('Checking independent CLI window');
+    await progress('Checking Jump List New window launch');
     await invoke('test_step', { action: 'launch', report: null });
     let child: { passed: boolean; process_id: number } | null = null;
     await until(async () => {
@@ -655,7 +666,7 @@ export async function verify(plan: Plan) {
     }, 'second process report');
     check(
       !!child!.passed && child!.process_id !== plan.process_id,
-      'CLI invocation opened a separate desktop process and window',
+      'New window launch opened a separate desktop process and window',
     );
     check(
       (await state()).document?.id === id,

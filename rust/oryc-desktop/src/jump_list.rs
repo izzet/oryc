@@ -1,9 +1,12 @@
 use crate::Service;
 use oryc_core::{Recent, Target};
-use std::{collections::HashSet, os::windows::ffi::OsStrExt, sync::Mutex};
+use std::{
+    collections::HashSet, fs::OpenOptions, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex,
+};
 use tauri::{AppHandle, Manager};
 use windows::{
     Win32::{
+        Foundation::E_ACCESSDENIED,
         Storage::EnhancedStorage::PKEY_Title,
         System::Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -27,21 +30,50 @@ struct Entry {
     title: String,
 }
 
-#[derive(Default)]
-pub struct State(Mutex<Option<Vec<Entry>>>);
+pub struct State {
+    previous: Mutex<Option<Vec<Entry>>>,
+    lock_path: PathBuf,
+}
+
+impl State {
+    pub fn new(lock_path: PathBuf) -> Self {
+        Self {
+            previous: Mutex::new(None),
+            lock_path,
+        }
+    }
+}
 
 pub fn schedule(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<State>();
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&state.lock_path)
+            .and_then(|file| {
+                file.lock()?;
+                Ok(file)
+            });
+        let _lock = match lock {
+            Ok(lock) => lock,
+            Err(error) => {
+                eprintln!("Could not lock Jump List: {error}");
+                return;
+            }
+        };
+        // Read after taking the lock so an older notification cannot overwrite a newer list.
         let recents = handle.state::<Service>().recents();
         let entries = entries(&recents);
-        let state = handle.state::<State>();
-        let mut previous = state.0.lock().unwrap();
+        let mut previous = state.previous.lock().unwrap();
         if previous.as_ref() != Some(&entries) {
-            if let Err(error) = publish(&entries) {
-                eprintln!("Could not publish Recent files: {error}");
+            match publish(&entries) {
+                Ok(()) => *previous = Some(entries),
+                Err(error) => eprintln!("Could not publish Jump List: {error}"),
             }
-            *previous = Some(entries);
         }
     });
 }
@@ -146,13 +178,11 @@ fn publish(entries: &[Entry]) -> Result<()> {
         let result = (|| {
             let list: ICustomDestinationList =
                 CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
-            // Committing a list with no categories can leave the previous list in place.
-            if entries.is_empty() {
-                return list.DeleteList(PCWSTR::null());
-            }
             let mut slots = 0;
             let removed: IObjectArray = list.BeginList(&mut slots)?;
-            let result = append(&list, &removed, slots, PCWSTR(executable.as_ptr()), entries)
+            let executable = PCWSTR(executable.as_ptr());
+            let result = append(&list, &removed, slots, executable, entries)
+                .and_then(|()| add_tasks(&list, executable))
                 .and_then(|()| list.CommitList());
             if result.is_err() {
                 let _ = list.AbortList();
@@ -161,6 +191,29 @@ fn publish(entries: &[Entry]) -> Result<()> {
         })();
         CoUninitialize();
         result
+    }
+}
+
+fn shell_link(executable: PCWSTR, title: &str, arguments: &str, icon: i32) -> Result<IShellLinkW> {
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(executable)?;
+        link.SetArguments(&HSTRING::from(arguments))?;
+        link.SetIconLocation(executable, icon)?;
+        let properties: IPropertyStore = link.cast()?;
+        properties.SetValue(&PKEY_Title, &PROPVARIANT::from(title))?;
+        properties.Commit()?;
+        Ok(link)
+    }
+}
+
+fn add_tasks(list: &ICustomDestinationList, executable: PCWSTR) -> Result<()> {
+    unsafe {
+        let links: IObjectCollection =
+            CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        links.AddObject(&shell_link(executable, "New window", crate::NEW_WINDOW, 0)?)?;
+        let items: IObjectArray = links.cast()?;
+        list.AddUserTasks(&items)
     }
 }
 
@@ -192,19 +245,16 @@ fn append(
             .filter(|entry| !excluded.contains(&entry.arguments))
             .take(MAX_ENTRIES.min(slots as usize))
         {
-            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-            link.SetPath(executable)?;
-            link.SetArguments(&HSTRING::from(&entry.arguments))?;
             // The secondary icon embedded by build.rs is the folded-page document icon.
-            link.SetIconLocation(executable, 1)?;
-            let properties: IPropertyStore = link.cast()?;
-            properties.SetValue(&PKEY_Title, &PROPVARIANT::from(entry.title.as_str()))?;
-            properties.Commit()?;
-            links.AddObject(&link)?;
+            links.AddObject(&shell_link(executable, &entry.title, &entry.arguments, 1)?)?;
         }
         let items: IObjectArray = links.cast()?;
         if items.GetCount()? > 0 {
-            list.AppendCategory(w!("Recent files"), &items)?;
+            match list.AppendCategory(w!("Recent files"), &items) {
+                // Windows can disable Recent files independently of Tasks.
+                Err(error) if error.code() == E_ACCESSDENIED => {}
+                result => result?,
+            }
         }
         Ok(())
     }

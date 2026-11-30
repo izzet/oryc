@@ -143,7 +143,15 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                     .max()
                     .unwrap_or_default();
                 let split = parent.len().saturating_sub(keep);
-                Some(
+                let path = if matches!(recent.target, Target::Local { .. }) {
+                    // Preserve UNC roots when the server is needed to distinguish the paths.
+                    let split = if split <= 2 && parent.starts_with(&["", ""]) {
+                        0
+                    } else {
+                        split
+                    };
+                    parent[split..].join(r"\")
+                } else {
                     parent[..split]
                         .iter()
                         .map(|part| {
@@ -154,13 +162,14 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                         })
                         .chain(parent[split..].iter().copied())
                         .collect::<Vec<_>>()
-                        .join("/"),
-                )
+                        .join("/")
+                };
+                Some(path)
             };
             let name = &recent.name;
             let title = match (&recent.target, path) {
                 (Target::Local { .. }, None) => name.clone(),
-                (Target::Local { .. }, Some(path)) => format!("{name} — {path}"),
+                (Target::Local { .. }, Some(path)) => format!("{name} ({path})"),
                 (Target::Remote { host, .. }, None) => format!("{name} [{host}]"),
                 (Target::Remote { host, .. }, Some(path)) => format!("{name} [{host}:{path}]"),
             };
@@ -184,7 +193,7 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
     for ((entry, recent), path) in entries.iter_mut().zip(recents).zip(paths) {
         if collisions.contains(&entry.title) {
             entry.title = match &recent.target {
-                Target::Local { .. } => format!("{} — {path}", recent.name),
+                Target::Local { .. } => format!("{} ({path})", recent.name),
                 Target::Remote {
                     host, user, port, ..
                 } => {
@@ -356,6 +365,9 @@ mod tests {
             ("image.jpeg", r"C:\work\image.jpeg"),
             ("photo.webp", r"C:\work\photo.webp"),
             ("report.pdf", r"C:\work\report.pdf"),
+            ("report.pdf", r"D:\work\report.pdf"),
+            ("plan.md", r"\\?\UNC\first\share\plan.md"),
+            ("plan.md", r"\\?\UNC\second\share\plan.md"),
         ]
         .map(|(name, path)| Recent {
             id: path.into(),
@@ -373,11 +385,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("notes.MARKDOWN", 2),
-                ("plot.PNG — C/w/paper/figures", 3),
-                ("plot.PNG — C/w/poster/figures", 3),
+                (r"plot.PNG (paper\figures)", 3),
+                (r"plot.PNG (poster\figures)", 3),
                 ("image.jpeg", 3),
                 ("photo.webp", 3),
-                ("report.pdf", 1),
+                (r"report.pdf (C:\work)", 1),
+                (r"report.pdf (D:\work)", 1),
+                (r"plan.md (\\first\share)", 2),
+                (r"plan.md (\\second\share)", 2),
             ]
         );
     }

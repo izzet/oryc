@@ -1,7 +1,8 @@
 use crate::Service;
-use oryc_core::{Recent, Target};
+use oryc_core::{DocumentFormat, Recent, Target};
 use std::{
-    collections::HashSet, fs::OpenOptions, os::windows::ffi::OsStrExt, path::PathBuf, sync::Mutex,
+    borrow::Cow, collections::HashSet, fs::OpenOptions, os::windows::ffi::OsStrExt, path::PathBuf,
+    sync::Mutex,
 };
 use tauri::{AppHandle, Manager};
 use windows::{
@@ -28,6 +29,7 @@ const MAX_ENTRIES: usize = 8;
 struct Entry {
     arguments: String,
     title: String,
+    icon: i32,
 }
 
 pub struct State {
@@ -79,14 +81,23 @@ pub fn schedule(app: &AppHandle) {
 }
 
 fn entries(recents: &[Recent]) -> Vec<Entry> {
-    let names: Vec<_> = recents
+    let paths: Vec<_> = recents
         .iter()
-        .map(|recent| format!("{} [{}]", recent.name, recent.target.label()))
+        .map(|recent| match &recent.target {
+            Target::Local { path } => {
+                if let Some(path) = path.strip_prefix(r"\\?\UNC\") {
+                    Cow::Owned(format!(r"\\{path}"))
+                } else {
+                    Cow::Borrowed(path.strip_prefix(r"\\?\").unwrap_or(path))
+                }
+            }
+            Target::Remote { path, .. } => Cow::Borrowed(path.as_str()),
+        })
         .collect();
     let parents: Vec<Vec<_>> = recents
         .iter()
-        .map(|recent| {
-            let path = recent.target.path();
+        .zip(&paths)
+        .map(|(recent, path)| {
             let separator =
                 |c| c == '/' || matches!(recent.target, Target::Local { .. }) && c == '\\';
             path.rsplit_once(separator)
@@ -99,16 +110,26 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
         .iter()
         .enumerate()
         .map(|(index, recent)| {
-            let name = &names[index];
             let parent = &parents[index];
-            let peers: Vec<_> = names
+            let peers: Vec<_> = recents
                 .iter()
                 .enumerate()
-                .filter(|(other, candidate)| *other != index && *candidate == name)
+                .filter(|(other, candidate)| {
+                    *other != index
+                        && candidate.name == recent.name
+                        && match (&recent.target, &candidate.target) {
+                            (Target::Local { .. }, Target::Local { .. }) => true,
+                            (Target::Remote { host, .. }, Target::Remote { host: other, .. }) => {
+                                host == other
+                            }
+                            _ => false,
+                        }
+                })
                 .map(|(other, _)| &parents[other])
                 .collect();
-            let mut title = name.clone();
-            if !peers.is_empty() {
+            let path = if peers.is_empty() {
+                None
+            } else {
                 let keep = 1 + peers
                     .iter()
                     .map(|other| {
@@ -122,22 +143,45 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                     .max()
                     .unwrap_or_default();
                 let split = parent.len().saturating_sub(keep);
-                let path = parent[..split]
-                    .iter()
-                    .map(|part| {
-                        let length = if part.starts_with('.') { 2 } else { 1 };
-                        part.char_indices()
-                            .nth(length)
-                            .map_or(*part, |(index, _)| &part[..index])
-                    })
-                    .chain(parent[split..].iter().copied())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                title = format!("{} [{}:{path}]", recent.name, recent.target.label());
-            }
+                let path = if matches!(recent.target, Target::Local { .. }) {
+                    // Preserve UNC roots when the server is needed to distinguish the paths.
+                    let split = if split <= 2 && parent.starts_with(&["", ""]) {
+                        0
+                    } else {
+                        split
+                    };
+                    parent[split..].join(r"\")
+                } else {
+                    parent[..split]
+                        .iter()
+                        .map(|part| {
+                            let length = if part.starts_with('.') { 2 } else { 1 };
+                            part.char_indices()
+                                .nth(length)
+                                .map_or(*part, |(index, _)| &part[..index])
+                        })
+                        .chain(parent[split..].iter().copied())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                };
+                Some(path)
+            };
+            let name = &recent.name;
+            let title = match (&recent.target, path) {
+                (Target::Local { .. }, None) => name.clone(),
+                (Target::Local { .. }, Some(path)) => format!("{name} ({path})"),
+                (Target::Remote { host, .. }, None) => format!("{name} [{host}]"),
+                (Target::Remote { host, .. }, Some(path)) => format!("{name} [{host}:{path}]"),
+            };
             Entry {
                 arguments: format!("{} {}", crate::OPEN_RECENT, recent.id),
                 title,
+                // Icon group order in the executable is defined in build.rs.
+                icon: match DocumentFormat::from_name(name) {
+                    DocumentFormat::Pdf => 1,
+                    DocumentFormat::Markdown => 2,
+                    DocumentFormat::Png | DocumentFormat::Jpeg | DocumentFormat::Webp => 3,
+                },
             }
         })
         .collect();
@@ -146,11 +190,10 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
         .iter()
         .filter_map(|entry| (!seen.insert(entry.title.clone())).then_some(entry.title.clone()))
         .collect();
-    for (entry, recent) in entries.iter_mut().zip(recents) {
+    for ((entry, recent), path) in entries.iter_mut().zip(recents).zip(paths) {
         if collisions.contains(&entry.title) {
-            let path = recent.target.path();
             entry.title = match &recent.target {
-                Target::Local { .. } => format!("{} [Local:{path}]", recent.name),
+                Target::Local { .. } => format!("{} ({path})", recent.name),
                 Target::Remote {
                     host, user, port, ..
                 } => {
@@ -245,8 +288,12 @@ fn append(
             .filter(|entry| !excluded.contains(&entry.arguments))
             .take(MAX_ENTRIES.min(slots as usize))
         {
-            // The secondary icon embedded by build.rs is the folded-page document icon.
-            links.AddObject(&shell_link(executable, &entry.title, &entry.arguments, 1)?)?;
+            links.AddObject(&shell_link(
+                executable,
+                &entry.title,
+                &entry.arguments,
+                entry.icon,
+            )?)?;
         }
         let items: IObjectArray = links.cast()?;
         if items.GetCount()? > 0 {
@@ -266,7 +313,7 @@ mod tests {
 
     #[test]
     fn labels_keep_filenames_and_disambiguate_matching_remote_paths() {
-        let recents = [
+        let mut recents = [
             ("first", "draft.pdf", "/workspace/paper/figures/draft.pdf"),
             ("second", "draft.pdf", "/workspace/poster/figures/draft.pdf"),
             ("third", "notes.pdf", "/workspace/paper/notes.pdf"),
@@ -283,6 +330,14 @@ mod tests {
             opened: 0,
             view: Default::default(),
             asset_root: None,
+        })
+        .to_vec();
+        recents.push(Recent {
+            id: "local".into(),
+            target: Target::Local {
+                path: r"C:\papers\notes.pdf".into(),
+            },
+            ..recents[2].clone()
         });
 
         let entries = entries(&recents);
@@ -295,8 +350,50 @@ mod tests {
                 "draft.pdf [lab-server:/w/paper/figures]",
                 "draft.pdf [lab-server:/w/poster/figures]",
                 "notes.pdf [lab-server]",
+                "notes.pdf",
             ]
         );
         assert_eq!(entries[0].arguments, "--open-recent first");
+    }
+
+    #[test]
+    fn local_labels_have_no_origin_suffix_and_icons_follow_file_type() {
+        let recents = [
+            ("notes.MARKDOWN", r"\\?\C:\work\notes.MARKDOWN"),
+            ("plot.PNG", r"\\?\C:\work\paper\figures\plot.PNG"),
+            ("plot.PNG", r"\\?\C:\work\poster\figures\plot.PNG"),
+            ("image.jpeg", r"C:\work\image.jpeg"),
+            ("photo.webp", r"C:\work\photo.webp"),
+            ("report.pdf", r"C:\work\report.pdf"),
+            ("report.pdf", r"D:\work\report.pdf"),
+            ("plan.md", r"\\?\UNC\first\share\plan.md"),
+            ("plan.md", r"\\?\UNC\second\share\plan.md"),
+        ]
+        .map(|(name, path)| Recent {
+            id: path.into(),
+            name: name.into(),
+            target: Target::Local { path: path.into() },
+            opened: 0,
+            view: Default::default(),
+            asset_root: None,
+        });
+
+        assert_eq!(
+            entries(&recents)
+                .iter()
+                .map(|entry| (entry.title.as_str(), entry.icon))
+                .collect::<Vec<_>>(),
+            [
+                ("notes.MARKDOWN", 2),
+                (r"plot.PNG (paper\figures)", 3),
+                (r"plot.PNG (poster\figures)", 3),
+                ("image.jpeg", 3),
+                ("photo.webp", 3),
+                (r"report.pdf (C:\work)", 1),
+                (r"report.pdf (D:\work)", 1),
+                (r"plan.md (\\first\share)", 2),
+                (r"plan.md (\\second\share)", 2),
+            ]
+        );
     }
 }

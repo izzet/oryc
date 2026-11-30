@@ -1584,6 +1584,30 @@ export async function verify(plan: Plan) {
       'Relative Markdown links open in Oryc with the same asset root',
     );
 
+    await progress('Checking home recent-file icons');
+    await invoke('close_document', { id: (await state()).document!.id });
+    const recentIcon = (name: string) =>
+      Array.from(document.querySelectorAll('.recent-open'))
+        .find((row) => row.querySelector('strong')?.textContent === name)
+        ?.querySelector<HTMLImageElement>('img.recent-icon');
+    const recentFiles = [
+      ['live.pdf', 'pdf'],
+      ['live.png', 'image'],
+      ['next.md', 'markdown'],
+    ];
+    await until(
+      () =>
+        recentFiles.every(([name, icon]) => {
+          const image = recentIcon(name);
+          return (
+            !!image?.naturalWidth &&
+            new URL(image.src).pathname.includes(`/assets/${icon}-`)
+          );
+        }),
+      'PDF, image, and Markdown recent icons',
+    );
+    check(true, 'Home recents render the shared file-type icons');
+
     await invoke('test_step', {
       action: 'report',
       report: JSON.stringify({ passed: true, results, before, after }, null, 2),

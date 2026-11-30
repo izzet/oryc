@@ -10,6 +10,7 @@
   } from '../../lib/image/pixels';
   import {
     initialView,
+    initialViewFor,
     panBy,
     rectangleBetween,
     sourcePixel,
@@ -41,7 +42,7 @@
   let viewport = $state<Size>({ width: 0, height: 0 });
   let dpr = $state(1);
   const initial = untrack(() => ({ id: doc.id, view: doc.view }));
-  let view = $state<ImageView>(initial.view.image ?? initialView());
+  let view = $state<ImageView | undefined>(initial.view.image ?? undefined);
   let hover = $state<Pixel>();
   let samples = $state<Pixel[]>([]);
   let selection = $state<Rectangle>();
@@ -75,7 +76,7 @@
   let dragged = false;
   let menu = $state<Point>();
   let transform = $derived(
-    bitmap && viewport.width && viewport.height
+    bitmap && view && viewport.width && viewport.height
       ? transformFor(bitmap, viewport, view, dpr)
       : undefined,
   );
@@ -163,6 +164,11 @@
     if (snapshot) untrack(() => void load(doc));
   });
 
+  $effect.pre(() => {
+    if (!view && bitmap && viewport.width > 0 && viewport.height > 0)
+      view = initialViewFor(bitmap, viewport, dpr);
+  });
+
   $effect(() => {
     const ctx = canvas?.getContext('2d');
     if (!ctx) return;
@@ -215,7 +221,7 @@
   });
 
   export async function save() {
-    if (!dirty) return;
+    if (!dirty || !view) return;
     dirty = false;
     await invoke('update_view', {
       id: initial.id,
@@ -245,7 +251,7 @@
   }
 
   function pan(movement: Point) {
-    if (bitmap && transform)
+    if (bitmap && transform && view)
       moveView(panBy(bitmap, viewport, view, transform, movement));
   }
 
@@ -448,8 +454,8 @@
       <div class="separator"></div>
       {#each modes as [mode, label] (mode)}
         <button
-          class:pressed={view.mode === mode}
-          aria-pressed={view.mode === mode}
+          class:pressed={view?.mode === mode}
+          aria-pressed={view?.mode === mode}
           disabled={!bitmap}
           onclick={() => moveView(initialView(mode))}>{label}</button
         >

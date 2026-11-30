@@ -1513,6 +1513,35 @@ export async function verify(plan: Plan) {
       'Reopening an image restores its saved zoom mode',
     );
 
+    for (const recent of (await state()).recents) {
+      if (recent.name === 'tall.png' && recent.target.kind === 'local')
+        await invoke('remove_recent', { id: recent.id });
+    }
+    const tallId = await invoke<string>('open_document', {
+      target: {
+        kind: 'local',
+        path: `${plan.directory}/tall.png`,
+      } satisfies Target,
+    });
+    await until(
+      () =>
+        document.querySelector<HTMLElement>('.image-surface')?.dataset
+          .documentId === tallId && readout().includes('8192 px'),
+      'tall image displayed',
+    );
+    const tallSurface = document
+      .querySelector('.image-surface')!
+      .getBoundingClientRect();
+    const fittedImage = document
+      .querySelector('.image-overlay')!
+      .getBoundingClientRect();
+    check(
+      button('Fit image').getAttribute('aria-pressed') === 'true' &&
+        fittedImage.width <= tallSurface.width &&
+        Math.abs(fittedImage.height - tallSurface.height) < 1,
+      'An image that only overflows vertically opens fully visible in Fit image',
+    );
+
     await progress('Checking Markdown preview');
     const markdownTarget: Target = {
       kind: 'local',

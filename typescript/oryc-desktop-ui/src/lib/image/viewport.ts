@@ -20,6 +20,13 @@ export const initialView = (mode: ImageZoomMode = 'actual'): ImageView => ({
   y: mode === 'fit_width' ? 0 : 0.5,
 });
 
+export function initialViewFor(image: Size, viewport: Size, dpr: number) {
+  const fits =
+    image.width / dpr <= viewport.width &&
+    image.height / dpr <= viewport.height;
+  return initialView(fits ? 'actual' : 'fit_image');
+}
+
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 

@@ -13,7 +13,7 @@ export interface Transform extends Point {
 }
 export type Rectangle = Point & Size;
 
-export const initialView = (mode: ImageZoomMode = 'fit_width'): ImageView => ({
+export const initialView = (mode: ImageZoomMode = 'actual'): ImageView => ({
   mode,
   scale: 1,
   x: 0.5,

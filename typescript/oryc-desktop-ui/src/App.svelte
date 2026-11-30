@@ -4,11 +4,21 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import pdfIcon from '../../../rust/oryc-desktop/icons/pdf.ico?url';
+  import markdownIcon from '../../../rust/oryc-desktop/icons/markdown.ico?url';
+  import imageIcon from '../../../rust/oryc-desktop/icons/image.ico?url';
   import DocumentViewer from './features/document/DocumentViewer.svelte';
   import StatusBar from './features/reader/StatusBar.svelte';
   import Connection from './features/connection/Connection.svelte';
   import Authentication from './features/connection/Authentication.svelte';
   import type { State, Target, Settings } from './lib/types';
+
+  function recentIcon(name: string) {
+    if (/\.(?:md|markdown)$/i.test(name)) return markdownIcon;
+    if (/\.(?:png|jpe?g|webp)$/i.test(name)) return imageIcon;
+    return pdfIcon;
+  }
+
   let workspace = $state<State>({
     document: null,
     challenges: [],
@@ -296,7 +306,13 @@
                 <button
                   class="recent-open"
                   onclick={() => void open(recent.target)}
-                  ><span class="recent-icon">▤</span><span class="recent-info"
+                  ><img
+                    class="recent-icon"
+                    src={recentIcon(recent.name)}
+                    alt=""
+                    width="24"
+                    height="24"
+                  /><span class="recent-info"
                     ><strong>{recent.name}</strong><span
                       title={recent.target.path}>{recent.target.path}</span
                     ></span

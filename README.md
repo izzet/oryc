@@ -164,7 +164,7 @@ Default tests make no personal remote connections.
 - Native SSH keys, Windows agent, password and keyboard-interactive support;
   asynchronous trust/credential prompts; no persisted secrets.
 - SFTP browsing/direct paths and direct CLI/recent reopening.
-- A Windows Jump List for reopening recent PDFs.
+- A Windows Jump List for reopening recent PDFs, images, and Markdown files.
 
 Known limits include advanced OpenSSH routing/certificates/GSSAPI, modal focus and
 accessibility polish, external PDF links (disabled), large-document benchmarks,

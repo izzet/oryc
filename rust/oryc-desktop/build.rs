@@ -1,9 +1,13 @@
 fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/document.ico");
-    // Keep the document icon after Tauri's primary app icon (resource 32512).
+    println!("cargo:rerun-if-changed=icons/markdown.ico");
+    println!("cargo:rerun-if-changed=icons/image.ico");
+    // Keep Jump List icon indices 1 through 3 after Tauri's primary app icon (32512).
     let windows = tauri_build::WindowsAttributes::new()
-        .append_rc_content(r#"32513 ICON "icons/document.ico""#);
+        .append_rc_content(r#"32513 ICON "icons/document.ico""#)
+        .append_rc_content(r#"32514 ICON "icons/markdown.ico""#)
+        .append_rc_content(r#"32515 ICON "icons/image.ico""#);
     tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
         .expect("Could not build Oryc's desktop resources");
 }

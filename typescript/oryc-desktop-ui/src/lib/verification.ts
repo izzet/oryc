@@ -1326,6 +1326,10 @@ export async function verify(plan: Plan) {
       kind: 'local',
       path: `${plan.directory}/live.png`,
     };
+    for (const recent of (await state()).recents) {
+      if (recent.name === 'live.png' && recent.target.kind === 'local')
+        await invoke('remove_recent', { id: recent.id });
+    }
     const imageId = await invoke<string>('open_document', {
       target: imageTarget,
     });
@@ -1340,9 +1344,23 @@ export async function verify(plan: Plan) {
     const surface = document.querySelector<HTMLDivElement>('.image-surface')!;
     const overlay = document.querySelector<HTMLDivElement>('.image-overlay')!;
     check(
-      Math.abs(surface.clientWidth - overlay.getBoundingClientRect().width) <
-        2 && !document.querySelector('.image-inspector'),
-      'Images start edge to edge with the inspector closed',
+      document.querySelector('.image-zoom')?.textContent === '100%' &&
+        Math.abs(
+          overlay.getBoundingClientRect().width * window.devicePixelRatio - 48,
+        ) < 1 &&
+        !document.querySelector('.image-inspector'),
+      'New images open at 1:1 with the inspector closed',
+    );
+    const button = (label: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.image-toolbar button'),
+      ).find((button) => button.textContent?.trim() === label)!;
+    button('Fit width').click();
+    await until(
+      () =>
+        Math.abs(surface.clientWidth - overlay.getBoundingClientRect().width) <
+        2,
+      'Fit width fills the viewport',
     );
     function atPixel(x: number, y: number) {
       const rect = overlay.getBoundingClientRect();
@@ -1405,10 +1423,6 @@ export async function verify(plan: Plan) {
       true,
       'Right-drag reports pixel-snapped rectangle dimensions at custom zoom',
     );
-    const button = (label: string) =>
-      Array.from(
-        document.querySelectorAll<HTMLButtonElement>('.image-toolbar button'),
-      ).find((button) => button.textContent?.trim() === label)!;
     button('Inspector').click();
     await until(
       () => !!document.querySelector('.image-inspector .image-history-row'),
@@ -1483,6 +1497,20 @@ export async function verify(plan: Plan) {
     await until(
       () => !document.querySelector('.app.image-fullscreen'),
       'exit image fullscreen',
+    );
+    await until(
+      async () => (await state()).document?.view.image?.mode === 'fit_width',
+      'chosen zoom saved',
+    );
+    await invoke('close_document', { id: imageId });
+    await invoke('open_document', { target: imageTarget });
+    await until(
+      async () => !!(await state()).document?.confirmed,
+      'image reopened',
+    );
+    check(
+      (await state()).document?.view.image?.mode === 'fit_width',
+      'Reopening an image restores its saved zoom mode',
     );
 
     await progress('Checking Markdown preview');

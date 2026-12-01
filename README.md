@@ -112,6 +112,11 @@ The installer adds Oryc to Start and puts `oryc.exe` on your user PATH.
 Open a new terminal to run `oryc`. Restart Herdr if its panes still inherit the
 old PATH. Uninstall through Windows Settings → Installed apps.
 
+The installer also adds Oryc to File Explorer's **Open with** options for
+PDF, Markdown, PNG, JPEG, and WebP. Windows keeps your current default apps.
+Opening a file through Oryc's association focuses its existing window or opens a
+new window for that file.
+
 ## Quality checks and Git hooks
 
 `pnpm install` installs Lefthook in a Git checkout. Before a commit, it checks the

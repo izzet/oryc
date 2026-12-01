@@ -212,14 +212,14 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     let Some(service) = app.try_state::<Service>() else {
         return;
     };
-    let mut args = args.into_iter().skip(1);
+    let mut args = args.into_iter().skip(1).peekable();
+    #[cfg(windows)]
+    if args.peek().is_some_and(|arg| arg == NEW_WINDOW) {
+        args.next();
+    }
     let Some(first) = args.next() else {
         return;
     };
-    #[cfg(windows)]
-    if first == NEW_WINDOW {
-        return;
-    }
     let target = if first == OPEN_RECENT {
         args.next()
             .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))

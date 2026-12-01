@@ -1,4 +1,5 @@
 !include WinMessages.nsh
+!include "${__FILEDIR__}\open-with.nsh"
 !define ORYC_PATH_SCRIPT "${__FILEDIR__}\user-path.ps1"
 
 !macro ORYC_USER_PATH operation
@@ -16,11 +17,13 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro ORYC_REGISTER_OPEN_WITH
   !insertmacro ORYC_USER_PATH Add
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
+    !insertmacro ORYC_UNREGISTER_OPEN_WITH
     !insertmacro ORYC_USER_PATH Remove
   ${EndIf}
 !macroend

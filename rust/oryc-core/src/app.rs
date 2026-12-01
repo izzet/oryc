@@ -53,6 +53,7 @@ pub struct App {
     pub broker: Arc<Broker>,
     changed: Changed,
     recents_changed: Option<Changed>,
+    document_changed: Option<Changed>,
     transfers: Semaphore,
 }
 impl App {
@@ -61,6 +62,7 @@ impl App {
         cache_dir: PathBuf,
         changed: Changed,
         recents_changed: Option<Changed>,
+        document_changed: Option<Changed>,
     ) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&config_dir)?;
         std::fs::create_dir_all(&cache_dir)?;
@@ -91,6 +93,7 @@ impl App {
             broker: Arc::new(Broker::new(changed.clone())),
             changed,
             recents_changed,
+            document_changed,
             transfers: Semaphore::new(2),
         }))
     }
@@ -103,13 +106,15 @@ impl App {
         }
         current
     }
-    pub fn state(&self) -> State {
-        let document = self
-            .documents
+    pub fn current_document(&self) -> Option<DocumentInfo> {
+        self.documents
             .lock()
             .unwrap()
             .first()
-            .map(|d| d.info.lock().unwrap().clone());
+            .map(|d| d.info.lock().unwrap().clone())
+    }
+    pub fn state(&self) -> State {
+        let document = self.current_document();
         let store = self.refresh_store();
         State {
             document,
@@ -291,6 +296,9 @@ impl App {
             }
             documents.push(document.clone());
         }
+        if let Some(notify) = &self.document_changed {
+            notify();
+        }
         let app = self.clone();
         tokio::spawn(async move {
             app.watch(document).await;
@@ -308,6 +316,9 @@ impl App {
         doc.cancel.cancel();
         self.broker.cancel(id);
         drop(documents);
+        if let Some(notify) = &self.document_changed {
+            notify();
+        }
         (self.changed)();
         Ok(())
     }
@@ -969,6 +980,7 @@ mod tests {
             root.path().join("cache"),
             Arc::new(|| {}),
             None,
+            None,
         )
         .unwrap();
         app.store.lock().unwrap().settings.poll_ms = 50;
@@ -1010,6 +1022,7 @@ mod tests {
             root.path().join("config"),
             root.path().join("cache"),
             Arc::new(|| {}),
+            None,
             None,
         )
         .unwrap();
@@ -1139,6 +1152,7 @@ mod tests {
             root.path().join("cache"),
             Arc::new(|| {}),
             None,
+            None,
         )
         .unwrap();
         let app = App::new(
@@ -1146,6 +1160,7 @@ mod tests {
             root.path().join("cache"),
             Arc::new(|| {}),
             Some(recents_changed),
+            None,
         )
         .unwrap();
         let first = app

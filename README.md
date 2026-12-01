@@ -114,7 +114,8 @@ old PATH. Uninstall through Windows Settings → Installed apps.
 
 The installer also adds Oryc to File Explorer's **Open with** options for
 PDF, Markdown, PNG, JPEG, and WebP. Windows keeps your current default apps.
-Files opened through Oryc's association each get a separate window.
+Opening a file through Oryc's association focuses its existing window or opens a
+new window for that file.
 
 ## Quality checks and Git hooks
 

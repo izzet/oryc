@@ -4,6 +4,8 @@ use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 #[cfg(windows)]
+mod document_windows;
+#[cfg(windows)]
 mod jump_list;
 mod verification;
 
@@ -214,7 +216,10 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     };
     let mut args = args.into_iter().skip(1).peekable();
     #[cfg(windows)]
-    if args.peek().is_some_and(|arg| arg == NEW_WINDOW) {
+    if args
+        .peek()
+        .is_some_and(|arg| matches!(arg.as_str(), NEW_WINDOW | document_windows::EXPLORER_OPEN))
+    {
         args.next();
     }
     let Some(first) = args.next() else {
@@ -243,6 +248,27 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     }
 }
 fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    #[cfg(windows)]
+    let (separate_window, explorer_lock) = {
+        let flag = args.get(1).map(String::as_str);
+        let key = if flag == Some(document_windows::EXPLORER_OPEN) {
+            args.get(2).and_then(|path| {
+                let cwd = std::env::current_dir().ok()?;
+                document_windows::explorer_key(path, &cwd)
+            })
+        } else {
+            None
+        };
+        let lock = key.as_ref().and_then(document_windows::LaunchLock::acquire);
+        if key.as_ref().is_some_and(document_windows::focus) {
+            return;
+        }
+        (
+            matches!(flag, Some(NEW_WINDOW | document_windows::EXPLORER_OPEN)),
+            lock,
+        )
+    };
     let builder = tauri::Builder::default();
     let context = tauri::generate_context!();
     #[cfg(windows)]
@@ -261,9 +287,7 @@ fn main() {
         context
     };
     #[cfg(windows)]
-    let builder = if (integrate_taskbar || cfg!(feature = "e2e"))
-        && std::env::args().nth(1).as_deref() != Some(NEW_WINDOW)
-    {
+    let builder = if (integrate_taskbar || cfg!(feature = "e2e")) && !separate_window {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
@@ -285,6 +309,14 @@ fn main() {
                 let _ = handle.emit("state-changed", ());
             });
             #[cfg(windows)]
+            let document_changed = {
+                let handle = app.handle().clone();
+                Some(Arc::new(move || document_windows::schedule(&handle))
+                    as Arc<dyn Fn() + Send + Sync>)
+            };
+            #[cfg(not(windows))]
+            let document_changed = None;
+            #[cfg(windows)]
             let recents_changed = integrate_taskbar.then(|| {
                 let handle = app.handle().clone();
                 Arc::new(move || jump_list::schedule(&handle)) as Arc<dyn Fn() + Send + Sync>
@@ -300,21 +332,39 @@ fn main() {
             }
             #[cfg(windows)]
             let jump_list_lock = config.join("jump-list.lock");
-            let service = Core::new(config, cache, notify, recents_changed)?;
+            let service = Core::new(config, cache, notify, recents_changed, document_changed)?;
             app.manage(service);
+            #[cfg(windows)]
+            app.manage(document_windows::Registration::default());
             #[cfg(windows)]
             if integrate_taskbar {
                 app.manage(jump_list::State::new(jump_list_lock));
                 jump_list::schedule(app.handle());
             }
-            let args = std::env::args().collect();
             let cwd = std::env::current_dir()?;
             // Core tasks run on Tauri's async runtime, including startup launches.
             let handle = app.handle().clone();
+            #[cfg(windows)]
+            if let Some(lock) = explorer_lock {
+                tauri::async_runtime::block_on(async {
+                    route(&handle, args, &cwd.to_string_lossy());
+                });
+                document_windows::refresh(&handle);
+                drop(lock);
+                return Ok(());
+            }
             tauri::async_runtime::spawn(async move {
                 route(&handle, args, &cwd.to_string_lossy());
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                document_windows::clear(window);
+            }
+            #[cfg(not(windows))]
+            let _ = (window, event);
         })
         .invoke_handler(tauri::generate_handler![
             state,

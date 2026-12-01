@@ -1,6 +1,6 @@
 !define ORYC_CLASSES "Software\Classes"
 !define ORYC_APPLICATION "${ORYC_CLASSES}\Applications\oryc-desktop.exe"
-!define ORYC_OPEN_COMMAND '"$INSTDIR\oryc-desktop.exe" --new-window "%1"'
+!define ORYC_OPEN_COMMAND '"$INSTDIR\oryc-desktop.exe" --open-from-explorer "%1"'
 
 !macro ORYC_FILE_TYPES apply
   !insertmacro ${apply} ".pdf" "Oryc.Pdf"

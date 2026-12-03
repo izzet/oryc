@@ -52,7 +52,8 @@ jobs:
           sed -i -e 's/compileSdk = 37/compileSdk = 36/' \
                  -e 's/targetSdk = 37/targetSdk = 36/' "$app/build.gradle.kts"
           # Gradle calls the pnpm script defined in the workspace root.
-          task=rust/oryc-desktop/gen/android/buildSrc/src/main/kotlin/BuildTask.kt
+          task=$(find rust/oryc-desktop/gen/android/buildSrc -name BuildTask.kt -type f -print -quit)
+          test -n "$task"
           sed -i 's/workingDir(File(projectDir, rootDirRel))/workingDir(File(projectDir, rootDirRel).resolve("..\/.."))/' "$task"
           install -D rust/oryc-desktop/android/DocumentPicker.kt \
             "$app/src/main/java/dev/sshpdf/desktop/DocumentPicker.kt"

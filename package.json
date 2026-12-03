@@ -3,6 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.19.0",
   "scripts": {
+    "tauri": "node tools/desktop.mjs",
     "dev": "node tools/desktop.mjs dev",
     "build": "node tools/desktop.mjs build --debug --no-bundle",
     "package": "node tools/desktop.mjs package",

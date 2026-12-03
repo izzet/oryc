@@ -13,6 +13,8 @@
   import Authentication from './features/connection/Authentication.svelte';
   import type { State, Target, Settings } from './lib/types';
 
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
   function recentIcon(name: string) {
     if (/\.(?:md|markdown)$/i.test(name)) return markdownIcon;
     if (/\.(?:png|jpe?g|webp)$/i.test(name)) return imageIcon;
@@ -42,7 +44,7 @@
   let imageFullscreen = $state(false);
   async function setImageFullscreen(value: boolean) {
     try {
-      await getCurrentWindow().setFullscreen(value);
+      if (!isAndroid) await getCurrentWindow().setFullscreen(value);
       imageFullscreen = value;
     } catch (error) {
       fail(String(error));
@@ -96,7 +98,7 @@
           const title = result.document
             ? `${result.document.name} · ${label(result.document.target)} — Oryc`
             : 'Oryc';
-          if (title !== lastTitle) {
+          if (!isAndroid && title !== lastTitle) {
             await getCurrentWindow().setTitle(title);
             lastTitle = title;
           }
@@ -142,24 +144,26 @@
   onMount(async () => {
     try {
       unlisten.push(await listen('state-changed', () => void refresh()));
-      unlisten.push(
-        await getCurrentWindow().onCloseRequested(async (event) => {
-          if (closing) return;
-          event.preventDefault();
-          closing = true;
-          await reader?.save();
-          await getCurrentWindow().destroy();
-        }),
-      );
-      unlisten.push(
-        await getCurrentWindow().onFocusChanged(() => void refresh()),
-      );
-      unlisten.push(
-        await getCurrentWebview().onDragDropEvent((event) => {
-          if (event.payload.type === 'drop' && event.payload.paths[0])
-            void open({ kind: 'local', path: event.payload.paths[0] });
-        }),
-      );
+      if (!isAndroid) {
+        unlisten.push(
+          await getCurrentWindow().onCloseRequested(async (event) => {
+            if (closing) return;
+            event.preventDefault();
+            closing = true;
+            await reader?.save();
+            await getCurrentWindow().destroy();
+          }),
+        );
+        unlisten.push(
+          await getCurrentWindow().onFocusChanged(() => void refresh()),
+        );
+        unlisten.push(
+          await getCurrentWebview().onDragDropEvent((event) => {
+            if (event.payload.type === 'drop' && event.payload.paths[0])
+              void open({ kind: 'local', path: event.payload.paths[0] });
+          }),
+        );
+      }
       await refresh();
       ready = true;
       const plan = await invoke<import('./lib/verification').Plan | null>(

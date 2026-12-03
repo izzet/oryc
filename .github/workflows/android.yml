@@ -67,16 +67,26 @@ jobs:
             exit 1
           fi
           umask 077
-          mkdir -p "$HOME/.android"
-          printf '%s' "$ORYC_ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
+          printf '%s' "$ORYC_ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/oryc-debug.p12"
 
-      - name: Build and verify the debug APK
+      - name: Build the debug APK
         run: |
           pnpm tauri android build --ci --debug --apk --target x86_64
+
+      - name: Sign and verify the debug APK
+        run: |
           apk_dir=rust/oryc-desktop/gen/android/app/build/outputs/apk
           apk=$(find "$apk_dir" -type f -name '*.apk' -print -quit)
           test -n "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          keystore="$RUNNER_TEMP/oryc-debug.p12"
+          "$apksigner" sign --ks "$keystore" --ks-type PKCS12 \
+            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android "$apk"
+          expected=$(keytool -exportcert -keystore "$keystore" -storetype PKCS12 \
+            -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)
+          verification=$("$apksigner" verify --print-certs "$apk")
+          printf '%s\n' "$verification"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" <<< "$verification"
           unzip -Z1 "$apk" | awk '/^lib\/x86_64\/liboryc_app\.so$/ { found = 1 } END { exit !found }'
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

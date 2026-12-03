@@ -235,9 +235,7 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     let Some(service) = app.try_state::<Service>() else {
         return;
     };
-    let mut args = args.into_iter().skip(1);
-    #[cfg(windows)]
-    let mut args = args.peekable();
+    let mut args = args.into_iter().skip(1).peekable();
     #[cfg(windows)]
     if args
         .peek()

@@ -2,15 +2,6 @@ name: Android APK
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/android.yml'
-      - 'rust/oryc-desktop/**'
-      - 'rust/oryc-core/**'
-      - 'typescript/oryc-desktop-ui/**'
-      - 'tools/desktop.mjs'
-      - 'Cargo.lock'
-      - 'pnpm-lock.yaml'
 
 permissions:
   contents: read
@@ -55,7 +46,7 @@ jobs:
 
       - name: Generate the Tauri Android project
         run: |
-          node tools/desktop.mjs android init --ci
+          pnpm tauri android init --ci
           app=rust/oryc-desktop/gen/android/app
           # Tauri CLI 2.12.4 emits the old integer form of the API 37 SDK path.
           sed -i -e 's/compileSdk = 37/compileSdk = 36/' \
@@ -64,22 +55,20 @@ jobs:
             "$app/src/main/java/dev/sshpdf/desktop/DocumentPicker.kt"
 
       - name: Restore the test APK signing key
-        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           ORYC_ANDROID_DEBUG_KEYSTORE: ${{ secrets.ORYC_ANDROID_DEBUG_KEYSTORE }}
         run: |
-          if [[ -n "$ORYC_ANDROID_DEBUG_KEYSTORE" ]]; then
-            umask 077
-            mkdir -p "$HOME/.android"
-            printf '%s' "$ORYC_ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
-          elif [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+          if [[ -z "$ORYC_ANDROID_DEBUG_KEYSTORE" ]]; then
             echo 'Set ORYC_ANDROID_DEBUG_KEYSTORE for APKs that can update in place.' >&2
             exit 1
           fi
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ORYC_ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
 
       - name: Build and verify the debug APK
         run: |
-          node tools/desktop.mjs android build --ci --debug --apk --target x86_64
+          pnpm tauri android build --ci --debug --apk --target x86_64
           apk_dir=rust/oryc-desktop/gen/android/app/build/outputs/apk
           apk=$(find "$apk_dir" -type f -name '*.apk' -print -quit)
           test -n "$apk"

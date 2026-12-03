@@ -117,6 +117,32 @@ PDF, Markdown, PNG, JPEG, and WebP. Windows keeps your current default apps.
 Opening a file through Oryc's association focuses its existing window or opens a
 new window for that file.
 
+## Test on a Chromebook
+
+Open **Actions → Android APK** in GitHub, run the workflow, then download and
+unzip the `oryc-android-x86_64-debug` artifact. The Android toolchain runs on the
+GitHub runner. The Chromebook needs Android app support, ChromeOS ADB debugging,
+and Google's [standalone Linux Platform Tools](https://developer.android.com/tools/releases/platform-tools).
+
+Run these commands from the extracted Platform Tools directory. Approve the
+debugging prompt on the Chromebook when it appears.
+
+```sh
+./adb connect arc
+./adb -s arc:5555 shell getprop ro.product.cpu.abilist
+./adb -s arc:5555 install -r /path/to/oryc.apk
+```
+
+The test APK targets Android runtimes that list `x86_64`. Manual workflow runs
+use the repository secret `ORYC_ANDROID_DEBUG_KEYSTORE`, a base64-encoded debug
+keystore with alias `androiddebugkey` and the standard Android debug passwords.
+Keep the same test key for in-place updates.
+
+Android opens a private copy of each local file. Choose the file again to refresh
+the copy. Local Markdown sibling files and the Linux container's SSH config and
+agent are outside that import flow. For SFTP, use the custom host form with a
+hostname, username, and port.
+
 ## Quality checks and Git hooks
 
 `pnpm install` installs Lefthook in a Git checkout. Before a commit, it checks the

@@ -11,7 +11,15 @@ fn run() -> Result<()> {
         && (args.len() == 1
             || matches!(
                 args[0].as_str(),
-                "open" | "list" | "ls" | "annotate" | "show" | "focus" | "close"
+                "open"
+                    | "list"
+                    | "ls"
+                    | "annotate"
+                    | "show"
+                    | "focus"
+                    | "close"
+                    | "inspect"
+                    | "wait"
             ))
     {
         println!(
@@ -25,6 +33,8 @@ fn run() -> Result<()> {
              \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
              \x20      oryc focus --id ID\n\
              \x20      oryc close --id ID\n\
+             \x20      oryc inspect --id ID [--json]\n\
+             \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
              \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
              \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
              --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
@@ -44,6 +54,9 @@ fn run() -> Result<()> {
     let mut id = None;
     match args {
         [action, rest @ ..] if action == "list" || action == "ls" => return list(rest),
+        [action, rest @ ..] if action == "inspect" || action == "wait" => {
+            return inspect(rest, action == "wait");
+        }
         [action, rest @ ..] if action == "annotate" || action == "show" => {
             return presentation(rest, action == "annotate");
         }
@@ -235,11 +248,81 @@ fn list(args: &[String]) -> Result<()> {
             .max(2);
         println!("{:<width$}  SOURCE", "ID");
         for row in documents {
-            let source = match row.target {
-                Target::Local { path } => path,
-                Target::Remote { host, path, .. } => format!("{host}:{path}"),
-            };
-            println!("{:<width$}  {source}", row.id);
+            println!("{:<width$}  {}", row.id, source(&row.target));
+        }
+    }
+    Ok(())
+}
+
+fn source(target: &Target) -> String {
+    match target {
+        Target::Local { path } => path.clone(),
+        Target::Remote { host, path, .. } => format!("{host}:{path}"),
+    }
+}
+
+fn inspect(mut args: &[String], wait: bool) -> Result<()> {
+    let mut id = None;
+    let mut json = false;
+    let mut ready = false;
+    let mut timeout = None;
+    while let [flag, rest @ ..] = args {
+        match flag.as_str() {
+            "--json" if !json => {
+                json = true;
+                args = rest;
+            }
+            "--ready" if wait && !ready => {
+                ready = true;
+                args = rest;
+            }
+            "--id" | "--timeout" => {
+                let [value, rest @ ..] = rest else {
+                    bail!("Expected a value after '{flag}'");
+                };
+                if flag == "--id" && id.is_none() {
+                    control::validate_id(value)?;
+                    id = Some(value.clone());
+                } else if flag == "--timeout" && wait && timeout.is_none() {
+                    let seconds = value
+                        .parse::<u64>()
+                        .context("Use a timeout of 1–300 seconds")?;
+                    ensure!(
+                        (1..=300).contains(&seconds),
+                        "Use a timeout of 1–300 seconds"
+                    );
+                    timeout = Some(seconds);
+                } else {
+                    bail!("Unknown or repeated option '{flag}'");
+                }
+                args = rest;
+            }
+            _ => bail!("Unknown or repeated option '{flag}'"),
+        }
+    }
+    if wait {
+        ensure!(ready, "oryc wait requires --ready");
+    }
+    let action = if wait {
+        control::Action::Wait {
+            timeout_seconds: timeout.unwrap_or(30),
+        }
+    } else {
+        control::Action::Inspect
+    };
+    let inspection = control::send(&control_dir()?, id.context("--id is required")?, action)?
+        .context("Oryc did not return the document status")?;
+    if json {
+        println!("{}", serde_json::to_string(&inspection)?);
+    } else {
+        println!("{}  {}", inspection.id, source(&inspection.target));
+        println!("Format: {:?}", inspection.format);
+        println!("Status: {:?}", inspection.status);
+        if let Some(revision) = inspection.rendered_revision {
+            println!("Rendered revision: {revision}");
+        }
+        if !inspection.detail.is_empty() {
+            println!("{}", inspection.detail);
         }
     }
     Ok(())
@@ -292,7 +375,7 @@ fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
             control::Action::Show { anchor }
         }
     };
-    control::send(&control_dir()?, id, action)
+    control::send(&control_dir()?, id, action).map(|_| ())
 }
 
 fn anchor(
@@ -331,7 +414,7 @@ fn window_action(args: &[String], action: control::Action) -> Result<()> {
     };
     ensure!(flag == "--id", "Expected --id ID");
     control::validate_id(id)?;
-    control::send(&control_dir()?, id.clone(), action)
+    control::send(&control_dir()?, id.clone(), action).map(|_| ())
 }
 fn main() {
     if let Err(error) = run() {

@@ -85,6 +85,15 @@ oryc show --id notes --heading 'Setup'
 oryc show --id failed-payment --rect '120,80,300,160'
 ```
 
+`inspect` reports the current document status and its last rendered revision.
+`wait --ready` waits for the first rendered preview. If a rebuild fails after
+that, `inspect` reports the error alongside the previous rendered revision.
+
+```powershell
+oryc inspect --id paper --json
+oryc wait --id paper --ready --timeout 30
+```
+
 ```powershell
 npx skills add izzet/oryc --skill oryc -g
 ```

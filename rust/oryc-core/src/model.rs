@@ -29,7 +29,7 @@ impl Target {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DocumentFormat {
     Pdf,
@@ -201,7 +201,7 @@ impl Default for Store {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentStatus {
     Opening,
@@ -230,6 +230,7 @@ pub struct DocumentInfo {
     pub revision: u64,
     pub snapshot: Option<String>,
     pub confirmed: Option<String>,
+    pub rendered_revision: Option<u64>,
     #[cfg(feature = "backend")]
     #[serde(skip)]
     pub(crate) rendered: Option<crate::control::Rendered>,

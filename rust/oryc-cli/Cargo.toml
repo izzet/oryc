@@ -12,3 +12,11 @@ path = "src/main.rs"
 oryc-core = { path = "../oryc-core", default-features = false }
 anyhow.workspace = true
 serde_json.workspace = true
+dirs = "7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }

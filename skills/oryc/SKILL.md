@@ -15,6 +15,15 @@ oryc open --remote devbox '/work/docs/report.md' --root '/work'
 
 When the user wants separate windows, run `oryc open --new-window <path>` once per file. A regular open reuses the main window. If an older launcher does not list `open` in `oryc --help`, it accepts a path directly for regular opens.
 
+To point out part of an image, choose a unique Oryc ID when opening it or get its existing ID with `oryc list --json`. Use source-pixel coordinates measured from the top-left corner of the image.
+
+```powershell
+oryc open --new-window --id chart 'C:\scratch\chart.png'
+oryc annotate --id chart --rect '120,80,300,160' --message 'The legend overlaps the plot'
+```
+
+Annotations are temporary and limited to PNG, JPEG, and WebP. A new annotation replaces the previous highlight in the same view. If the file is replaced in the window, use `oryc list --json` to find the current ID.
+
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 
 If the agent is running remotely and lacks access to a Windows shell, give the user a full `alias:/absolute/path` to select in Herdr. If the Oryc Herdr plugin is enabled and the terminal can render OSC 8 hyperlinks, the agent can also show a Ctrl-clickable link. Use the configured SSH alias and percent-encode each query value. If the alias is unknown, ask for it.

@@ -1,0 +1,433 @@
+//! Per-user desktop command exchange. OS file locks distinguish live windows
+//! and waiting clients from entries left behind by a crashed process.
+use crate::Target;
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{
+    fs::{self, File, OpenOptions, TryLockError},
+    io::Write,
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
+};
+use tempfile::{NamedTempFile, TempDir};
+use uuid::Uuid;
+
+const LEASE: &str = "lease";
+const DOCUMENT: &str = "document.json";
+const REQUEST: &str = "request.json";
+const REPLY: &str = "reply.json";
+const PENDING: &str = "request-";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OpenRequest {
+    pub id: String,
+    pub target: Target,
+    pub root: Option<String>,
+    pub reply: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OpenDocument {
+    pub id: String,
+    pub target: Target,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RegisteredDocument {
+    #[serde(flatten)]
+    document: OpenDocument,
+    document_id: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ImageSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImageAnnotation {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Highlight {
+    pub token: String,
+    #[serde(flatten)]
+    pub rectangle: ImageAnnotation,
+}
+
+impl ImageAnnotation {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.width > 0 && self.height > 0,
+            "Rectangle dimensions must be positive"
+        );
+        ensure!(
+            self.message
+                .as_ref()
+                .is_none_or(|message| message.len() <= 1000),
+            "Annotation messages must be at most 1000 bytes"
+        );
+        Ok(())
+    }
+
+    pub fn fits(&self, size: ImageSize) -> bool {
+        self.x
+            .checked_add(self.width)
+            .is_some_and(|right| right <= size.width)
+            && self
+                .y
+                .checked_add(self.height)
+                .is_some_and(|bottom| bottom <= size.height)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AnnotationRequest {
+    pub id: String,
+    pub document_id: String,
+    pub annotation: ImageAnnotation,
+}
+
+pub fn validate_id(id: &str) -> Result<()> {
+    ensure!(
+        (1..=64).contains(&id.len())
+            && id.as_bytes()[0].is_ascii_alphanumeric()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+        "Use an ID of 1–64 ASCII letters, numbers, hyphens, or underscores, starting with a letter or number"
+    );
+    Ok(())
+}
+
+pub fn directory(config: &Path) -> PathBuf {
+    config.join("control-v1")
+}
+
+fn new_lock(path: &Path) -> Result<File> {
+    Ok(OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?)
+}
+
+fn scan_lock(root: &Path) -> Result<File> {
+    fs::create_dir_all(root)?;
+    let lock = new_lock(&root.join("registry.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn write(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut file = NamedTempFile::new_in(path.parent().context("Missing reply directory")?)?;
+    serde_json::to_writer(&mut file, value)?;
+    file.flush()?;
+    file.persist(path)?;
+    Ok(())
+}
+
+fn read_optional<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    match File::open(path) {
+        Ok(file) => Ok(Some(serde_json::from_reader(file)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn live(path: &Path) -> Result<bool> {
+    let lease = match OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path.join(LEASE))
+    {
+        Ok(lease) => lease,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    match lease.try_lock() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+fn windows(root: &Path) -> Result<Vec<(PathBuf, RegisteredDocument)>> {
+    let mut documents = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if Uuid::parse_str(&name.to_string_lossy()).is_err() || !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let path = entry.path();
+        if live(&path)? {
+            if let Some(document) = read_optional(&path.join(DOCUMENT))? {
+                documents.push((path, document));
+            }
+        } else {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+    Ok(documents)
+}
+
+pub fn list(root: &Path) -> Result<Vec<OpenDocument>> {
+    let _lock = scan_lock(root)?;
+    let mut documents: Vec<_> = windows(root)?
+        .into_iter()
+        .map(|(_, row)| row.document)
+        .collect();
+    documents.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(documents)
+}
+
+pub struct Window {
+    path: PathBuf,
+    lease: File,
+}
+
+impl Window {
+    pub fn register(root: &Path) -> Result<Self> {
+        let _lock = scan_lock(root)?;
+        let path = root.join(Uuid::new_v4().to_string());
+        fs::create_dir(&path)?;
+        let lease = new_lock(&path.join(LEASE))?;
+        lease.lock()?;
+        Ok(Self { path, lease })
+    }
+
+    pub fn publish(&self, document: OpenDocument, document_id: &str) -> Result<()> {
+        let root = self.path.parent().context("Missing control directory")?;
+        let _lock = scan_lock(root)?;
+        ensure!(
+            !windows(root)?
+                .iter()
+                .any(|(_, row)| row.document.id == document.id),
+            "Oryc ID '{}' is already in use",
+            document.id
+        );
+        write(
+            &self.path.join(DOCUMENT),
+            &RegisteredDocument {
+                document,
+                document_id: document_id.into(),
+            },
+        )
+    }
+
+    pub fn clear(&self) -> Result<()> {
+        let root = self.path.parent().context("Missing control directory")?;
+        let _lock = scan_lock(root)?;
+        match fs::remove_file(self.path.join(DOCUMENT)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn handle_annotations(
+        &self,
+        mut handle: impl FnMut(AnnotationRequest) -> Result<bool>,
+    ) -> Result<()> {
+        for entry in fs::read_dir(&self.path)? {
+            let entry = entry?;
+            if !pending_name(&entry.file_name().to_string_lossy()) || !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            // Pending requests are published only after their lease is held.
+            let Some(request) = read_optional(&path.join(REQUEST))? else {
+                continue;
+            };
+            if !live(&path)? {
+                let _ = fs::remove_dir_all(path);
+            } else {
+                let result = match handle(request) {
+                    Ok(false) => continue,
+                    Ok(true) => Ok(()),
+                    Err(error) => Err(error.to_string()),
+                };
+                // Consume the request even if the client exits before receiving the reply.
+                let _ = fs::remove_file(path.join(REQUEST));
+                let _ = write(&path.join(REPLY), &result);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if let Some(root) = self.path.parent()
+            && let Ok(_lock) = scan_lock(root)
+        {
+            let _ = self.lease.unlock();
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+pub struct Pending {
+    _lease: File,
+    path: TempDir,
+}
+
+impl Pending {
+    fn new(parent: &Path) -> Result<Self> {
+        fs::create_dir_all(parent)?;
+        let path = tempfile::Builder::new()
+            .prefix(PENDING)
+            .rand_bytes(24)
+            .tempdir_in(parent)?;
+        let lease = new_lock(&path.path().join(LEASE))?;
+        lease.lock()?;
+        Ok(Self {
+            _lease: lease,
+            path,
+        })
+    }
+
+    pub fn name(&self) -> Result<String> {
+        Ok(self
+            .path
+            .path()
+            .file_name()
+            .context("Missing request ID")?
+            .to_string_lossy()
+            .into())
+    }
+
+    pub fn wait_for_open(&self, mut desktop: std::process::Child) -> Result<()> {
+        self.wait(
+            Duration::from_secs(30),
+            "Timed out waiting for the Oryc desktop to acknowledge the open request",
+            || {
+                if let Some(status) = desktop.try_wait()? {
+                    // The single-instance launcher can exit after forwarding to a live window.
+                    ensure!(
+                        status.success(),
+                        "Oryc desktop exited before acknowledging the open request ({status})"
+                    );
+                }
+                Ok(())
+            },
+        )
+    }
+
+    fn wait(
+        &self,
+        timeout: Duration,
+        timeout_message: &str,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        let deadline = Instant::now() + timeout;
+        let reply = self.path.path().join(REPLY);
+        loop {
+            let status = check();
+            if let Some(result) = read_optional::<Result<(), String>>(&reply)? {
+                return result.map_err(anyhow::Error::msg);
+            }
+            ensure!(self.path.path().is_dir(), "The Oryc request was closed");
+            status?;
+            ensure!(Instant::now() < deadline, "{timeout_message}");
+            thread::sleep(Duration::from_millis(40));
+        }
+    }
+}
+
+fn pending_name(name: &str) -> bool {
+    name.strip_prefix(PENDING).is_some_and(|suffix| {
+        suffix.len() == 24 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+pub fn begin_open(root: &Path) -> Result<Pending> {
+    let _lock = scan_lock(root)?;
+    let parent = root.join("opens");
+    fs::create_dir_all(&parent)?;
+    for entry in fs::read_dir(&parent)? {
+        let entry = entry?;
+        if pending_name(&entry.file_name().to_string_lossy())
+            && entry.file_type()?.is_dir()
+            && !live(&entry.path())?
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    Pending::new(&parent)
+}
+
+pub fn respond_to_open(
+    root: &Path,
+    reply: &str,
+    handle: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    ensure!(pending_name(reply), "Invalid open request");
+    let path = root.join("opens").join(reply);
+    ensure!(live(&path)?, "The Oryc open request expired");
+    let result = handle().map_err(|e| e.to_string());
+    let opened = result.is_ok();
+    write(&path.join(REPLY), &result)?;
+    Ok(opened)
+}
+
+pub fn annotate(root: &Path, id: String, annotation: ImageAnnotation) -> Result<()> {
+    let pending = {
+        let _lock = scan_lock(root)?;
+        let (path, row) = windows(root)?
+            .into_iter()
+            .find(|(_, row)| row.document.id == id)
+            .with_context(|| format!("No open document has Oryc ID '{id}'"))?;
+        let pending = Pending::new(&path)?;
+        write(
+            &pending.path.path().join(REQUEST),
+            &AnnotationRequest {
+                id,
+                document_id: row.document_id,
+                annotation,
+            },
+        )?;
+        pending
+    };
+    pending.wait(
+        Duration::from_secs(10),
+        "Timed out waiting to annotate. Check that the image has finished loading in Oryc.",
+        || Ok(()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn competing_windows_cannot_claim_the_same_id() {
+        let root = tempfile::tempdir().unwrap();
+        let first = Window::register(root.path()).unwrap();
+        let second = Window::register(root.path()).unwrap();
+        let document = || OpenDocument {
+            id: "preview".into(),
+            target: Target::Local {
+                path: "preview.png".into(),
+            },
+        };
+        let (a, b) = thread::scope(|scope| {
+            let a = scope.spawn(|| first.publish(document(), "first"));
+            let b = scope.spawn(|| second.publish(document(), "second"));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        assert_ne!(a.is_ok(), b.is_ok());
+        assert_eq!(list(root.path()).unwrap().len(), 1);
+        drop((first, second));
+        assert!(list(root.path()).unwrap().is_empty());
+    }
+}

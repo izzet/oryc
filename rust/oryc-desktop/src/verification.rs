@@ -1,5 +1,22 @@
 //! Local-only test hooks. Writes and process launches are compiled only with `e2e`.
 use serde::Serialize;
+
+#[cfg(all(windows, feature = "e2e"))]
+fn launcher() -> Result<std::process::Command, String> {
+    let desktop = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command = std::process::Command::new(desktop.with_file_name("oryc.exe"));
+    command.env("ORYC_DESKTOP_PATH", &desktop);
+    Ok(command)
+}
+
+#[cfg(all(windows, feature = "e2e"))]
+fn cli(command: &mut std::process::Command) -> Result<String, String> {
+    let output = command.output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().into());
+    }
+    String::from_utf8(output.stdout).map_err(|e| e.to_string())
+}
 #[derive(Serialize)]
 pub struct Plan {
     pub directory: String,
@@ -40,9 +57,9 @@ pub fn test_plan() -> Option<Plan> {
 }
 
 #[tauri::command]
-pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
+pub async fn test_step(action: String, report: Option<String>) -> Result<(), String> {
     #[cfg(feature = "e2e")]
-    {
+    return tauri::async_runtime::spawn_blocking(move || {
         use std::{io::Write, path::PathBuf};
         let directory =
             PathBuf::from(std::env::var_os("ORYC_TEST_DATA_DIR").ok_or("No test directory")?);
@@ -75,16 +92,41 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
             #[cfg(windows)]
             "launch" => {
-                let desktop = std::env::current_exe().map_err(|e| e.to_string())?;
-                let status = std::process::Command::new(desktop.with_file_name("oryc.exe"))
-                    .env("ORYC_DESKTOP_PATH", &desktop)
-                    .arg("open")
-                    .arg(crate::NEW_WINDOW)
-                    .arg(directory.join("launch screenshot.png"))
-                    .status()
-                    .map_err(|e| e.to_string())?;
-                if !status.success() {
-                    return Err(format!("Oryc launcher failed: {status}"));
+                cli(launcher()?
+                    .args(["open", crate::NEW_WINDOW, "--id", "screenshot"])
+                    .arg(directory.join("launch screenshot.png")))?;
+                cli(launcher()?.args([
+                    "annotate",
+                    "--id",
+                    "screenshot",
+                    "--rect",
+                    "1,2,10,8",
+                    "--message",
+                    "Generated from the Oryc CLI",
+                ]))?;
+                let documents: Vec<oryc_core::control::OpenDocument> =
+                    serde_json::from_str(&cli(launcher()?.args(["list", "--json"]))?)
+                        .map_err(|e| e.to_string())?;
+                if documents.len() != 2 || !documents.iter().any(|row| row.id == "screenshot") {
+                    return Err(format!(
+                        "Expected both windows in the CLI list: {documents:?}"
+                    ));
+                }
+                let conflict = cli(launcher()?
+                    .args(["open", crate::NEW_WINDOW, "--id", "screenshot"])
+                    .arg(directory.join("second.pdf")));
+                if !conflict.is_err_and(|error| error.contains("already in use")) {
+                    return Err("Expected the CLI to reject a duplicate ID".into());
+                }
+                let outside = cli(launcher()?.args([
+                    "annotate",
+                    "--id",
+                    "screenshot",
+                    "--rect",
+                    "100000,0,10,8",
+                ]));
+                if !outside.is_err_and(|error| error.contains("outside the image")) {
+                    return Err("Expected the CLI to reject an out-of-bounds rectangle".into());
                 }
             }
             "report" => {
@@ -114,7 +156,9 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
             _ => return Err("Unknown verification action".into()),
         }
         Ok(())
-    }
+    })
+    .await
+    .map_err(|error| error.to_string())?;
     #[cfg(not(feature = "e2e"))]
     {
         let _ = (action, report);

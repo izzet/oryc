@@ -1,21 +1,27 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target, launch::NEW_WINDOW};
+use oryc_core::{DocumentFormat, Target, control, launch::NEW_WINDOW};
 use std::{
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.iter().any(|s| s == "--help" || s == "-h") {
+    if matches!(args.as_slice(), [flag] | [_, flag] if flag == "--help" || flag == "-h")
+        && (args.len() == 1 || matches!(args[0].as_str(), "open" | "list" | "ls" | "annotate"))
+    {
         println!(
             "Oryc — live previews of PDFs, images, and Markdown\n\n\
-             Usage: oryc open [--new-window] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
-             \x20      oryc open [--new-window] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+             Usage: oryc open [--new-window] [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
+             \x20      oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
              \x20      oryc open --new-window\n\
+             \x20      oryc list [--json]  (alias: ls)\n\
+             \x20      oryc annotate --id ID --rect X,Y,WIDTH,HEIGHT [--message TEXT]\n\
              \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
              \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
              --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
+             --id names an open document. List open documents to see their IDs.\n\
+             --rect uses image source pixels, measured from the top-left.\n\
              --root sets the Markdown asset root on the same host.\n\
              Quote paths containing spaces. SSH credentials are requested in the app."
         );
@@ -25,20 +31,36 @@ fn run() -> Result<()> {
         println!("oryc {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let (args, new_window) = match args.as_slice() {
-        [action, flag, rest @ ..] if action == "open" && flag == NEW_WINDOW => {
-            ensure!(cfg!(windows), "--new-window is only supported on Windows");
-            (rest, true)
-        }
+    let mut args = args.as_slice();
+    let mut new_window = false;
+    let mut id = None;
+    match args {
+        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest),
+        [action, rest @ ..] if action == "annotate" => return annotate(rest),
         [action, rest @ ..] if action == "open" => {
+            args = rest;
+            loop {
+                match args {
+                    [flag, rest @ ..] if flag == NEW_WINDOW && !new_window => {
+                        ensure!(cfg!(windows), "--new-window is only supported on Windows");
+                        new_window = true;
+                        args = rest;
+                    }
+                    [flag, value, rest @ ..] if flag == "--id" && id.is_none() => {
+                        control::validate_id(value)?;
+                        id = Some(value.clone());
+                        args = rest;
+                    }
+                    _ => break,
+                }
+            }
             ensure!(
-                !rest.is_empty(),
+                !args.is_empty() || (new_window && id.is_none()),
                 "Expected a file path. Run oryc open --help for usage."
             );
-            (rest, false)
         }
-        _ => (args.as_slice(), false),
-    };
+        _ => {}
+    }
     let (args, root) = match args {
         [args @ .., flag, root] if flag == "--root" => (args, Some(root.as_str())),
         args => (args, None),
@@ -98,26 +120,149 @@ fn run() -> Result<()> {
         desktop.display()
     );
     let mut command = Command::new(desktop);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     if new_window {
         command.arg(NEW_WINDOW);
     }
-    if let Some(target) = target {
+    let pending = if let Some(id) = id {
+        let target = target.context("--id requires a file path")?;
+        let directory = control_dir()?;
+        ensure!(
+            !control::list(&directory)?.iter().any(|row| row.id == id),
+            "Oryc ID '{id}' is already in use"
+        );
+        let pending = control::begin_open(&directory)?;
+        let request = control::OpenRequest {
+            id,
+            target,
+            root,
+            reply: pending.name()?,
+        };
         command
-            .arg("--open-json")
-            .arg(serde_json::to_string(&target)?);
-        if let Some(root) = root {
-            command.arg("--root").arg(root);
+            .arg("--agent-open")
+            .arg(serde_json::to_string(&request)?);
+        Some(pending)
+    } else {
+        if let Some(target) = target {
+            command
+                .arg("--open-json")
+                .arg(serde_json::to_string(&target)?);
+            if let Some(root) = root {
+                command.arg("--root").arg(root);
+            }
         }
-    }
+        None
+    };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        detach_launcher_handles();
+        command.creation_flags(CREATE_NO_WINDOW);
     }
-    command
+    let desktop = command
         .spawn()
         .context("Could not launch the Oryc desktop application")?;
+    if let Some(pending) = pending {
+        pending.wait_for_open(desktop)?;
+    }
     Ok(())
+}
+
+#[cfg(windows)]
+fn detach_launcher_handles() {
+    use windows_sys::Win32::{
+        Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation},
+        System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+    };
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // The desktop must not hold the caller's capture pipes open after the CLI exits.
+        unsafe {
+            let handle = GetStdHandle(stream);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+fn control_dir() -> Result<PathBuf> {
+    ensure!(cfg!(windows), "Oryc agent commands require Windows");
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+        return Ok(control::directory(Path::new(&path)));
+    }
+    let data = dirs::data_local_dir().context("Could not find the Oryc data directory")?;
+    Ok(control::directory(&data.join("dev.sshpdf.desktop")))
+}
+
+fn list(args: &[String]) -> Result<()> {
+    let json = match args {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        _ => bail!("Usage: oryc list [--json]"),
+    };
+    let documents = control::list(&control_dir()?)?;
+    if json {
+        println!("{}", serde_json::to_string(&documents)?);
+    } else if documents.is_empty() {
+        println!("No open documents.");
+    } else {
+        let width = documents
+            .iter()
+            .map(|row| row.id.len())
+            .max()
+            .unwrap_or(2)
+            .max(2);
+        println!("{:<width$}  SOURCE", "ID");
+        for row in documents {
+            let source = match row.target {
+                Target::Local { path } => path,
+                Target::Remote { host, path, .. } => format!("{host}:{path}"),
+            };
+            println!("{:<width$}  {source}", row.id);
+        }
+    }
+    Ok(())
+}
+
+fn annotate(mut args: &[String]) -> Result<()> {
+    let mut id = None;
+    let mut rect = None;
+    let mut message = None;
+    while let [flag, value, rest @ ..] = args {
+        match flag.as_str() {
+            "--id" if id.is_none() => id = Some(value.clone()),
+            "--rect" if rect.is_none() => rect = Some(value.as_str()),
+            "--message" if message.is_none() => message = Some(value.clone()),
+            _ => bail!("Unknown or repeated annotate option '{flag}'"),
+        }
+        args = rest;
+    }
+    ensure!(args.is_empty(), "Expected a value after '{}'", args[0]);
+    let id = id.context("--id is required")?;
+    control::validate_id(&id)?;
+    let coordinates = rect
+        .context("--rect is required")?
+        .split(',')
+        .map(|part| part.trim().parse::<u32>())
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .context("Use four non-negative integers for --rect X,Y,WIDTH,HEIGHT")?;
+    let &[x, y, width, height] = coordinates.as_slice() else {
+        bail!("Use --rect X,Y,WIDTH,HEIGHT");
+    };
+    let annotation = control::ImageAnnotation {
+        x,
+        y,
+        width,
+        height,
+        message,
+    };
+    annotation.validate()?;
+    control::annotate(&control_dir()?, id, annotation)
 }
 fn main() {
     if let Err(error) = run() {

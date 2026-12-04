@@ -196,7 +196,8 @@ button {
   pointer-events: none;
 }
 .image-guide,
-.image-selection {
+.image-selection,
+.image-annotation-region {
   position: absolute;
   pointer-events: none;
 }
@@ -217,6 +218,28 @@ button {
   outline-offset: -1px;
   box-shadow: 0 0 0 1px #142c32;
   background: #82d9c426;
+}
+.image-annotation-region {
+  outline: 2px solid #ffca66;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 1px #362707;
+  background: #ffca6626;
+}
+.image-annotation-message {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-top: 1px solid #ffca66;
+  background: var(--panel);
+  color: var(--text);
+}
+.image-annotation-message span {
+  overflow-wrap: anywhere;
+}
+.image-annotation-message button {
+  margin-inline-start: auto;
 }
 .image-readout {
   display: flex;

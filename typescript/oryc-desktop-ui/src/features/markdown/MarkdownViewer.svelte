@@ -31,6 +31,8 @@
   let active = true;
   let sequence = 0;
   let requested = '';
+  let revealed = '';
+  let navigated = '';
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
 
@@ -68,6 +70,18 @@
     scheduleSave();
   }
 
+  function headings(root: HTMLElement | DocumentFragment) {
+    return Array.from(
+      root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+    );
+  }
+  function headingElement(title: string) {
+    return (
+      article &&
+      headings(article).find((node) => node.textContent?.trim() === title)
+    );
+  }
+
   async function load(t: DocumentInfo) {
     if (
       !t.snapshot ||
@@ -90,17 +104,25 @@
       if (!isCurrent()) return;
       const text = decoder.decode(buffer);
       const html = parser.renderMarkdown(text);
+      const outline = document.createElement('template');
+      outline.innerHTML = html;
+      const at = display ? fraction() : (t.view.markdown?.fraction ?? 0);
+      display = { html, text, snapshot };
+      await tick();
+      if (!isCurrent()) return;
+      restore(at);
       await invoke('acknowledge', {
         ...args,
         generation: t.generation,
         success: true,
+        rendered: {
+          kind: 'markdown',
+          headings: headings(outline.content).map(
+            (heading) => heading.textContent?.trim() ?? '',
+          ),
+        },
       });
       leased = false;
-      if (!isCurrent()) return;
-      const at = display ? fraction() : (t.view.markdown?.fraction ?? 0);
-      display = { html, text, snapshot };
-      await tick();
-      if (isCurrent()) restore(at);
     } catch (error) {
       if (isCurrent()) {
         if (leased) {
@@ -123,6 +145,50 @@
   $effect(() => {
     const snapshot = doc.snapshot;
     if (snapshot) untrack(() => void load(doc));
+  });
+
+  $effect(() => {
+    const annotation = doc.annotation;
+    if (
+      !display ||
+      display.snapshot !== doc.confirmed ||
+      annotation?.anchor.kind !== 'markdown'
+    )
+      return;
+    if (source && revealed !== annotation.token) {
+      source = false;
+      scheduleSave();
+      return;
+    }
+    if (!article || source) return;
+    const { heading } = annotation.anchor;
+    const element = headingElement(heading);
+    if (!element) return;
+    element.classList.add('oryc-marked-heading');
+    if (revealed !== annotation.token) {
+      revealed = annotation.token;
+      element.scrollIntoView({ block: 'center' });
+    }
+    return () => element.classList.remove('oryc-marked-heading');
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      !display ||
+      display.snapshot !== doc.confirmed ||
+      navigation?.anchor.kind !== 'markdown' ||
+      navigation.token === navigated
+    )
+      return;
+    if (source) {
+      source = false;
+      scheduleSave();
+      return;
+    }
+    const element = headingElement(navigation.anchor.heading);
+    if (!element) return;
+    navigated = navigation.token;
+    element.scrollIntoView({ block: 'center' });
   });
 
   $effect(() => {

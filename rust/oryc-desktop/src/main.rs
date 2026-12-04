@@ -102,11 +102,11 @@ fn acknowledge(
     generation: u64,
     snapshot: String,
     success: bool,
-    image_size: Option<control::ImageSize>,
+    rendered: Option<control::Rendered>,
     service: tauri::State<Service>,
 ) -> Result<(), String> {
     service
-        .acknowledge(&id, generation, &snapshot, success, image_size)
+        .acknowledge(&id, generation, &snapshot, success, rendered)
         .map_err(error)
 }
 #[tauri::command]
@@ -249,6 +249,22 @@ fn control_request(
             } else {
                 Delivery::Pending
             })
+        }
+        Action::ClearAnnotation => {
+            service.clear_annotation(&id, &document_id)?;
+            Ok(Delivery::Done)
+        }
+        Action::Show { anchor } => Ok(if service.show(&id, &document_id, anchor)? {
+            Delivery::Done
+        } else {
+            Delivery::Pending
+        }),
+        Action::Inspect | Action::Wait { .. } => {
+            let inspection = service.inspect(&id, &document_id)?;
+            if matches!(action, Action::Wait { .. }) && !inspection.ready {
+                return Ok(Delivery::Pending);
+            }
+            Ok(Delivery::Inspection(inspection))
         }
         Action::Focus | Action::Close => {
             use anyhow::Context;

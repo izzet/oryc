@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { DocumentInfo, ImageView, ImageZoomMode } from '../../lib/types';
   import {
@@ -9,6 +9,7 @@
     type Pixel,
   } from '../../lib/image/pixels';
   import {
+    frameRectangle,
     initialView,
     initialViewFor,
     panBy,
@@ -62,6 +63,7 @@
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
   let dirty = false;
+  let navigated = '';
   let pendingSample: Point | undefined;
   let sampleFrame: number | undefined;
   let gesture:
@@ -78,6 +80,11 @@
   let transform = $derived(
     bitmap && view && viewport.width && viewport.height
       ? transformFor(bitmap, viewport, view, dpr)
+      : undefined,
+  );
+  let annotationRect = $derived(
+    doc.annotation?.anchor.kind === 'image'
+      ? doc.annotation.anchor.rect
       : undefined,
   );
   let cursorPosition = $derived(
@@ -120,14 +127,7 @@
       if (!isCurrent()) return;
       candidate = await decodeImage(bytes, t.format);
       if (!isCurrent()) return;
-      await invoke('acknowledge', {
-        ...args,
-        generation: t.generation,
-        success: true,
-        imageSize: { width: candidate.width, height: candidate.height },
-      });
-      leased = false;
-      if (!isCurrent()) return;
+      const size = { width: candidate.width, height: candidate.height };
       if (
         candidate.width !== bitmap?.width ||
         candidate.height !== bitmap?.height
@@ -139,6 +139,15 @@
       hover = undefined;
       imageBytes = bytes.byteLength;
       displayedSnapshot = snapshot;
+      await tick();
+      if (!isCurrent()) return;
+      await invoke('acknowledge', {
+        ...args,
+        generation: t.generation,
+        success: true,
+        rendered: { kind: 'image', size },
+      });
+      leased = false;
     } catch (error) {
       if (isCurrent()) {
         if (leased) {
@@ -168,6 +177,21 @@
   $effect.pre(() => {
     if (!view && bitmap && viewport.width > 0 && viewport.height > 0)
       view = initialViewFor(bitmap, viewport, dpr);
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      navigation?.anchor.kind !== 'image' ||
+      navigation.token === navigated ||
+      !bitmap ||
+      !transform ||
+      displayedSnapshot !== doc.confirmed
+    )
+      return;
+    navigated = navigation.token;
+    moveView(
+      frameRectangle(bitmap, viewport, transform, navigation.anchor.rect, dpr),
+    );
   });
 
   $effect(() => {
@@ -536,14 +560,13 @@
               style:height={`${selection.height * transform.scale}px`}
             ></div>
           {/if}
-          {#if doc.annotation}
-            {@const annotation = doc.annotation}
+          {#if annotationRect}
             <div
               class="image-annotation-region"
-              style:left={`${annotation.x * transform.scale}px`}
-              style:top={`${annotation.y * transform.scale}px`}
-              style:width={`${annotation.width * transform.scale}px`}
-              style:height={`${annotation.height * transform.scale}px`}
+              style:left={`${annotationRect.x * transform.scale}px`}
+              style:top={`${annotationRect.y * transform.scale}px`}
+              style:width={`${annotationRect.width * transform.scale}px`}
+              style:height={`${annotationRect.height * transform.scale}px`}
             ></div>
           {/if}
         </div>
@@ -607,17 +630,6 @@
       />
     {/if}
   </div>
-  {#if doc.annotation}
-    {@const annotation = doc.annotation}
-    <div class="image-annotation-message" aria-label="Image annotation">
-      <span role="status">{annotation.message || 'Image annotation'}</span>
-      <button
-        aria-label="Dismiss annotation"
-        title="Dismiss annotation"
-        onclick={() => void dismissAnnotation(annotation.token)}>×</button
-      >
-    </div>
-  {/if}
   {#if bitmap && (!fullscreen || hover || selection || copied)}
     <div class="image-readout" aria-label="Image coordinates">
       <span>{bitmap.width} × {bitmap.height} px</span>

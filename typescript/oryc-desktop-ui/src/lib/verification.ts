@@ -13,6 +13,20 @@ export async function verify(plan: Plan) {
   const wait = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms));
   const state = () => invoke<State>('state');
+  const anchorCommand = async (
+    command: 'annotate' | 'show',
+    ...args: string[]
+  ) =>
+    invoke('test_step', {
+      action: `cli_${command}`,
+      report: JSON.stringify([
+        '--id',
+        (await state()).document!.oryc_id,
+        ...args,
+      ]),
+    });
+  const annotate = (...args: string[]) => anchorCommand('annotate', ...args);
+  const show = (...args: string[]) => anchorCommand('show', ...args);
   const check = (condition: boolean, message: string) => {
     if (!condition) throw new Error(message);
     results.push(message);
@@ -57,7 +71,7 @@ export async function verify(plan: Plan) {
         () =>
           !!region() &&
           document
-            .querySelector('.image-annotation-message')
+            .querySelector('.annotation-message')
             ?.textContent?.includes('Generated from the Oryc CLI') === true,
         'annotation sent to the named image',
       );
@@ -716,6 +730,36 @@ export async function verify(plan: Plan) {
         .textContent!.includes('revision 0002'),
       'Replacement discarded old reference extraction results',
     );
+    await annotate(
+      '--page',
+      '3',
+      '--rect',
+      '10,20,30,40',
+      '--message',
+      'Selected PDF region',
+    );
+    await until(
+      () => !!document.querySelector('.oryc-marked-page[data-page-number="3"]'),
+      'CLI marked the PDF rectangle on page three',
+    );
+    await show('--page', '2');
+    await until(
+      () =>
+        document.querySelector<HTMLInputElement>(
+          'input[aria-label="Page number"]',
+        )?.value === '2',
+      'CLI navigated to PDF page two',
+    );
+    check(
+      !!document.querySelector('.oryc-marked-page[data-page-number="3"]'),
+      'Showing a PDF page preserves its existing annotation',
+    );
+    await annotate('--clear');
+    await until(
+      () => !document.querySelector('.oryc-marked-page'),
+      'CLI cleared the PDF highlight',
+    );
+    check(true, 'CLI annotated and cleared a PDF region');
     input('Page number', '5');
     await wait(900);
     await invoke('close_document', { id });
@@ -1563,6 +1607,21 @@ export async function verify(plan: Plan) {
         Math.abs(fittedImage.height - tallSurface.height) < 1,
       'An image that only overflows vertically opens fully visible in Fit image',
     );
+    button('1:1').click();
+    await show('--rect', '5,7000,20,40');
+    await until(() => {
+      const bounds = document
+        .querySelector('.image-overlay')!
+        .getBoundingClientRect();
+      const regionCenter = bounds.top + bounds.height * (7020 / 8192);
+      return (
+        Math.abs(regionCenter - (tallSurface.top + tallSurface.height / 2)) < 4
+      );
+    }, 'CLI centered the image region');
+    check(
+      !document.querySelector('.image-annotation-region'),
+      'Showing an image region adds no highlight',
+    );
 
     await progress('Checking Markdown preview');
     const markdownTarget: Target = {
@@ -1609,6 +1668,24 @@ export async function verify(plan: Plan) {
         !!preview()?.textContent?.includes('<img id="unsafe-markup"'),
       'Markdown keeps raw HTML inert and skips network images',
     );
+    await annotate(
+      '--heading',
+      'Local report',
+      '--message',
+      'Selected Markdown heading',
+    );
+    await until(
+      () =>
+        preview()?.querySelector('.oryc-marked-heading')?.textContent ===
+        'Local report',
+      'CLI marked the Markdown heading',
+    );
+    await annotate('--clear');
+    await until(
+      () => !preview()?.querySelector('.oryc-marked-heading'),
+      'CLI cleared the Markdown highlight',
+    );
+    check(true, 'CLI annotated and cleared a Markdown heading');
     const same = await invoke<string>('open_document', {
       target: markdownTarget,
       root: plan.directory,
@@ -1635,6 +1712,16 @@ export async function verify(plan: Plan) {
           ?.textContent?.includes('```mermaid') === true,
       'original Markdown source',
     );
+    await show('--heading', 'Local report');
+    await until(
+      () => preview()?.querySelector('h1')?.textContent === 'Local report',
+      'CLI located the Markdown heading in Preview mode',
+    );
+    check(
+      !preview()?.querySelector('.oryc-marked-heading'),
+      'Showing a Markdown heading adds no highlight',
+    );
+    markdownButton('Source').click();
     await invoke('test_step', { action: 'markdown_replace', report: null });
     await until(
       () =>

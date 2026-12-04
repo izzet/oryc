@@ -32,6 +32,10 @@
   let displayedSnapshot = $state('');
   let savingCopy = $state(false);
   let running = 0;
+  let sceneRevision = $state(0);
+  let rotation = $state(0);
+  let revealed = '';
+  let navigated = '';
   let timer: ReturnType<typeof setTimeout>;
   let lastView: View | undefined;
   function changed() {
@@ -40,6 +44,7 @@
     count = engine.count;
     canGoBack = engine.canGoBack;
     scale = engine.scale;
+    rotation = engine.rotation;
     clearTimeout(timer);
     timer = setTimeout(() => void save(), 400);
   }
@@ -104,11 +109,13 @@
         return;
       }
       displayedSnapshot = snapshot;
+      sceneRevision++;
       await invoke('acknowledge', {
         id: t.id,
         generation: t.generation,
         snapshot,
         success: true,
+        rendered: { kind: 'pdf', pages: engine.count },
       });
       onerror(t.id, '');
       outline = await engine.outline();
@@ -134,6 +141,31 @@
       const t = doc;
       untrack(() => void load(t));
     }
+  });
+  $effect(() => {
+    const annotation = doc.annotation;
+    if (
+      !sceneRevision ||
+      !displayedSnapshot ||
+      displayedSnapshot !== doc.confirmed ||
+      annotation?.anchor.kind !== 'pdf'
+    )
+      return;
+    const reveal = revealed !== annotation.token;
+    revealed = annotation.token;
+    return engine?.markPage(annotation.anchor, rotation, reveal);
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      !sceneRevision ||
+      displayedSnapshot !== doc.confirmed ||
+      navigation?.anchor.kind !== 'pdf' ||
+      navigation.token === navigated
+    )
+      return;
+    navigated = navigation.token;
+    engine?.showPage(navigation.anchor);
   });
   onMount(() => {
     engine = new Engine(host, changed, (value) => {

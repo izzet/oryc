@@ -8,7 +8,11 @@ use std::{
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if matches!(args.as_slice(), [flag] | [_, flag] if flag == "--help" || flag == "-h")
-        && (args.len() == 1 || matches!(args[0].as_str(), "open" | "list" | "ls" | "annotate"))
+        && (args.len() == 1
+            || matches!(
+                args[0].as_str(),
+                "open" | "list" | "ls" | "annotate" | "focus" | "close"
+            ))
     {
         println!(
             "Oryc — live previews of PDFs, images, and Markdown\n\n\
@@ -17,6 +21,8 @@ fn run() -> Result<()> {
              \x20      oryc open --new-window\n\
              \x20      oryc list [--json]  (alias: ls)\n\
              \x20      oryc annotate --id ID --rect X,Y,WIDTH,HEIGHT [--message TEXT]\n\
+             \x20      oryc focus --id ID\n\
+             \x20      oryc close --id ID\n\
              \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
              \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
              --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
@@ -37,6 +43,12 @@ fn run() -> Result<()> {
     match args {
         [action, rest @ ..] if action == "list" || action == "ls" => return list(rest),
         [action, rest @ ..] if action == "annotate" => return annotate(rest),
+        [action, rest @ ..] if action == "focus" => {
+            return window_action(rest, control::Action::Focus);
+        }
+        [action, rest @ ..] if action == "close" => {
+            return window_action(rest, control::Action::Close);
+        }
         [action, rest @ ..] if action == "open" => {
             args = rest;
             loop {
@@ -262,7 +274,20 @@ fn annotate(mut args: &[String]) -> Result<()> {
         message,
     };
     annotation.validate()?;
-    control::annotate(&control_dir()?, id, annotation)
+    control::send(
+        &control_dir()?,
+        id,
+        control::Action::Annotate { annotation },
+    )
+}
+
+fn window_action(args: &[String], action: control::Action) -> Result<()> {
+    let [flag, id] = args else {
+        bail!("Expected --id ID");
+    };
+    ensure!(flag == "--id", "Expected --id ID");
+    control::validate_id(id)?;
+    control::send(&control_dir()?, id.clone(), action)
 }
 fn main() {
     if let Err(error) = run() {

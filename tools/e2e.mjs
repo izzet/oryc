@@ -211,6 +211,19 @@ try {
     console.log(
       'Named open reused the default window, retired its previous ID, and accepted an immediate annotation.',
     );
+    cli('focus', '--id', 'screenshot');
+    cli('close', '--id', 'screenshot');
+    const closeDeadline = Date.now() + 10000;
+    for (;;) {
+      const remaining = JSON.parse(cli('list', '--json'));
+      if (remaining.length === 1 && remaining[0].id === 'replacement') break;
+      if (Date.now() >= closeDeadline)
+        throw new Error('Closing the named window did not retire its ID');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    console.log(
+      'Focused and closed the named window without closing its sibling.',
+    );
   }
 } finally {
   app.kill();

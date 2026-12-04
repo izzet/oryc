@@ -89,10 +89,25 @@ impl ImageAnnotation {
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct AnnotationRequest {
+pub struct Request {
     pub id: String,
     pub document_id: String,
-    pub annotation: ImageAnnotation,
+    #[serde(flatten)]
+    pub action: Action,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Action {
+    Annotate { annotation: ImageAnnotation },
+    Focus,
+    Close,
+}
+
+pub enum Delivery {
+    Pending,
+    Done,
+    AfterReply(Box<dyn FnOnce()>),
 }
 
 pub fn validate_id(id: &str) -> Result<()> {
@@ -234,9 +249,9 @@ impl Window {
         }
     }
 
-    pub fn handle_annotations(
+    pub fn handle_requests(
         &self,
-        mut handle: impl FnMut(AnnotationRequest) -> Result<bool>,
+        mut handle: impl FnMut(Request) -> Result<Delivery>,
     ) -> Result<()> {
         for entry in fs::read_dir(&self.path)? {
             let entry = entry?;
@@ -251,14 +266,24 @@ impl Window {
             if !live(&path)? {
                 let _ = fs::remove_dir_all(path);
             } else {
-                let result = match handle(request) {
-                    Ok(false) => continue,
-                    Ok(true) => Ok(()),
-                    Err(error) => Err(error.to_string()),
+                let (result, after_reply) = match handle(request) {
+                    Ok(Delivery::Pending) => continue,
+                    Ok(Delivery::Done) => (Ok(()), None),
+                    Ok(Delivery::AfterReply(action)) => (Ok(()), Some(action)),
+                    Err(error) => (Err(error.to_string()), None),
                 };
                 // Consume the request even if the client exits before receiving the reply.
                 let _ = fs::remove_file(path.join(REQUEST));
-                let _ = write(&path.join(REPLY), &result);
+                if write(&path.join(REPLY), &result).is_ok()
+                    && let Some(action) = after_reply
+                {
+                    // Closing the window can remove its request directory.
+                    let deadline = Instant::now() + Duration::from_secs(1);
+                    while Instant::now() < deadline && live(&path).unwrap_or(false) {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    action();
+                }
             }
         }
         Ok(())
@@ -380,7 +405,13 @@ pub fn respond_to_open(
     Ok(opened)
 }
 
-pub fn annotate(root: &Path, id: String, annotation: ImageAnnotation) -> Result<()> {
+pub fn send(root: &Path, id: String, action: Action) -> Result<()> {
+    let timeout = match action {
+        Action::Annotate { .. } => {
+            "Timed out waiting to annotate. Check that the image has finished loading in Oryc."
+        }
+        Action::Focus | Action::Close => "Timed out waiting for the Oryc window to respond",
+    };
     let pending = {
         let _lock = scan_lock(root)?;
         let (path, row) = windows(root)?
@@ -390,19 +421,15 @@ pub fn annotate(root: &Path, id: String, annotation: ImageAnnotation) -> Result<
         let pending = Pending::new(&path)?;
         write(
             &pending.path.path().join(REQUEST),
-            &AnnotationRequest {
+            &Request {
                 id,
                 document_id: row.document_id,
-                annotation,
+                action,
             },
         )?;
         pending
     };
-    pending.wait(
-        Duration::from_secs(10),
-        "Timed out waiting to annotate. Check that the image has finished loading in Oryc.",
-        || Ok(()),
-    )
+    pending.wait(Duration::from_secs(10), timeout, || Ok(()))
 }
 
 #[cfg(test)]

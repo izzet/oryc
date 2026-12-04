@@ -371,32 +371,51 @@ impl App {
         Ok(())
     }
     /// Return false while the first image revision is still being decoded.
-    pub fn annotate(&self, request: control::AnnotationRequest) -> Result<bool> {
+    pub fn annotate(
+        &self,
+        id: &str,
+        document_id: &str,
+        annotation: control::ImageAnnotation,
+    ) -> Result<bool> {
         let _transition = self.transition.lock().unwrap();
-        let doc = self.document(&request.document_id)?;
+        let doc = self.document(document_id)?;
         let mut info = doc.info.lock().unwrap();
-        ensure!(info.oryc_id == request.id, "The Oryc ID has changed");
+        ensure!(info.oryc_id == id, "The Oryc ID has changed");
         ensure!(
             info.format.is_image(),
             "Rectangle annotations require an image"
         );
-        request.annotation.validate()?;
+        annotation.validate()?;
         let Some(size) = info.image_size else {
             return Ok(false);
         };
         ensure!(
-            request.annotation.fits(size),
+            annotation.fits(size),
             "The annotation rectangle is outside the image ({} × {} px)",
             size.width,
             size.height
         );
         info.annotation = Some(control::Highlight {
             token: uuid::Uuid::new_v4().to_string(),
-            rectangle: request.annotation,
+            rectangle: annotation,
         });
         drop(info);
         (self.changed)();
         Ok(true)
+    }
+    pub fn with_open_document<T>(
+        &self,
+        id: &str,
+        document_id: &str,
+        action: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let _transition = self.transition.lock().unwrap();
+        let doc = self.document(document_id)?;
+        ensure!(
+            doc.info.lock().unwrap().oryc_id == id,
+            "The Oryc ID has changed"
+        );
+        Ok(action())
     }
     pub fn dismiss_annotation(&self, id: &str, token: &str) -> Result<()> {
         let doc = self.document(id)?;

@@ -3103,6 +3103,7 @@ dependencies = [
 name = "oryc-desktop"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "oryc-core",
  "serde",
  "serde_json",

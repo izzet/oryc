@@ -230,6 +230,46 @@ fn focus_main(app: &tauri::AppHandle) {
         let _ = window.set_focus();
     }
 }
+#[cfg(windows)]
+fn control_request(
+    app: &tauri::AppHandle,
+    service: &Service,
+    request: control::Request,
+) -> anyhow::Result<control::Delivery> {
+    use control::{Action, Delivery};
+    let control::Request {
+        id,
+        document_id,
+        action,
+    } = request;
+    match action {
+        Action::Annotate { annotation } => {
+            Ok(if service.annotate(&id, &document_id, annotation)? {
+                Delivery::Done
+            } else {
+                Delivery::Pending
+            })
+        }
+        Action::Focus | Action::Close => {
+            use anyhow::Context;
+            let window = app
+                .get_webview_window("main")
+                .context("The Oryc window was closed")?;
+            if matches!(action, Action::Focus) {
+                service.with_open_document(&id, &document_id, || {
+                    window.unminimize()?;
+                    window.set_focus()
+                })??;
+                return Ok(Delivery::Done);
+            }
+            service.with_open_document(&id, &document_id, || ())?;
+            let service = service.clone();
+            Ok(Delivery::AfterReply(Box::new(move || {
+                let _ = service.with_open_document(&id, &document_id, || window.close());
+            })))
+        }
+    }
+}
 fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
     let Some(service) = app.try_state::<Service>() else {
         return;
@@ -389,6 +429,7 @@ fn main() {
                     let window = Arc::new(window);
                     service.enable_control(window.clone());
                     let service = Arc::downgrade(&service);
+                    let handle = app.handle().clone();
                     tauri::async_runtime::spawn(async move {
                         let mut interval =
                             tokio::time::interval(std::time::Duration::from_millis(100));
@@ -398,7 +439,9 @@ fn main() {
                             let Some(service) = service.upgrade() else {
                                 break;
                             };
-                            let _ = window.handle_annotations(|request| service.annotate(request));
+                            let _ = window.handle_requests(|request| {
+                                control_request(&handle, &service, request)
+                            });
                         }
                     });
                 }

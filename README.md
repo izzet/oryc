@@ -55,6 +55,8 @@ oryc open --new-window --id failed-payment "C:\scratch\failed.png"
 oryc list
 oryc ls --json
 oryc annotate --id failed-payment --rect '120,80,300,160' --message 'Payment failed here'
+oryc focus --id failed-payment
+oryc close --id failed-payment
 ```
 
 Each open document has an Oryc ID. Choose one with `open --id` or discover the

@@ -76,6 +76,24 @@ oryc annotate --id notes --heading 'Setup' --message 'Start here'
 oryc annotate --id paper --clear
 ```
 
+Use `show` to navigate using the same locations while keeping any existing
+highlight in place.
+
+```powershell
+oryc show --id paper --page 4
+oryc show --id notes --heading 'Setup'
+oryc show --id failed-payment --rect '120,80,300,160'
+```
+
+`inspect` reports the current document status and its last rendered revision.
+`wait --ready` waits for the first rendered preview. If a rebuild fails after
+that, `inspect` reports the error alongside the previous rendered revision.
+
+```powershell
+oryc inspect --id paper --json
+oryc wait --id paper --ready --timeout 30
+```
+
 ```powershell
 npx skills add izzet/oryc --skill oryc -g
 ```

@@ -35,6 +35,7 @@
   let sceneRevision = $state(0);
   let rotation = $state(0);
   let revealed = '';
+  let navigated = '';
   let timer: ReturnType<typeof setTimeout>;
   let lastView: View | undefined;
   function changed() {
@@ -153,6 +154,18 @@
     const reveal = revealed !== annotation.token;
     revealed = annotation.token;
     return engine?.markPage(annotation.anchor, rotation, reveal);
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      !sceneRevision ||
+      displayedSnapshot !== doc.confirmed ||
+      navigation?.anchor.kind !== 'pdf' ||
+      navigation.token === navigated
+    )
+      return;
+    navigated = navigation.token;
+    engine?.showPage(navigation.anchor);
   });
   onMount(() => {
     engine = new Engine(host, changed, (value) => {

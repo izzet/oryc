@@ -1,6 +1,6 @@
 //! Per-user desktop command exchange. OS file locks distinguish live windows
 //! and waiting clients from entries left behind by a crashed process.
-use crate::Target;
+use crate::{DocumentFormat, DocumentStatus, Target};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -31,6 +31,18 @@ pub struct OpenRequest {
 pub struct OpenDocument {
     pub id: String,
     pub target: Target,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Inspection {
+    pub id: String,
+    pub target: Target,
+    pub format: DocumentFormat,
+    pub status: DocumentStatus,
+    pub detail: String,
+    pub ready: bool,
+    pub rendered_revision: Option<u64>,
+    pub rendered: Option<Rendered>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -81,6 +93,12 @@ pub struct Highlight {
     pub token: String,
     #[serde(flatten)]
     pub annotation: Annotation,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Navigation {
+    pub token: String,
+    pub anchor: Anchor,
 }
 
 impl Annotation {
@@ -173,6 +191,9 @@ pub struct Request {
 pub enum Action {
     Annotate { annotation: Annotation },
     ClearAnnotation,
+    Show { anchor: Anchor },
+    Inspect,
+    Wait { timeout_seconds: u64 },
     Focus,
     Close,
 }
@@ -180,6 +201,7 @@ pub enum Action {
 pub enum Delivery {
     Pending,
     Done,
+    Inspection(Inspection),
     AfterReply(Box<dyn FnOnce()>),
 }
 
@@ -341,8 +363,9 @@ impl Window {
             } else {
                 let (result, after_reply) = match handle(request) {
                     Ok(Delivery::Pending) => continue,
-                    Ok(Delivery::Done) => (Ok(()), None),
-                    Ok(Delivery::AfterReply(action)) => (Ok(()), Some(action)),
+                    Ok(Delivery::Done) => (Ok(None), None),
+                    Ok(Delivery::Inspection(state)) => (Ok(Some(state)), None),
+                    Ok(Delivery::AfterReply(action)) => (Ok(None), Some(action)),
                     Err(error) => (Err(error.to_string()), None),
                 };
                 // Consume the request even if the client exits before receiving the reply.
@@ -421,17 +444,17 @@ impl Pending {
         )
     }
 
-    fn wait(
+    fn wait<T: DeserializeOwned>(
         &self,
         timeout: Duration,
         timeout_message: &str,
         mut check: impl FnMut() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<T> {
         let deadline = Instant::now() + timeout;
         let reply = self.path.path().join(REPLY);
         loop {
             let status = check();
-            if let Some(result) = read_optional::<Result<(), String>>(&reply)? {
+            if let Some(result) = read_optional::<Result<T, String>>(&reply)? {
                 return result.map_err(anyhow::Error::msg);
             }
             ensure!(self.path.path().is_dir(), "The Oryc request was closed");
@@ -478,13 +501,22 @@ pub fn respond_to_open(
     Ok(opened)
 }
 
-pub fn send(root: &Path, id: String, action: Action) -> Result<()> {
-    let timeout = match action {
-        Action::Annotate { .. } => {
-            "Timed out waiting to annotate. Check that the document has finished loading in Oryc."
-        }
-        Action::ClearAnnotation | Action::Focus | Action::Close => {
-            "Timed out waiting for the Oryc window to respond"
+pub fn send(root: &Path, id: String, action: Action) -> Result<Option<Inspection>> {
+    let (seconds, timeout) = match action {
+        Action::Annotate { .. } => (
+            10,
+            "Timed out waiting to annotate. Check that the document has finished loading in Oryc.",
+        ),
+        Action::Show { .. } => (
+            10,
+            "Timed out waiting to show the location. Check that the document has finished loading in Oryc.",
+        ),
+        Action::Wait { timeout_seconds } => (
+            timeout_seconds,
+            "Timed out waiting for Oryc to render the document",
+        ),
+        Action::ClearAnnotation | Action::Focus | Action::Close | Action::Inspect => {
+            (10, "Timed out waiting for the Oryc window to respond")
         }
     };
     let pending = {
@@ -504,7 +536,7 @@ pub fn send(root: &Path, id: String, action: Action) -> Result<()> {
         )?;
         pending
     };
-    pending.wait(Duration::from_secs(10), timeout, || Ok(()))
+    pending.wait(Duration::from_secs(seconds), timeout, || Ok(()))
 }
 
 #[cfg(test)]

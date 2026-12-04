@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { DocumentInfo, ImageView, ImageZoomMode } from '../../lib/types';
   import {
@@ -9,6 +9,7 @@
     type Pixel,
   } from '../../lib/image/pixels';
   import {
+    frameRectangle,
     initialView,
     initialViewFor,
     panBy,
@@ -62,6 +63,7 @@
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
   let dirty = false;
+  let navigated = '';
   let pendingSample: Point | undefined;
   let sampleFrame: number | undefined;
   let gesture:
@@ -125,17 +127,7 @@
       if (!isCurrent()) return;
       candidate = await decodeImage(bytes, t.format);
       if (!isCurrent()) return;
-      await invoke('acknowledge', {
-        ...args,
-        generation: t.generation,
-        success: true,
-        rendered: {
-          kind: 'image',
-          size: { width: candidate.width, height: candidate.height },
-        },
-      });
-      leased = false;
-      if (!isCurrent()) return;
+      const size = { width: candidate.width, height: candidate.height };
       if (
         candidate.width !== bitmap?.width ||
         candidate.height !== bitmap?.height
@@ -147,6 +139,15 @@
       hover = undefined;
       imageBytes = bytes.byteLength;
       displayedSnapshot = snapshot;
+      await tick();
+      if (!isCurrent()) return;
+      await invoke('acknowledge', {
+        ...args,
+        generation: t.generation,
+        success: true,
+        rendered: { kind: 'image', size },
+      });
+      leased = false;
     } catch (error) {
       if (isCurrent()) {
         if (leased) {
@@ -176,6 +177,21 @@
   $effect.pre(() => {
     if (!view && bitmap && viewport.width > 0 && viewport.height > 0)
       view = initialViewFor(bitmap, viewport, dpr);
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      navigation?.anchor.kind !== 'image' ||
+      navigation.token === navigated ||
+      !bitmap ||
+      !transform ||
+      displayedSnapshot !== doc.confirmed
+    )
+      return;
+    navigated = navigation.token;
+    moveView(
+      frameRectangle(bitmap, viewport, transform, navigation.anchor.rect, dpr),
+    );
   });
 
   $effect(() => {

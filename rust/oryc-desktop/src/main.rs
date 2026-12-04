@@ -254,6 +254,18 @@ fn control_request(
             service.clear_annotation(&id, &document_id)?;
             Ok(Delivery::Done)
         }
+        Action::Show { anchor } => Ok(if service.show(&id, &document_id, anchor)? {
+            Delivery::Done
+        } else {
+            Delivery::Pending
+        }),
+        Action::Inspect | Action::Wait { .. } => {
+            let inspection = service.inspect(&id, &document_id)?;
+            if matches!(action, Action::Wait { .. }) && !inspection.ready {
+                return Ok(Delivery::Pending);
+            }
+            Ok(Delivery::Inspection(inspection))
+        }
         Action::Focus | Action::Close => {
             use anyhow::Context;
             let window = app

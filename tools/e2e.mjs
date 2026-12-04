@@ -207,7 +207,34 @@ try {
         'CLI open did not replace the default window document and retire its ID',
       );
     }
+    const rendered = JSON.parse(
+      cli('wait', '--id', 'replacement', '--ready', '--json'),
+    );
+    const inspected = JSON.parse(
+      cli('inspect', '--id', 'replacement', '--json'),
+    );
+    if (
+      !rendered.ready ||
+      rendered.rendered_revision !== 1 ||
+      inspected.rendered_revision !== rendered.rendered_revision ||
+      inspected.rendered?.size?.width !== 48
+    ) {
+      throw new Error(
+        'Expected inspection and wait to return the rendered image revision',
+      );
+    }
     cli('annotate', '--id', 'replacement', '--rect', '1,1,8,8');
+    copyFileSync(`${directory}/launch screenshot.png`, `${directory}/live.png`);
+    const revisionDeadline = Date.now() + 10000;
+    for (;;) {
+      const state = JSON.parse(cli('inspect', '--id', 'replacement', '--json'));
+      if (state.rendered_revision === 2) break;
+      if (Date.now() >= revisionDeadline)
+        throw new Error(
+          'Inspection did not observe the second rendered revision',
+        );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     console.log(
       'Named open reused the default window, retired its previous ID, and accepted an immediate annotation.',
     );
@@ -223,6 +250,21 @@ try {
     }
     console.log(
       'Focused and closed the named window without closing its sibling.',
+    );
+    cli('open', '--id', 'pending', `${directory}/pending.png`);
+    try {
+      cli('wait', '--id', 'pending', '--ready', '--timeout', '1');
+      throw new Error('Wait succeeded before a preview rendered');
+    } catch (error) {
+      if (
+        !String(error).includes(
+          'Timed out waiting for Oryc to render the document',
+        )
+      )
+        throw error;
+    }
+    console.log(
+      'Inspected rendered revisions and verified the readiness timeout.',
     );
   }
 } finally {

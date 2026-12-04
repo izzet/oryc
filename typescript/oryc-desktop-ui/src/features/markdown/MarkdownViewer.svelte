@@ -106,6 +106,11 @@
       const html = parser.renderMarkdown(text);
       const outline = document.createElement('template');
       outline.innerHTML = html;
+      const at = display ? fraction() : (t.view.markdown?.fraction ?? 0);
+      display = { html, text, snapshot };
+      await tick();
+      if (!isCurrent()) return;
+      restore(at);
       await invoke('acknowledge', {
         ...args,
         generation: t.generation,
@@ -118,11 +123,6 @@
         },
       });
       leased = false;
-      if (!isCurrent()) return;
-      const at = display ? fraction() : (t.view.markdown?.fraction ?? 0);
-      display = { html, text, snapshot };
-      await tick();
-      if (isCurrent()) restore(at);
     } catch (error) {
       if (isCurrent()) {
         if (leased) {

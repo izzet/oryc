@@ -22,7 +22,9 @@ oryc open --new-window --id chart 'C:\scratch\chart.png'
 oryc annotate --id chart --rect '120,80,300,160' --message 'The legend overlaps the plot'
 ```
 
-Annotations are temporary and limited to PNG, JPEG, and WebP. A new annotation replaces the previous highlight in the same view. If the file is replaced in the window, use `oryc list --json` to find the current ID.
+Use `oryc wait --id chart --ready` before reporting that a preview rendered. Use `oryc inspect --id chart --json` for status and rendered revision. If the file is replaced in the window, use `oryc list --json` to find the current ID.
+
+PDF anchors use `--page N` with an optional `--rect` in percentages of the unrotated page. Markdown anchors use `--heading "Exact heading text"`. Use the same anchors with `oryc show --id ID` to navigate, or use `oryc annotate --id ID --clear` to remove the temporary highlight. Use `oryc focus --id ID` or `oryc close --id ID` when the user wants a specific window focused or closed.
 
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 

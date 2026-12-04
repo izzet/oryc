@@ -320,6 +320,7 @@ impl App {
                 revision: 0,
                 snapshot: None,
                 confirmed: None,
+                rendered_revision: None,
                 rendered: None,
                 annotation: None,
                 navigation: None,
@@ -419,6 +420,22 @@ impl App {
             doc.info.lock().unwrap().annotation = None;
             (self.changed)();
             Ok(())
+        })?
+    }
+    pub fn inspect(&self, id: &str, document_id: &str) -> Result<control::Inspection> {
+        self.with_open_document(id, document_id, || {
+            let doc = self.document(document_id)?;
+            let info = doc.info.lock().unwrap();
+            Ok(control::Inspection {
+                id: info.oryc_id.clone(),
+                target: info.target.clone(),
+                format: info.format,
+                status: info.status,
+                detail: info.detail.clone(),
+                ready: info.rendered_revision.is_some(),
+                rendered_revision: info.rendered_revision,
+                rendered: info.rendered.clone(),
+            })
         })?
     }
     pub fn with_open_document<T>(
@@ -651,6 +668,7 @@ impl App {
         let first_render = info.confirmed.is_none();
         if success {
             if info.confirmed.as_deref() != Some(snapshot) {
+                info.rendered_revision = Some(info.rendered_revision.unwrap_or_default() + 1);
                 info.rendered = rendered;
                 info.annotation = None;
                 info.navigation = None;

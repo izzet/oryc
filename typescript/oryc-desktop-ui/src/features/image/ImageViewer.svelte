@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { DocumentInfo, ImageView, ImageZoomMode } from '../../lib/types';
   import {
@@ -127,17 +127,7 @@
       if (!isCurrent()) return;
       candidate = await decodeImage(bytes, t.format);
       if (!isCurrent()) return;
-      await invoke('acknowledge', {
-        ...args,
-        generation: t.generation,
-        success: true,
-        rendered: {
-          kind: 'image',
-          size: { width: candidate.width, height: candidate.height },
-        },
-      });
-      leased = false;
-      if (!isCurrent()) return;
+      const size = { width: candidate.width, height: candidate.height };
       if (
         candidate.width !== bitmap?.width ||
         candidate.height !== bitmap?.height
@@ -149,6 +139,15 @@
       hover = undefined;
       imageBytes = bytes.byteLength;
       displayedSnapshot = snapshot;
+      await tick();
+      if (!isCurrent()) return;
+      await invoke('acknowledge', {
+        ...args,
+        generation: t.generation,
+        success: true,
+        rendered: { kind: 'image', size },
+      });
+      leased = false;
     } catch (error) {
       if (isCurrent()) {
         if (leased) {

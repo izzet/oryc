@@ -306,15 +306,38 @@ impl Pending {
             .into())
     }
 
-    pub fn wait(&self, timeout_message: &str) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(10);
+    pub fn wait_for_open(&self, mut desktop: std::process::Child) -> Result<()> {
+        self.wait(
+            Duration::from_secs(30),
+            "Timed out waiting for the Oryc desktop to acknowledge the open request",
+            || {
+                if let Some(status) = desktop.try_wait()? {
+                    // The single-instance launcher can exit after forwarding to a live window.
+                    ensure!(
+                        status.success(),
+                        "Oryc desktop exited before acknowledging the open request ({status})"
+                    );
+                }
+                Ok(())
+            },
+        )
+    }
+
+    fn wait(
+        &self,
+        timeout: Duration,
+        timeout_message: &str,
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        let deadline = Instant::now() + timeout;
+        let reply = self.path.path().join(REPLY);
         loop {
-            if let Some(result) =
-                read_optional::<Result<(), String>>(&self.path.path().join(REPLY))?
-            {
+            let status = check();
+            if let Some(result) = read_optional::<Result<(), String>>(&reply)? {
                 return result.map_err(anyhow::Error::msg);
             }
             ensure!(self.path.path().is_dir(), "The Oryc request was closed");
+            status?;
             ensure!(Instant::now() < deadline, "{timeout_message}");
             thread::sleep(Duration::from_millis(40));
         }
@@ -375,8 +398,11 @@ pub fn annotate(root: &Path, id: String, annotation: ImageAnnotation) -> Result<
         )?;
         pending
     };
-    pending
-        .wait("Timed out waiting to annotate. Check that the image has finished loading in Oryc.")
+    pending.wait(
+        Duration::from_secs(10),
+        "Timed out waiting to annotate. Check that the image has finished loading in Oryc.",
+        || Ok(()),
+    )
 }
 
 #[cfg(test)]

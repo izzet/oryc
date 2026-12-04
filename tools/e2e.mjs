@@ -164,7 +164,7 @@ try {
     const cli = (...args) => {
       const result = spawnSync(launcher, args, {
         encoding: 'utf8',
-        timeout: 15000,
+        timeout: 40000,
         windowsHide: true,
         env: {
           ...process.env,

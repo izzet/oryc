@@ -163,11 +163,11 @@ fn run() -> Result<()> {
         detach_launcher_handles();
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    command
+    let desktop = command
         .spawn()
         .context("Could not launch the Oryc desktop application")?;
     if let Some(pending) = pending {
-        pending.wait("Timed out waiting for Oryc to open the document. Check that the desktop app is up to date.")?;
+        pending.wait_for_open(desktop)?;
     }
     Ok(())
 }

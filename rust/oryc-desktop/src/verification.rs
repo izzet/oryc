@@ -57,9 +57,9 @@ pub fn test_plan() -> Option<Plan> {
 }
 
 #[tauri::command]
-pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
+pub async fn test_step(action: String, report: Option<String>) -> Result<(), String> {
     #[cfg(feature = "e2e")]
-    {
+    return tauri::async_runtime::spawn_blocking(move || {
         use std::{io::Write, path::PathBuf};
         let directory =
             PathBuf::from(std::env::var_os("ORYC_TEST_DATA_DIR").ok_or("No test directory")?);
@@ -156,7 +156,9 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
             _ => return Err("Unknown verification action".into()),
         }
         Ok(())
-    }
+    })
+    .await
+    .map_err(|error| error.to_string())?;
     #[cfg(not(feature = "e2e"))]
     {
         let _ = (action, report);

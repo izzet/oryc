@@ -75,10 +75,17 @@ pub fn test_step(action: String, report: Option<String>) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
             #[cfg(windows)]
             "launch" => {
-                std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+                let desktop = std::env::current_exe().map_err(|e| e.to_string())?;
+                let status = std::process::Command::new(desktop.with_file_name("oryc.exe"))
+                    .env("ORYC_DESKTOP_PATH", &desktop)
+                    .arg("open")
                     .arg(crate::NEW_WINDOW)
-                    .spawn()
+                    .arg(directory.join("launch screenshot.png"))
+                    .status()
                     .map_err(|e| e.to_string())?;
+                if !status.success() {
+                    return Err(format!("Oryc launcher failed: {status}"));
+                }
             }
             "report" => {
                 let mut value: serde_json::Value =

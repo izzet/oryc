@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+use oryc_core::launch::NEW_WINDOW;
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
@@ -11,8 +13,6 @@ mod verification;
 
 type Service = Arc<Core>;
 const OPEN_RECENT: &str = "--open-recent";
-#[cfg(windows)]
-const NEW_WINDOW: &str = "--new-window";
 #[tauri::command]
 fn release_snapshot(
     id: String,

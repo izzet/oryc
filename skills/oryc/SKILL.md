@@ -8,10 +8,12 @@ description: Open PDF, PNG, JPEG, WebP, or Markdown artifacts in the user's Oryc
 Find the exact artifact the user wants opened. Run the Oryc launcher from the user's Windows machine. Quote each path as a single argument.
 
 ```powershell
-oryc 'C:\scratch\chart.png'
-oryc --remote devbox '/work/output/paper.pdf'
-oryc --remote devbox '/work/docs/report.md' --root '/work'
+oryc open 'C:\scratch\chart.png'
+oryc open --remote devbox '/work/output/paper.pdf'
+oryc open --remote devbox '/work/docs/report.md' --root '/work'
 ```
+
+When the user wants separate windows, run `oryc open --new-window <path>` once per file. A regular open reuses the main window. If an older launcher does not list `open` in `oryc --help`, it accepts a path directly for regular opens.
 
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 

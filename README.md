@@ -17,8 +17,15 @@ oryc devbox:/project/docs/report.md --root /project
 ```
 
 On Windows, regular launches reuse the main Oryc window when it is open.
-To start a separate viewer, right-click Oryc on the taskbar and choose
-**Tasks → New window**.
+Use `oryc open --new-window` to start a separate viewer, optionally with a file.
+The taskbar also offers **Tasks → New window**.
+
+```powershell
+oryc open "C:\papers\main.pdf"
+oryc open --new-window "C:\scratch\screenshot.png"
+oryc open --new-window --remote devbox /work/output/chart.png
+```
+
 `oryc.exe` is the console launcher.
 Keep the launcher beside the graphical executable, `oryc-desktop.exe`.
 Credentials and host-key decisions appear in the app. No remote daemon or filesystem mount is required.

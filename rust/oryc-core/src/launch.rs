@@ -2,6 +2,8 @@ use crate::Target;
 use anyhow::{Result, ensure};
 use std::path::Path;
 
+pub const NEW_WINDOW: &str = "--new-window";
+
 pub fn parse(value: &str, cwd: &Path) -> Result<Target> {
     ensure!(
         !value.contains(['\0', '\n', '\r']),

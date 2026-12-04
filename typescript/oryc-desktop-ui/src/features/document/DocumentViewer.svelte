@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DocumentInfo } from '../../lib/types';
+  import { invoke } from '@tauri-apps/api/core';
   import Reader from '../reader/Reader.svelte';
   import ImageViewer from '../image/ImageViewer.svelte';
   import MarkdownViewer from '../markdown/MarkdownViewer.svelte';
@@ -25,6 +26,13 @@
     else if (doc.format === 'markdown') await markdown?.save();
     else await image?.save();
   }
+  async function dismissAnnotation(id: string, token: string) {
+    try {
+      await invoke('dismiss_annotation', { id, token });
+    } catch (error) {
+      onerror(id, String(error));
+    }
+  }
 </script>
 
 {#if doc.format === 'pdf'}
@@ -44,4 +52,15 @@
       bind:this={image}
     />
   {/key}
+{/if}
+{#if doc.annotation}
+  {@const annotation = doc.annotation}
+  <div class="annotation-message" aria-label="Annotation">
+    <span role="status">{annotation.message || 'Annotation'}</span>
+    <button
+      aria-label="Dismiss annotation"
+      title="Dismiss annotation"
+      onclick={() => void dismissAnnotation(doc.id, annotation.token)}>×</button
+    >
+  </div>
 {/if}

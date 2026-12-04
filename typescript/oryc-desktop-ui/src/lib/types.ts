@@ -49,8 +49,20 @@ export type DocumentStatus =
   | 'disconnected'
   | 'unavailable'
   | 'invalid';
+export interface Rectangle {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export type Anchor =
+  | { kind: 'image'; rect: Rectangle }
+  | { kind: 'pdf'; page: number; rect: Rectangle | null }
+  | { kind: 'markdown'; heading: string };
+
 export interface DocumentInfo {
   id: string;
+  oryc_id: string;
   target: Target;
   name: string;
   format: DocumentFormat;
@@ -62,12 +74,10 @@ export interface DocumentInfo {
   confirmed: string | null;
   annotation: {
     token: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
+    anchor: Anchor;
     message: string | null;
   } | null;
+  navigation: { token: string; anchor: Anchor } | null;
   view: View;
   asset_root: string | null;
 }

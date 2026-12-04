@@ -55,6 +55,8 @@ oryc open --new-window --id failed-payment "C:\scratch\failed.png"
 oryc list
 oryc ls --json
 oryc annotate --id failed-payment --rect '120,80,300,160' --message 'Payment failed here'
+oryc focus --id failed-payment
+oryc close --id failed-payment
 ```
 
 Each open document has an Oryc ID. Choose one with `open --id` or discover the
@@ -62,9 +64,35 @@ generated ID with `list` (`ls`). IDs are case-sensitive and expire when the
 document closes or is replaced. Opening a second copy with `--new-window` gives
 it an independent ID.
 
-An annotation highlights one region of a PNG, JPEG, or WebP in source pixels
-from the top-left. A new highlight replaces the previous one in that window.
-Dismiss it in the viewer, or let it clear when a new image revision renders.
+An annotation highlights one image region, PDF page or region, or Markdown
+heading. Image rectangles use source pixels from the top-left. With `--page`,
+rectangles use percentages of the unrotated PDF page from the top-left.
+Markdown headings use exact visible text. A new highlight replaces the previous
+one in that window and clears when a new revision renders.
+
+```powershell
+oryc annotate --id paper --page 4 --rect '10,20,40,15' --message 'Check this figure'
+oryc annotate --id notes --heading 'Setup' --message 'Start here'
+oryc annotate --id paper --clear
+```
+
+Use `show` to navigate using the same locations while keeping any existing
+highlight in place.
+
+```powershell
+oryc show --id paper --page 4
+oryc show --id notes --heading 'Setup'
+oryc show --id failed-payment --rect '120,80,300,160'
+```
+
+`inspect` reports the current document status and its last rendered revision.
+`wait --ready` waits for the first rendered preview. If a rebuild fails after
+that, `inspect` reports the error alongside the previous rendered revision.
+
+```powershell
+oryc inspect --id paper --json
+oryc wait --id paper --ready --timeout 30
+```
 
 ```powershell
 npx skills add izzet/oryc --skill oryc -g

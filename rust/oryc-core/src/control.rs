@@ -1,6 +1,6 @@
 //! Per-user desktop command exchange. OS file locks distinguish live windows
 //! and waiting clients from entries left behind by a crashed process.
-use crate::Target;
+use crate::{DocumentFormat, DocumentStatus, Target};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -33,6 +33,18 @@ pub struct OpenDocument {
     pub target: Target,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Inspection {
+    pub id: String,
+    pub target: Target,
+    pub format: DocumentFormat,
+    pub status: DocumentStatus,
+    pub detail: String,
+    pub ready: bool,
+    pub rendered_revision: Option<u64>,
+    pub rendered: Option<Rendered>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct RegisteredDocument {
     #[serde(flatten)]
@@ -41,17 +53,38 @@ struct RegisteredDocument {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct ImageSize {
+pub struct Size {
     pub width: u32,
     pub height: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ImageAnnotation {
+pub struct Rectangle {
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Anchor {
+    Image { rect: Rectangle },
+    Pdf { page: u32, rect: Option<Rectangle> },
+    Markdown { heading: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Rendered {
+    Image { size: Size },
+    Pdf { pages: u32 },
+    Markdown { headings: Vec<String> },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Annotation {
+    pub anchor: Anchor,
     pub message: Option<String>,
 }
 
@@ -59,28 +92,35 @@ pub struct ImageAnnotation {
 pub struct Highlight {
     pub token: String,
     #[serde(flatten)]
-    pub rectangle: ImageAnnotation,
+    pub annotation: Annotation,
 }
 
-impl ImageAnnotation {
+#[derive(Clone, Debug, Serialize)]
+pub struct Navigation {
+    pub token: String,
+    pub anchor: Anchor,
+}
+
+impl Annotation {
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            self.width > 0 && self.height > 0,
-            "Rectangle dimensions must be positive"
-        );
         ensure!(
             self.message
                 .as_ref()
                 .is_none_or(|message| message.len() <= 1000),
             "Annotation messages must be at most 1000 bytes"
         );
-        Ok(())
+        self.anchor.validate()
     }
+}
 
-    pub fn fits(&self, size: ImageSize) -> bool {
-        self.x
-            .checked_add(self.width)
-            .is_some_and(|right| right <= size.width)
+impl Rectangle {
+    fn fits(&self, size: Size) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self
+                .x
+                .checked_add(self.width)
+                .is_some_and(|right| right <= size.width)
             && self
                 .y
                 .checked_add(self.height)
@@ -88,11 +128,81 @@ impl ImageAnnotation {
     }
 }
 
+impl Anchor {
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Image { rect } => ensure!(
+                rect.width > 0 && rect.height > 0,
+                "Rectangle dimensions must be positive"
+            ),
+            Self::Pdf { page, rect } => {
+                ensure!(*page > 0, "PDF pages start at 1");
+                ensure!(
+                    rect.as_ref().is_none_or(|rect| rect.fits(Size {
+                        width: 100,
+                        height: 100
+                    })),
+                    "Use a rectangle inside the PDF page (0–100 percent)"
+                );
+            }
+            Self::Markdown { heading } => ensure!(
+                !heading.trim().is_empty(),
+                "Provide the visible Markdown heading text"
+            ),
+        }
+        Ok(())
+    }
+
+    pub fn validate_rendered(&self, rendered: &Rendered) -> Result<()> {
+        match (self, rendered) {
+            (Self::Image { rect }, Rendered::Image { size }) => ensure!(
+                rect.fits(*size),
+                "The annotation rectangle is outside the image ({} × {} px)",
+                size.width,
+                size.height
+            ),
+            (Self::Pdf { page, .. }, Rendered::Pdf { pages }) => {
+                ensure!(page <= pages, "The PDF has {pages} pages")
+            }
+            (Self::Markdown { heading }, Rendered::Markdown { headings }) => {
+                let count = headings.iter().filter(|text| *text == heading).count();
+                ensure!(count > 0, "No Markdown heading matches '{heading}'");
+                ensure!(
+                    count == 1,
+                    "More than one Markdown heading matches '{heading}'"
+                );
+            }
+            _ => anyhow::bail!("The supplied anchor does not match the document format"),
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
-pub struct AnnotationRequest {
+pub struct Request {
     pub id: String,
     pub document_id: String,
-    pub annotation: ImageAnnotation,
+    #[serde(flatten)]
+    pub action: Action,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Action {
+    Annotate { annotation: Annotation },
+    ClearAnnotation,
+    Show { anchor: Anchor },
+    Inspect,
+    Wait { timeout_seconds: u64 },
+    Focus,
+    Close,
+}
+
+pub enum Delivery {
+    Pending,
+    Done,
+    Inspection(Inspection),
+    AfterReply(Box<dyn FnOnce()>),
 }
 
 pub fn validate_id(id: &str) -> Result<()> {
@@ -234,9 +344,9 @@ impl Window {
         }
     }
 
-    pub fn handle_annotations(
+    pub fn handle_requests(
         &self,
-        mut handle: impl FnMut(AnnotationRequest) -> Result<bool>,
+        mut handle: impl FnMut(Request) -> Result<Delivery>,
     ) -> Result<()> {
         for entry in fs::read_dir(&self.path)? {
             let entry = entry?;
@@ -251,14 +361,25 @@ impl Window {
             if !live(&path)? {
                 let _ = fs::remove_dir_all(path);
             } else {
-                let result = match handle(request) {
-                    Ok(false) => continue,
-                    Ok(true) => Ok(()),
-                    Err(error) => Err(error.to_string()),
+                let (result, after_reply) = match handle(request) {
+                    Ok(Delivery::Pending) => continue,
+                    Ok(Delivery::Done) => (Ok(None), None),
+                    Ok(Delivery::Inspection(state)) => (Ok(Some(state)), None),
+                    Ok(Delivery::AfterReply(action)) => (Ok(None), Some(action)),
+                    Err(error) => (Err(error.to_string()), None),
                 };
                 // Consume the request even if the client exits before receiving the reply.
                 let _ = fs::remove_file(path.join(REQUEST));
-                let _ = write(&path.join(REPLY), &result);
+                if write(&path.join(REPLY), &result).is_ok()
+                    && let Some(action) = after_reply
+                {
+                    // Closing the window can remove its request directory.
+                    let deadline = Instant::now() + Duration::from_secs(1);
+                    while Instant::now() < deadline && live(&path).unwrap_or(false) {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    action();
+                }
             }
         }
         Ok(())
@@ -323,17 +444,17 @@ impl Pending {
         )
     }
 
-    fn wait(
+    fn wait<T: DeserializeOwned>(
         &self,
         timeout: Duration,
         timeout_message: &str,
         mut check: impl FnMut() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<T> {
         let deadline = Instant::now() + timeout;
         let reply = self.path.path().join(REPLY);
         loop {
             let status = check();
-            if let Some(result) = read_optional::<Result<(), String>>(&reply)? {
+            if let Some(result) = read_optional::<Result<T, String>>(&reply)? {
                 return result.map_err(anyhow::Error::msg);
             }
             ensure!(self.path.path().is_dir(), "The Oryc request was closed");
@@ -380,7 +501,24 @@ pub fn respond_to_open(
     Ok(opened)
 }
 
-pub fn annotate(root: &Path, id: String, annotation: ImageAnnotation) -> Result<()> {
+pub fn send(root: &Path, id: String, action: Action) -> Result<Option<Inspection>> {
+    let (seconds, timeout) = match action {
+        Action::Annotate { .. } => (
+            10,
+            "Timed out waiting to annotate. Check that the document has finished loading in Oryc.",
+        ),
+        Action::Show { .. } => (
+            10,
+            "Timed out waiting to show the location. Check that the document has finished loading in Oryc.",
+        ),
+        Action::Wait { timeout_seconds } => (
+            timeout_seconds,
+            "Timed out waiting for Oryc to render the document",
+        ),
+        Action::ClearAnnotation | Action::Focus | Action::Close | Action::Inspect => {
+            (10, "Timed out waiting for the Oryc window to respond")
+        }
+    };
     let pending = {
         let _lock = scan_lock(root)?;
         let (path, row) = windows(root)?
@@ -390,19 +528,15 @@ pub fn annotate(root: &Path, id: String, annotation: ImageAnnotation) -> Result<
         let pending = Pending::new(&path)?;
         write(
             &pending.path.path().join(REQUEST),
-            &AnnotationRequest {
+            &Request {
                 id,
                 document_id: row.document_id,
-                annotation,
+                action,
             },
         )?;
         pending
     };
-    pending.wait(
-        Duration::from_secs(10),
-        "Timed out waiting to annotate. Check that the image has finished loading in Oryc.",
-        || Ok(()),
-    )
+    pending.wait(Duration::from_secs(seconds), timeout, || Ok(()))
 }
 
 #[cfg(test)]

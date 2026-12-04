@@ -12,7 +12,7 @@ import {
 } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import type { View } from '../types';
+import type { Anchor, View } from '../types';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
 
@@ -33,6 +33,25 @@ interface Scene {
   citations?: CitationInteractions;
 }
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+type PdfAnchor = Extract<Anchor, { kind: 'pdf' }>;
+function pageRectangle(anchor: PdfAnchor, rotation: number) {
+  const { x, y, width, height } = anchor.rect ?? {
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+  };
+  switch (rotation) {
+    case 90:
+      return [100 - y - height, x, height, width];
+    case 180:
+      return [100 - x - width, 100 - y - height, width, height];
+    case 270:
+      return [y, 100 - x - width, height, width];
+    default:
+      return [x, y, width, height];
+  }
+}
 export class Reader {
   private scene?: Scene;
   private history: { page: number; x: number; y: number }[] = [];
@@ -82,6 +101,9 @@ export class Reader {
   }
   get scale() {
     return this.scene?.viewer.currentScale ?? 1;
+  }
+  get rotation() {
+    return this.scene?.viewer.pagesRotation ?? 0;
   }
   get canGoBack() {
     return this.history.length > 0;
@@ -337,6 +359,42 @@ export class Reader {
       );
       this.changed();
     }
+  }
+  showPage(anchor: PdfAnchor) {
+    const scene = this.scene;
+    const page = scene?.viewer.getPageView(anchor.page - 1)?.div;
+    if (!scene || !page) return;
+    scene.viewer.scrollPageIntoView({ pageNumber: anchor.page });
+    this.changed();
+    if (!anchor.rect) return;
+    const [left, top, width, height] = pageRectangle(anchor, this.rotation);
+    const bounds = page.getBoundingClientRect();
+    const viewport = scene.container.getBoundingClientRect();
+    scene.container.scrollTop +=
+      bounds.top -
+      viewport.top +
+      (bounds.height * (top + height / 2)) / 100 -
+      viewport.height / 2;
+    scene.container.scrollLeft +=
+      bounds.left -
+      viewport.left +
+      (bounds.width * (left + width / 2)) / 100 -
+      viewport.width / 2;
+  }
+  markPage(anchor: PdfAnchor, rotation: number, reveal: boolean) {
+    const page = this.scene?.viewer.getPageView(anchor.page - 1)?.div;
+    if (!page) return;
+    const [left, top, boxWidth, boxHeight] = pageRectangle(anchor, rotation);
+    page.classList.add('oryc-marked-page');
+    page.style.setProperty(
+      '--annotation-box',
+      `${top}% ${100 - left - boxWidth}% ${100 - top - boxHeight}% ${left}%`,
+    );
+    if (reveal) this.showPage(anchor);
+    return () => {
+      page.classList.remove('oryc-marked-page');
+      page.style.removeProperty('--annotation-box');
+    };
   }
   zoom(value: string) {
     if (this.scene) {

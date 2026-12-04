@@ -320,8 +320,10 @@ impl App {
                 revision: 0,
                 snapshot: None,
                 confirmed: None,
-                image_size: None,
+                rendered_revision: None,
+                rendered: None,
                 annotation: None,
+                navigation: None,
                 view,
                 asset_root: root.or_else(|| recent.and_then(|recent| recent.asset_root)),
             }),
@@ -370,33 +372,85 @@ impl App {
         (self.changed)();
         Ok(())
     }
-    /// Return false while the first image revision is still being decoded.
-    pub fn annotate(&self, request: control::AnnotationRequest) -> Result<bool> {
+    /// Return false while the first revision is still being rendered.
+    pub fn annotate(
+        &self,
+        id: &str,
+        document_id: &str,
+        annotation: control::Annotation,
+    ) -> Result<bool> {
+        annotation.validate()?;
+        let control::Annotation { anchor, message } = annotation;
+        self.apply_anchor(id, document_id, anchor, |info, token, anchor| {
+            info.annotation = Some(control::Highlight {
+                token,
+                annotation: control::Annotation { anchor, message },
+            });
+        })
+    }
+    pub fn show(&self, id: &str, document_id: &str, anchor: control::Anchor) -> Result<bool> {
+        anchor.validate()?;
+        self.apply_anchor(id, document_id, anchor, |info, token, anchor| {
+            info.navigation = Some(control::Navigation { token, anchor });
+        })
+    }
+    fn apply_anchor(
+        &self,
+        id: &str,
+        document_id: &str,
+        anchor: control::Anchor,
+        apply: impl FnOnce(&mut DocumentInfo, String, control::Anchor),
+    ) -> Result<bool> {
         let _transition = self.transition.lock().unwrap();
-        let doc = self.document(&request.document_id)?;
+        let doc = self.document(document_id)?;
         let mut info = doc.info.lock().unwrap();
-        ensure!(info.oryc_id == request.id, "The Oryc ID has changed");
-        ensure!(
-            info.format.is_image(),
-            "Rectangle annotations require an image"
-        );
-        request.annotation.validate()?;
-        let Some(size) = info.image_size else {
+        ensure!(info.oryc_id == id, "The Oryc ID has changed");
+        let Some(rendered) = &info.rendered else {
             return Ok(false);
         };
-        ensure!(
-            request.annotation.fits(size),
-            "The annotation rectangle is outside the image ({} × {} px)",
-            size.width,
-            size.height
-        );
-        info.annotation = Some(control::Highlight {
-            token: uuid::Uuid::new_v4().to_string(),
-            rectangle: request.annotation,
-        });
+        anchor.validate_rendered(rendered)?;
+        apply(&mut info, uuid::Uuid::new_v4().to_string(), anchor);
         drop(info);
         (self.changed)();
         Ok(true)
+    }
+    pub fn clear_annotation(&self, id: &str, document_id: &str) -> Result<()> {
+        self.with_open_document(id, document_id, || {
+            let doc = self.document(document_id)?;
+            doc.info.lock().unwrap().annotation = None;
+            (self.changed)();
+            Ok(())
+        })?
+    }
+    pub fn inspect(&self, id: &str, document_id: &str) -> Result<control::Inspection> {
+        self.with_open_document(id, document_id, || {
+            let doc = self.document(document_id)?;
+            let info = doc.info.lock().unwrap();
+            Ok(control::Inspection {
+                id: info.oryc_id.clone(),
+                target: info.target.clone(),
+                format: info.format,
+                status: info.status,
+                detail: info.detail.clone(),
+                ready: info.rendered_revision.is_some(),
+                rendered_revision: info.rendered_revision,
+                rendered: info.rendered.clone(),
+            })
+        })?
+    }
+    pub fn with_open_document<T>(
+        &self,
+        id: &str,
+        document_id: &str,
+        action: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let _transition = self.transition.lock().unwrap();
+        let doc = self.document(document_id)?;
+        ensure!(
+            doc.info.lock().unwrap().oryc_id == id,
+            "The Oryc ID has changed"
+        );
+        Ok(action())
     }
     pub fn dismiss_annotation(&self, id: &str, token: &str) -> Result<()> {
         let doc = self.document(id)?;
@@ -598,7 +652,7 @@ impl App {
         generation: u64,
         snapshot: &str,
         success: bool,
-        image_size: Option<control::ImageSize>,
+        rendered: Option<control::Rendered>,
     ) -> Result<()> {
         let doc = self.document(id)?;
         let mut info = doc.info.lock().unwrap();
@@ -613,9 +667,11 @@ impl App {
         }
         let first_render = info.confirmed.is_none();
         if success {
-            if info.format.is_image() && info.confirmed.as_deref() != Some(snapshot) {
-                info.image_size = image_size;
+            if info.confirmed.as_deref() != Some(snapshot) {
+                info.rendered_revision = Some(info.rendered_revision.unwrap_or_default() + 1);
+                info.rendered = rendered;
                 info.annotation = None;
+                info.navigation = None;
             }
             info.confirmed = Some(snapshot.into());
             if info.snapshot.as_deref() == Some(snapshot) {

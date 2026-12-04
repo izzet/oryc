@@ -12,7 +12,7 @@ import {
 } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import type { View } from '../types';
+import type { Anchor, View } from '../types';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
 
@@ -82,6 +82,9 @@ export class Reader {
   }
   get scale() {
     return this.scene?.viewer.currentScale ?? 1;
+  }
+  get rotation() {
+    return this.scene?.viewer.pagesRotation ?? 0;
   }
   get canGoBack() {
     return this.history.length > 0;
@@ -337,6 +340,56 @@ export class Reader {
       );
       this.changed();
     }
+  }
+  markPage(
+    anchor: Extract<Anchor, { kind: 'pdf' }>,
+    rotation: number,
+    reveal: boolean,
+  ) {
+    const scene = this.scene;
+    const page = scene?.viewer.getPageView(anchor.page - 1)?.div;
+    if (!scene || !page) return;
+    const { x, y, width, height } = anchor.rect ?? {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    };
+    const rectangle =
+      rotation === 90
+        ? [100 - y - height, x, height, width]
+        : rotation === 180
+          ? [100 - x - width, 100 - y - height, width, height]
+          : rotation === 270
+            ? [y, 100 - x - width, height, width]
+            : [x, y, width, height];
+    const [left, top, boxWidth, boxHeight] = rectangle;
+    page.classList.add('oryc-marked-page');
+    page.style.setProperty(
+      '--annotation-box',
+      `${top}% ${100 - left - boxWidth}% ${100 - top - boxHeight}% ${left}%`,
+    );
+    if (reveal) {
+      this.navigate(anchor.page);
+      if (anchor.rect) {
+        const bounds = page.getBoundingClientRect();
+        const viewport = scene.container.getBoundingClientRect();
+        scene.container.scrollTop +=
+          bounds.top -
+          viewport.top +
+          (bounds.height * (top + boxHeight / 2)) / 100 -
+          viewport.height / 2;
+        scene.container.scrollLeft +=
+          bounds.left -
+          viewport.left +
+          (bounds.width * (left + boxWidth / 2)) / 100 -
+          viewport.width / 2;
+      }
+    }
+    return () => {
+      page.classList.remove('oryc-marked-page');
+      page.style.removeProperty('--annotation-box');
+    };
   }
   zoom(value: string) {
     if (this.scene) {

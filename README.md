@@ -64,9 +64,17 @@ generated ID with `list` (`ls`). IDs are case-sensitive and expire when the
 document closes or is replaced. Opening a second copy with `--new-window` gives
 it an independent ID.
 
-An annotation highlights one region of a PNG, JPEG, or WebP in source pixels
-from the top-left. A new highlight replaces the previous one in that window.
-Dismiss it in the viewer, or let it clear when a new image revision renders.
+An annotation highlights one image region, PDF page or region, or Markdown
+heading. Image rectangles use source pixels from the top-left. With `--page`,
+rectangles use percentages of the unrotated PDF page from the top-left.
+Markdown headings use exact visible text. A new highlight replaces the previous
+one in that window and clears when a new revision renders.
+
+```powershell
+oryc annotate --id paper --page 4 --rect '10,20,40,15' --message 'Check this figure'
+oryc annotate --id notes --heading 'Setup' --message 'Start here'
+oryc annotate --id paper --clear
+```
 
 ```powershell
 npx skills add izzet/oryc --skill oryc -g

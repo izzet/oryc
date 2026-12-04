@@ -20,14 +20,15 @@ fn run() -> Result<()> {
              \x20      oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
              \x20      oryc open --new-window\n\
              \x20      oryc list [--json]  (alias: ls)\n\
-             \x20      oryc annotate --id ID --rect X,Y,WIDTH,HEIGHT [--message TEXT]\n\
+             \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
+             \x20      oryc annotate --id ID --clear\n\
              \x20      oryc focus --id ID\n\
              \x20      oryc close --id ID\n\
              \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
              \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
              --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
              --id names an open document. List open documents to see their IDs.\n\
-             --rect uses image source pixels, measured from the top-left.\n\
+             --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
              --root sets the Markdown asset root on the same host.\n\
              Quote paths containing spaces. SSH credentials are requested in the app."
         );
@@ -244,21 +245,63 @@ fn list(args: &[String]) -> Result<()> {
 fn annotate(mut args: &[String]) -> Result<()> {
     let mut id = None;
     let mut rect = None;
+    let mut page = None;
+    let mut heading = None;
     let mut message = None;
-    while let [flag, value, rest @ ..] = args {
+    let mut clear = false;
+    while let [flag, rest @ ..] = args {
+        if flag == "--clear" && !clear {
+            clear = true;
+            args = rest;
+            continue;
+        }
+        let [value, rest @ ..] = rest else {
+            bail!("Expected a value after '{flag}'");
+        };
         match flag.as_str() {
             "--id" if id.is_none() => id = Some(value.clone()),
-            "--rect" if rect.is_none() => rect = Some(value.as_str()),
+            "--rect" if rect.is_none() => rect = Some(rectangle(value)?),
+            "--page" if page.is_none() => {
+                page = Some(value.parse::<u32>().context("Use a positive page number")?)
+            }
+            "--heading" if heading.is_none() => heading = Some(value.clone()),
             "--message" if message.is_none() => message = Some(value.clone()),
             _ => bail!("Unknown or repeated annotate option '{flag}'"),
         }
         args = rest;
     }
-    ensure!(args.is_empty(), "Expected a value after '{}'", args[0]);
     let id = id.context("--id is required")?;
     control::validate_id(&id)?;
-    let coordinates = rect
-        .context("--rect is required")?
+    let action = if clear {
+        ensure!(
+            page.is_none() && heading.is_none() && rect.is_none() && message.is_none(),
+            "--clear only accepts --id"
+        );
+        control::Action::ClearAnnotation
+    } else {
+        let anchor = anchor(page, heading, rect)?;
+        let annotation = control::Annotation { anchor, message };
+        annotation.validate()?;
+        control::Action::Annotate { annotation }
+    };
+    control::send(&control_dir()?, id, action)
+}
+
+fn anchor(
+    page: Option<u32>,
+    heading: Option<String>,
+    rect: Option<control::Rectangle>,
+) -> Result<control::Anchor> {
+    match (page, heading, rect) {
+        (Some(page), None, rect) => Ok(control::Anchor::Pdf { page, rect }),
+        (None, Some(heading), None) => Ok(control::Anchor::Markdown { heading }),
+        (None, None, Some(rect)) => Ok(control::Anchor::Image { rect }),
+        _ => bail!("Specify --rect, --page with an optional --rect, or --heading"),
+    }
+}
+
+fn rectangle(value: &str) -> Result<control::Rectangle> {
+    let coordinates = value
         .split(',')
         .map(|part| part.trim().parse::<u32>())
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -266,19 +309,12 @@ fn annotate(mut args: &[String]) -> Result<()> {
     let &[x, y, width, height] = coordinates.as_slice() else {
         bail!("Use --rect X,Y,WIDTH,HEIGHT");
     };
-    let annotation = control::ImageAnnotation {
+    Ok(control::Rectangle {
         x,
         y,
         width,
         height,
-        message,
-    };
-    annotation.validate()?;
-    control::send(
-        &control_dir()?,
-        id,
-        control::Action::Annotate { annotation },
-    )
+    })
 }
 
 fn window_action(args: &[String], action: control::Action) -> Result<()> {

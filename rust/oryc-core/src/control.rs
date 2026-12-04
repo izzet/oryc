@@ -41,17 +41,38 @@ struct RegisteredDocument {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct ImageSize {
+pub struct Size {
     pub width: u32,
     pub height: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ImageAnnotation {
+pub struct Rectangle {
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Anchor {
+    Image { rect: Rectangle },
+    Pdf { page: u32, rect: Option<Rectangle> },
+    Markdown { heading: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Rendered {
+    Image { size: Size },
+    Pdf { pages: u32 },
+    Markdown { headings: Vec<String> },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Annotation {
+    pub anchor: Anchor,
     pub message: Option<String>,
 }
 
@@ -59,32 +80,83 @@ pub struct ImageAnnotation {
 pub struct Highlight {
     pub token: String,
     #[serde(flatten)]
-    pub rectangle: ImageAnnotation,
+    pub annotation: Annotation,
 }
 
-impl ImageAnnotation {
+impl Annotation {
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            self.width > 0 && self.height > 0,
-            "Rectangle dimensions must be positive"
-        );
         ensure!(
             self.message
                 .as_ref()
                 .is_none_or(|message| message.len() <= 1000),
             "Annotation messages must be at most 1000 bytes"
         );
-        Ok(())
+        self.anchor.validate()
     }
+}
 
-    pub fn fits(&self, size: ImageSize) -> bool {
-        self.x
-            .checked_add(self.width)
-            .is_some_and(|right| right <= size.width)
+impl Rectangle {
+    fn fits(&self, size: Size) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self
+                .x
+                .checked_add(self.width)
+                .is_some_and(|right| right <= size.width)
             && self
                 .y
                 .checked_add(self.height)
                 .is_some_and(|bottom| bottom <= size.height)
+    }
+}
+
+impl Anchor {
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Image { rect } => ensure!(
+                rect.width > 0 && rect.height > 0,
+                "Rectangle dimensions must be positive"
+            ),
+            Self::Pdf { page, rect } => {
+                ensure!(*page > 0, "PDF pages start at 1");
+                ensure!(
+                    rect.as_ref().is_none_or(|rect| rect.fits(Size {
+                        width: 100,
+                        height: 100
+                    })),
+                    "Use a rectangle inside the PDF page (0–100 percent)"
+                );
+            }
+            Self::Markdown { heading } => ensure!(
+                !heading.trim().is_empty(),
+                "Provide the visible Markdown heading text"
+            ),
+        }
+        Ok(())
+    }
+
+    pub fn validate_rendered(&self, rendered: &Rendered) -> Result<()> {
+        match (self, rendered) {
+            (Self::Image { rect }, Rendered::Image { size }) => ensure!(
+                rect.fits(*size),
+                "The annotation rectangle is outside the image ({} × {} px)",
+                size.width,
+                size.height
+            ),
+            (Self::Pdf { page, .. }, Rendered::Pdf { pages }) => {
+                ensure!(page <= pages, "The PDF has {pages} pages")
+            }
+            (Self::Markdown { heading }, Rendered::Markdown { headings }) => {
+                let count = headings.iter().filter(|text| *text == heading).count();
+                ensure!(count > 0, "No Markdown heading matches '{heading}'");
+                ensure!(
+                    count == 1,
+                    "More than one Markdown heading matches '{heading}'"
+                );
+            }
+            _ => anyhow::bail!("The supplied anchor does not match the document format"),
+        }
+        Ok(())
     }
 }
 
@@ -99,7 +171,8 @@ pub struct Request {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    Annotate { annotation: ImageAnnotation },
+    Annotate { annotation: Annotation },
+    ClearAnnotation,
     Focus,
     Close,
 }
@@ -408,9 +481,11 @@ pub fn respond_to_open(
 pub fn send(root: &Path, id: String, action: Action) -> Result<()> {
     let timeout = match action {
         Action::Annotate { .. } => {
-            "Timed out waiting to annotate. Check that the image has finished loading in Oryc."
+            "Timed out waiting to annotate. Check that the document has finished loading in Oryc."
         }
-        Action::Focus | Action::Close => "Timed out waiting for the Oryc window to respond",
+        Action::ClearAnnotation | Action::Focus | Action::Close => {
+            "Timed out waiting for the Oryc window to respond"
+        }
     };
     let pending = {
         let _lock = scan_lock(root)?;

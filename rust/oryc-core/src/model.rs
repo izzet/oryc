@@ -232,7 +232,7 @@ pub struct DocumentInfo {
     pub confirmed: Option<String>,
     #[cfg(feature = "backend")]
     #[serde(skip)]
-    pub(crate) image_size: Option<crate::control::ImageSize>,
+    pub(crate) rendered: Option<crate::control::Rendered>,
     pub annotation: Option<crate::control::Highlight>,
     pub view: View,
     pub asset_root: Option<String>,

@@ -31,6 +31,7 @@
   let active = true;
   let sequence = 0;
   let requested = '';
+  let revealed = '';
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
 
@@ -68,6 +69,12 @@
     scheduleSave();
   }
 
+  function headings(root: HTMLElement | DocumentFragment) {
+    return Array.from(
+      root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+    );
+  }
+
   async function load(t: DocumentInfo) {
     if (
       !t.snapshot ||
@@ -90,10 +97,18 @@
       if (!isCurrent()) return;
       const text = decoder.decode(buffer);
       const html = parser.renderMarkdown(text);
+      const outline = document.createElement('template');
+      outline.innerHTML = html;
       await invoke('acknowledge', {
         ...args,
         generation: t.generation,
         success: true,
+        rendered: {
+          kind: 'markdown',
+          headings: headings(outline.content).map(
+            (heading) => heading.textContent?.trim() ?? '',
+          ),
+        },
       });
       leased = false;
       if (!isCurrent()) return;
@@ -123,6 +138,32 @@
   $effect(() => {
     const snapshot = doc.snapshot;
     if (snapshot) untrack(() => void load(doc));
+  });
+
+  $effect(() => {
+    const annotation = doc.annotation;
+    if (
+      !display ||
+      display.snapshot !== doc.confirmed ||
+      annotation?.anchor.kind !== 'markdown'
+    )
+      return;
+    if (source && revealed !== annotation.token) {
+      untrack(() => void changeMode(false));
+      return;
+    }
+    if (!article || source) return;
+    const { heading } = annotation.anchor;
+    const element = headings(article).find(
+      (node) => node.textContent?.trim() === heading,
+    );
+    if (!element) return;
+    element.classList.add('oryc-marked-heading');
+    if (revealed !== annotation.token) {
+      revealed = annotation.token;
+      element.scrollIntoView({ block: 'center' });
+    }
+    return () => element.classList.remove('oryc-marked-heading');
   });
 
   $effect(() => {

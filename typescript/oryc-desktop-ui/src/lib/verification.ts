@@ -13,6 +13,15 @@ export async function verify(plan: Plan) {
   const wait = (ms: number) =>
     new Promise((resolve) => setTimeout(resolve, ms));
   const state = () => invoke<State>('state');
+  const annotate = async (...args: string[]) =>
+    invoke('test_step', {
+      action: 'cli_annotate',
+      report: JSON.stringify([
+        '--id',
+        (await state()).document!.oryc_id,
+        ...args,
+      ]),
+    });
   const check = (condition: boolean, message: string) => {
     if (!condition) throw new Error(message);
     results.push(message);
@@ -57,7 +66,7 @@ export async function verify(plan: Plan) {
         () =>
           !!region() &&
           document
-            .querySelector('.image-annotation-message')
+            .querySelector('.annotation-message')
             ?.textContent?.includes('Generated from the Oryc CLI') === true,
         'annotation sent to the named image',
       );
@@ -716,6 +725,24 @@ export async function verify(plan: Plan) {
         .textContent!.includes('revision 0002'),
       'Replacement discarded old reference extraction results',
     );
+    await annotate(
+      '--page',
+      '3',
+      '--rect',
+      '10,20,30,40',
+      '--message',
+      'Selected PDF region',
+    );
+    await until(
+      () => !!document.querySelector('.oryc-marked-page[data-page-number="3"]'),
+      'CLI marked the PDF rectangle on page three',
+    );
+    await annotate('--clear');
+    await until(
+      () => !document.querySelector('.oryc-marked-page'),
+      'CLI cleared the PDF highlight',
+    );
+    check(true, 'CLI annotated and cleared a PDF region');
     input('Page number', '5');
     await wait(900);
     await invoke('close_document', { id });
@@ -1609,6 +1636,24 @@ export async function verify(plan: Plan) {
         !!preview()?.textContent?.includes('<img id="unsafe-markup"'),
       'Markdown keeps raw HTML inert and skips network images',
     );
+    await annotate(
+      '--heading',
+      'Local report',
+      '--message',
+      'Selected Markdown heading',
+    );
+    await until(
+      () =>
+        preview()?.querySelector('.oryc-marked-heading')?.textContent ===
+        'Local report',
+      'CLI marked the Markdown heading',
+    );
+    await annotate('--clear');
+    await until(
+      () => !preview()?.querySelector('.oryc-marked-heading'),
+      'CLI cleared the Markdown highlight',
+    );
+    check(true, 'CLI annotated and cleared a Markdown heading');
     const same = await invoke<string>('open_document', {
       target: markdownTarget,
       root: plan.directory,

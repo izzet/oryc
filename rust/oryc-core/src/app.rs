@@ -320,7 +320,7 @@ impl App {
                 revision: 0,
                 snapshot: None,
                 confirmed: None,
-                image_size: None,
+                rendered: None,
                 annotation: None,
                 view,
                 asset_root: root.or_else(|| recent.and_then(|recent| recent.asset_root)),
@@ -370,38 +370,37 @@ impl App {
         (self.changed)();
         Ok(())
     }
-    /// Return false while the first image revision is still being decoded.
+    /// Return false while the first revision is still being rendered.
     pub fn annotate(
         &self,
         id: &str,
         document_id: &str,
-        annotation: control::ImageAnnotation,
+        annotation: control::Annotation,
     ) -> Result<bool> {
         let _transition = self.transition.lock().unwrap();
         let doc = self.document(document_id)?;
         let mut info = doc.info.lock().unwrap();
         ensure!(info.oryc_id == id, "The Oryc ID has changed");
-        ensure!(
-            info.format.is_image(),
-            "Rectangle annotations require an image"
-        );
         annotation.validate()?;
-        let Some(size) = info.image_size else {
+        let Some(rendered) = &info.rendered else {
             return Ok(false);
         };
-        ensure!(
-            annotation.fits(size),
-            "The annotation rectangle is outside the image ({} × {} px)",
-            size.width,
-            size.height
-        );
+        annotation.anchor.validate_rendered(rendered)?;
         info.annotation = Some(control::Highlight {
             token: uuid::Uuid::new_v4().to_string(),
-            rectangle: annotation,
+            annotation,
         });
         drop(info);
         (self.changed)();
         Ok(true)
+    }
+    pub fn clear_annotation(&self, id: &str, document_id: &str) -> Result<()> {
+        self.with_open_document(id, document_id, || {
+            let doc = self.document(document_id)?;
+            doc.info.lock().unwrap().annotation = None;
+            (self.changed)();
+            Ok(())
+        })?
     }
     pub fn with_open_document<T>(
         &self,
@@ -617,7 +616,7 @@ impl App {
         generation: u64,
         snapshot: &str,
         success: bool,
-        image_size: Option<control::ImageSize>,
+        rendered: Option<control::Rendered>,
     ) -> Result<()> {
         let doc = self.document(id)?;
         let mut info = doc.info.lock().unwrap();
@@ -632,8 +631,8 @@ impl App {
         }
         let first_render = info.confirmed.is_none();
         if success {
-            if info.format.is_image() && info.confirmed.as_deref() != Some(snapshot) {
-                info.image_size = image_size;
+            if info.confirmed.as_deref() != Some(snapshot) {
+                info.rendered = rendered;
                 info.annotation = None;
             }
             info.confirmed = Some(snapshot.into());

@@ -11,7 +11,7 @@ fn run() -> Result<()> {
         && (args.len() == 1
             || matches!(
                 args[0].as_str(),
-                "open" | "list" | "ls" | "annotate" | "focus" | "close"
+                "open" | "list" | "ls" | "annotate" | "show" | "focus" | "close"
             ))
     {
         println!(
@@ -22,6 +22,7 @@ fn run() -> Result<()> {
              \x20      oryc list [--json]  (alias: ls)\n\
              \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
              \x20      oryc annotate --id ID --clear\n\
+             \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
              \x20      oryc focus --id ID\n\
              \x20      oryc close --id ID\n\
              \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
@@ -43,7 +44,9 @@ fn run() -> Result<()> {
     let mut id = None;
     match args {
         [action, rest @ ..] if action == "list" || action == "ls" => return list(rest),
-        [action, rest @ ..] if action == "annotate" => return annotate(rest),
+        [action, rest @ ..] if action == "annotate" || action == "show" => {
+            return presentation(rest, action == "annotate");
+        }
         [action, rest @ ..] if action == "focus" => {
             return window_action(rest, control::Action::Focus);
         }
@@ -242,7 +245,7 @@ fn list(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn annotate(mut args: &[String]) -> Result<()> {
+fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     let mut id = None;
     let mut rect = None;
     let mut page = None;
@@ -250,7 +253,7 @@ fn annotate(mut args: &[String]) -> Result<()> {
     let mut message = None;
     let mut clear = false;
     while let [flag, rest @ ..] = args {
-        if flag == "--clear" && !clear {
+        if flag == "--clear" && annotate && !clear {
             clear = true;
             args = rest;
             continue;
@@ -265,8 +268,8 @@ fn annotate(mut args: &[String]) -> Result<()> {
                 page = Some(value.parse::<u32>().context("Use a positive page number")?)
             }
             "--heading" if heading.is_none() => heading = Some(value.clone()),
-            "--message" if message.is_none() => message = Some(value.clone()),
-            _ => bail!("Unknown or repeated annotate option '{flag}'"),
+            "--message" if annotate && message.is_none() => message = Some(value.clone()),
+            _ => bail!("Unknown or repeated option '{flag}'"),
         }
         args = rest;
     }
@@ -280,9 +283,14 @@ fn annotate(mut args: &[String]) -> Result<()> {
         control::Action::ClearAnnotation
     } else {
         let anchor = anchor(page, heading, rect)?;
-        let annotation = control::Annotation { anchor, message };
-        annotation.validate()?;
-        control::Action::Annotate { annotation }
+        if annotate {
+            let annotation = control::Annotation { anchor, message };
+            annotation.validate()?;
+            control::Action::Annotate { annotation }
+        } else {
+            anchor.validate()?;
+            control::Action::Show { anchor }
+        }
     };
     control::send(&control_dir()?, id, action)
 }

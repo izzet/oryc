@@ -322,6 +322,7 @@ impl App {
                 confirmed: None,
                 rendered: None,
                 annotation: None,
+                navigation: None,
                 view,
                 asset_root: root.or_else(|| recent.and_then(|recent| recent.asset_root)),
             }),
@@ -377,19 +378,37 @@ impl App {
         document_id: &str,
         annotation: control::Annotation,
     ) -> Result<bool> {
+        annotation.validate()?;
+        let control::Annotation { anchor, message } = annotation;
+        self.apply_anchor(id, document_id, anchor, |info, token, anchor| {
+            info.annotation = Some(control::Highlight {
+                token,
+                annotation: control::Annotation { anchor, message },
+            });
+        })
+    }
+    pub fn show(&self, id: &str, document_id: &str, anchor: control::Anchor) -> Result<bool> {
+        anchor.validate()?;
+        self.apply_anchor(id, document_id, anchor, |info, token, anchor| {
+            info.navigation = Some(control::Navigation { token, anchor });
+        })
+    }
+    fn apply_anchor(
+        &self,
+        id: &str,
+        document_id: &str,
+        anchor: control::Anchor,
+        apply: impl FnOnce(&mut DocumentInfo, String, control::Anchor),
+    ) -> Result<bool> {
         let _transition = self.transition.lock().unwrap();
         let doc = self.document(document_id)?;
         let mut info = doc.info.lock().unwrap();
         ensure!(info.oryc_id == id, "The Oryc ID has changed");
-        annotation.validate()?;
         let Some(rendered) = &info.rendered else {
             return Ok(false);
         };
-        annotation.anchor.validate_rendered(rendered)?;
-        info.annotation = Some(control::Highlight {
-            token: uuid::Uuid::new_v4().to_string(),
-            annotation,
-        });
+        anchor.validate_rendered(rendered)?;
+        apply(&mut info, uuid::Uuid::new_v4().to_string(), anchor);
         drop(info);
         (self.changed)();
         Ok(true)
@@ -634,6 +653,7 @@ impl App {
             if info.confirmed.as_deref() != Some(snapshot) {
                 info.rendered = rendered;
                 info.annotation = None;
+                info.navigation = None;
             }
             info.confirmed = Some(snapshot.into());
             if info.snapshot.as_deref() == Some(snapshot) {

@@ -77,6 +77,7 @@ export interface DocumentInfo {
     anchor: Anchor;
     message: string | null;
   } | null;
+  navigation: { token: string; anchor: Anchor } | null;
   view: View;
   asset_root: string | null;
 }

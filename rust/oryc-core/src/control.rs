@@ -83,6 +83,12 @@ pub struct Highlight {
     pub annotation: Annotation,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct Navigation {
+    pub token: String,
+    pub anchor: Anchor,
+}
+
 impl Annotation {
     pub fn validate(&self) -> Result<()> {
         ensure!(
@@ -173,6 +179,7 @@ pub struct Request {
 pub enum Action {
     Annotate { annotation: Annotation },
     ClearAnnotation,
+    Show { anchor: Anchor },
     Focus,
     Close,
 }
@@ -482,6 +489,9 @@ pub fn send(root: &Path, id: String, action: Action) -> Result<()> {
     let timeout = match action {
         Action::Annotate { .. } => {
             "Timed out waiting to annotate. Check that the document has finished loading in Oryc."
+        }
+        Action::Show { .. } => {
+            "Timed out waiting to show the location. Check that the document has finished loading in Oryc."
         }
         Action::ClearAnnotation | Action::Focus | Action::Close => {
             "Timed out waiting for the Oryc window to respond"

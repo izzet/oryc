@@ -32,6 +32,7 @@
   let sequence = 0;
   let requested = '';
   let revealed = '';
+  let navigated = '';
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
 
@@ -72,6 +73,12 @@
   function headings(root: HTMLElement | DocumentFragment) {
     return Array.from(
       root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+    );
+  }
+  function headingElement(title: string) {
+    return (
+      article &&
+      headings(article).find((node) => node.textContent?.trim() === title)
     );
   }
 
@@ -149,14 +156,13 @@
     )
       return;
     if (source && revealed !== annotation.token) {
-      untrack(() => void changeMode(false));
+      source = false;
+      scheduleSave();
       return;
     }
     if (!article || source) return;
     const { heading } = annotation.anchor;
-    const element = headings(article).find(
-      (node) => node.textContent?.trim() === heading,
-    );
+    const element = headingElement(heading);
     if (!element) return;
     element.classList.add('oryc-marked-heading');
     if (revealed !== annotation.token) {
@@ -164,6 +170,25 @@
       element.scrollIntoView({ block: 'center' });
     }
     return () => element.classList.remove('oryc-marked-heading');
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      !display ||
+      display.snapshot !== doc.confirmed ||
+      navigation?.anchor.kind !== 'markdown' ||
+      navigation.token === navigated
+    )
+      return;
+    if (source) {
+      source = false;
+      scheduleSave();
+      return;
+    }
+    const element = headingElement(navigation.anchor.heading);
+    if (!element) return;
+    navigated = navigation.token;
+    element.scrollIntoView({ block: 'center' });
   });
 
   $effect(() => {

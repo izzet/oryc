@@ -119,6 +119,26 @@ export function panBy(
   };
 }
 
+export function frameRectangle(
+  image: Size,
+  viewport: Size,
+  transform: Transform,
+  rect: Rectangle,
+  dpr: number,
+): ImageView {
+  const scale = Math.min(
+    transform.scale,
+    Math.max(1, viewport.width - 16) / rect.width,
+    Math.max(1, viewport.height - 16) / rect.height,
+  );
+  return {
+    mode: 'custom',
+    scale: scale * dpr,
+    x: (rect.x + rect.width / 2) / image.width,
+    y: (rect.y + rect.height / 2) / image.height,
+  };
+}
+
 export function sourcePixel(
   image: Size,
   transform: Transform,

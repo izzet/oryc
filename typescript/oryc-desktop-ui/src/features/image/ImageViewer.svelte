@@ -9,6 +9,7 @@
     type Pixel,
   } from '../../lib/image/pixels';
   import {
+    frameRectangle,
     initialView,
     initialViewFor,
     panBy,
@@ -62,6 +63,7 @@
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
   let dirty = false;
+  let navigated = '';
   let pendingSample: Point | undefined;
   let sampleFrame: number | undefined;
   let gesture:
@@ -176,6 +178,21 @@
   $effect.pre(() => {
     if (!view && bitmap && viewport.width > 0 && viewport.height > 0)
       view = initialViewFor(bitmap, viewport, dpr);
+  });
+  $effect(() => {
+    const navigation = doc.navigation;
+    if (
+      navigation?.anchor.kind !== 'image' ||
+      navigation.token === navigated ||
+      !bitmap ||
+      !transform ||
+      displayedSnapshot !== doc.confirmed
+    )
+      return;
+    navigated = navigation.token;
+    moveView(
+      frameRectangle(bitmap, viewport, transform, navigation.anchor.rect, dpr),
+    );
   });
 
   $effect(() => {

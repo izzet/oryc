@@ -43,25 +43,14 @@ export async function verify(plan: Plan) {
   try {
     if (plan.child) {
       await until(
-        () => !!document.querySelector('.open-card'),
-        'new window open screen',
-      );
-      check(!(await state()).document, 'New window starts without a document');
-      await invoke('open_document', {
-        target: {
-          kind: 'local',
-          path: `${plan.directory}/second.pdf`,
-        } satisfies Target,
-      });
-      await until(
         async () => !!(await state()).document?.confirmed,
         'child window first render',
       );
       check(
         (await state())
           .document!.target.path.toLowerCase()
-          .endsWith('second.pdf'),
-        'Child preview opened requested PDF',
+          .endsWith('launch screenshot.png'),
+        'CLI opened the requested image in the new window',
       );
       check(
         !document.querySelector('.tab-strip'),
@@ -657,7 +646,7 @@ export async function verify(plan: Plan) {
       !!document.querySelector('.citation-preview'),
       'Invalid update retained the committed citation preview',
     );
-    await progress('Checking Jump List New window launch');
+    await progress('Checking CLI New window launch');
     await invoke('test_step', { action: 'launch', report: null });
     let child: { passed: boolean; process_id: number } | null = null;
     await until(async () => {

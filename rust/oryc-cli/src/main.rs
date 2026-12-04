@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target};
+use oryc_core::{DocumentFormat, Target, launch::NEW_WINDOW};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -9,7 +9,15 @@ fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|s| s == "--help" || s == "-h") {
         println!(
-            "Oryc — live previews of PDFs, images, and Markdown\n\nUsage: oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n       oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n--root sets the Markdown asset root on the same host.\nUses the running Oryc window when available.\nQuote paths containing spaces. SSH credentials are requested in the app."
+            "Oryc — live previews of PDFs, images, and Markdown\n\n\
+             Usage: oryc open [--new-window] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
+             \x20      oryc open [--new-window] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+             \x20      oryc open --new-window\n\
+             \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
+             \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
+             --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
+             --root sets the Markdown asset root on the same host.\n\
+             Quote paths containing spaces. SSH credentials are requested in the app."
         );
         return Ok(());
     }
@@ -17,7 +25,21 @@ fn run() -> Result<()> {
         println!("oryc {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let (args, root) = match args.as_slice() {
+    let (args, new_window) = match args.as_slice() {
+        [action, flag, rest @ ..] if action == "open" && flag == NEW_WINDOW => {
+            ensure!(cfg!(windows), "--new-window is only supported on Windows");
+            (rest, true)
+        }
+        [action, rest @ ..] if action == "open" => {
+            ensure!(
+                !rest.is_empty(),
+                "Expected a file path. Run oryc open --help for usage."
+            );
+            (rest, false)
+        }
+        _ => (args.as_slice(), false),
+    };
+    let (args, root) = match args {
         [args @ .., flag, root] if flag == "--root" => (args, Some(root.as_str())),
         args => (args, None),
     };
@@ -76,6 +98,9 @@ fn run() -> Result<()> {
         desktop.display()
     );
     let mut command = Command::new(desktop);
+    if new_window {
+        command.arg(NEW_WINDOW);
+    }
     if let Some(target) = target {
         command
             .arg("--open-json")

@@ -28,6 +28,7 @@ for (const name of ['live.pdf', 'second.pdf'])
   copyFileSync(`${directory}/revision-1.pdf`, `${directory}/${name}`);
 run('python', ['tools/make_fixture.py', `${directory}/groups.pdf`, '--groups']);
 run('python', ['tools/make_fixture.py', `${directory}/live.png`, '--png']);
+copyFileSync(`${directory}/live.png`, `${directory}/launch screenshot.png`);
 run('python', [
   'tools/make_fixture.py',
   `${directory}/tall.png`,

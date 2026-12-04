@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use oryc_core::control;
 #[cfg(windows)]
 use oryc_core::launch::NEW_WINDOW;
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
@@ -13,6 +14,9 @@ mod verification;
 
 type Service = Arc<Core>;
 const OPEN_RECENT: &str = "--open-recent";
+const AGENT_OPEN: &str = "--agent-open";
+#[cfg(windows)]
+struct ControlDirectory(std::path::PathBuf);
 #[tauri::command]
 fn release_snapshot(
     id: String,
@@ -98,11 +102,20 @@ fn acknowledge(
     generation: u64,
     snapshot: String,
     success: bool,
+    image_size: Option<control::ImageSize>,
     service: tauri::State<Service>,
 ) -> Result<(), String> {
     service
-        .acknowledge(&id, generation, &snapshot, success)
+        .acknowledge(&id, generation, &snapshot, success, image_size)
         .map_err(error)
+}
+#[tauri::command]
+fn dismiss_annotation(
+    id: String,
+    token: String,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    service.dismiss_annotation(&id, &token).map_err(error)
 }
 #[tauri::command]
 fn update_view(id: String, view: View, service: tauri::State<Service>) -> Result<(), String> {
@@ -210,7 +223,14 @@ async fn save_to_local(
 fn anyhow_error(message: &str) -> String {
     message.into()
 }
-fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
+#[cfg(windows)]
+fn focus_main(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
     let Some(service) = app.try_state::<Service>() else {
         return;
     };
@@ -225,6 +245,30 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str) {
     let Some(first) = args.next() else {
         return;
     };
+    if first == AGENT_OPEN {
+        #[cfg(windows)]
+        {
+            let opened = (|| -> Option<bool> {
+                let request: control::OpenRequest = serde_json::from_str(&args.next()?).ok()?;
+                let directory = app.try_state::<ControlDirectory>()?;
+                control::respond_to_open(&directory.0, &request.reply, || {
+                    service
+                        .open_named(request.target, request.root, request.id)
+                        .map(|_| ())
+                })
+                .ok()
+            })()
+            .unwrap_or(false);
+            if opened && !startup {
+                focus_main(app);
+            } else if !opened && startup {
+                app.exit(1);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = startup;
+        return;
+    }
     let target = if first == OPEN_RECENT {
         args.next()
             .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))
@@ -289,13 +333,12 @@ fn main() {
     #[cfg(windows)]
     let builder = if (integrate_taskbar || cfg!(feature = "e2e")) && !separate_window {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+            if args.get(1).is_none_or(|arg| arg != AGENT_OPEN) {
+                focus_main(app);
             }
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                route(&app, args, &cwd);
+                route(&app, args, &cwd, false);
             });
         }))
     } else {
@@ -332,7 +375,35 @@ fn main() {
             }
             #[cfg(windows)]
             let jump_list_lock = config.join("jump-list.lock");
+            #[cfg(windows)]
+            let control_directory =
+                if cfg!(debug_assertions) && std::env::var_os("ORYC_TEST_DATA_DIR").is_some() {
+                    control::directory(&config)
+                } else {
+                    control::directory(&app.path().app_local_data_dir()?)
+                };
             let service = Core::new(config, cache, notify, recents_changed, document_changed)?;
+            #[cfg(windows)]
+            {
+                if let Ok(window) = control::Window::register(&control_directory) {
+                    let window = Arc::new(window);
+                    service.enable_control(window.clone());
+                    let service = Arc::downgrade(&service);
+                    tauri::async_runtime::spawn(async move {
+                        let mut interval =
+                            tokio::time::interval(std::time::Duration::from_millis(100));
+                        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                        loop {
+                            interval.tick().await;
+                            let Some(service) = service.upgrade() else {
+                                break;
+                            };
+                            let _ = window.handle_annotations(|request| service.annotate(request));
+                        }
+                    });
+                }
+                app.manage(ControlDirectory(control_directory));
+            }
             app.manage(service);
             #[cfg(windows)]
             app.manage(document_windows::Registration::default());
@@ -347,14 +418,14 @@ fn main() {
             #[cfg(windows)]
             if let Some(lock) = explorer_lock {
                 tauri::async_runtime::block_on(async {
-                    route(&handle, args, &cwd.to_string_lossy());
+                    route(&handle, args, &cwd.to_string_lossy(), true);
                 });
                 document_windows::refresh(&handle);
                 drop(lock);
                 return Ok(());
             }
             tauri::async_runtime::spawn(async move {
-                route(&handle, args, &cwd.to_string_lossy());
+                route(&handle, args, &cwd.to_string_lossy(), true);
             });
             Ok(())
         })
@@ -377,6 +448,7 @@ fn main() {
             open_markdown_url,
             release_snapshot,
             acknowledge,
+            dismiss_annotation,
             update_view,
             remove_recent,
             update_settings,

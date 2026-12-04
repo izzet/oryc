@@ -60,6 +60,14 @@ export interface DocumentInfo {
   revision: number;
   snapshot: string | null;
   confirmed: string | null;
+  annotation: {
+    token: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    message: string | null;
+  } | null;
   view: View;
   asset_root: string | null;
 }

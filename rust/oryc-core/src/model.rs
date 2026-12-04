@@ -220,6 +220,7 @@ pub enum DocumentStatus {
 #[derive(Clone, Serialize)]
 pub struct DocumentInfo {
     pub id: String,
+    pub oryc_id: String,
     pub target: Target,
     pub name: String,
     pub format: DocumentFormat,
@@ -229,6 +230,10 @@ pub struct DocumentInfo {
     pub revision: u64,
     pub snapshot: Option<String>,
     pub confirmed: Option<String>,
+    #[cfg(feature = "backend")]
+    #[serde(skip)]
+    pub(crate) image_size: Option<crate::control::ImageSize>,
+    pub annotation: Option<crate::control::Highlight>,
     pub view: View,
     pub asset_root: Option<String>,
 }

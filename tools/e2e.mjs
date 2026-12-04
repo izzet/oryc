@@ -155,16 +155,75 @@ if (!existsSync(`${directory}/report.json`)) {
 }
 const report = JSON.parse(readFileSync(`${directory}/report.json`, 'utf8'));
 console.log(JSON.stringify(report, null, 2));
-app.kill();
-if (existsSync(`${directory}/child-report.json`)) {
-  const child = JSON.parse(
-    readFileSync(`${directory}/child-report.json`, 'utf8'),
-  );
-  if (child.process_id)
-    try {
-      process.kill(child.process_id);
-    } catch {
-      // The child may have already exited.
+try {
+  if (report.passed) {
+    const launcher = resolve(
+      process.env.CARGO_TARGET_DIR ?? 'target',
+      'debug/oryc.exe',
+    );
+    const cli = (...args) => {
+      const result = spawnSync(launcher, args, {
+        encoding: 'utf8',
+        timeout: 15000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          ORYC_DESKTOP_PATH: resolve(launcher, '..', 'oryc-desktop.exe'),
+          ORYC_TEST_DATA_DIR: directory,
+        },
+      });
+      if (result.error || result.status !== 0)
+        throw new Error(
+          result.stderr || result.error || `Oryc exited ${result.status}`,
+        );
+      return result.stdout;
+    };
+    cli('open', '--id', 'original', `${directory}/launch screenshot.png`);
+    const before = JSON.parse(cli('list', '--json'));
+    if (
+      before.length !== 2 ||
+      !before.every((row) =>
+        row.target.path.endsWith('launch screenshot.png'),
+      ) ||
+      !before.some((row) => row.id === 'original') ||
+      !before.some((row) => row.id === 'screenshot')
+    ) {
+      throw new Error(
+        'Expected separate IDs for two windows showing the same image',
+      );
     }
+    cli('open', '--id', 'replacement', `${directory}/live.png`);
+    const after = JSON.parse(cli('ls', '--json'));
+    if (
+      after.length !== 2 ||
+      !after.some(
+        (row) =>
+          row.id === 'replacement' && row.target.path.endsWith('live.png'),
+      ) ||
+      !after.some((row) => row.id === 'screenshot') ||
+      after.some((row) => row.id === 'original')
+    ) {
+      throw new Error(
+        'CLI open did not replace the default window document and retire its ID',
+      );
+    }
+    cli('annotate', '--id', 'replacement', '--rect', '1,1,8,8');
+    console.log(
+      'Named open reused the default window, retired its previous ID, and accepted an immediate annotation.',
+    );
+  }
+} finally {
+  app.kill();
+  if (existsSync(`${directory}/child-report.json`)) {
+    const child = JSON.parse(
+      readFileSync(`${directory}/child-report.json`, 'utf8'),
+    );
+    if (child.process_id)
+      try {
+        process.kill(child.process_id);
+      } catch {
+        // The child may have already exited.
+      }
+  }
 }
 if (!report.passed) process.exit(1);

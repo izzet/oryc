@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -40,6 +40,8 @@ struct BrowseSession {
     cancel: CancellationToken,
 }
 pub struct App {
+    transition: Mutex<()>,
+    control: OnceLock<Arc<control::Window>>,
     documents: Mutex<Vec<Arc<Document>>>,
     store: Mutex<Store>,
     browsers: Mutex<HashMap<String, Arc<BrowseSession>>>,
@@ -80,6 +82,8 @@ impl App {
         let cache = crate::cache::Cache::new(&cache_dir)?;
         let cache_dir = cache.path.clone();
         Ok(Arc::new(Self {
+            transition: Mutex::new(()),
+            control: OnceLock::new(),
             documents: Mutex::new(vec![]),
             store: Mutex::new(store),
             browsers: Mutex::new(HashMap::new()),
@@ -181,13 +185,42 @@ impl App {
         self.open_at(target, None)
     }
     pub fn open_at(self: &Arc<Self>, mut target: Target, root: Option<String>) -> Result<String> {
-        self.open_with_session(&mut target, None, root)
+        self.open_with_session(&mut target, None, root, None)
+    }
+    pub fn enable_control(&self, window: Arc<control::Window>) {
+        let _ = self.control.set(window);
+    }
+    pub fn open_named(
+        self: &Arc<Self>,
+        mut target: Target,
+        root: Option<String>,
+        id: String,
+    ) -> Result<String> {
+        control::validate_id(&id)?;
+        ensure!(
+            self.control.get().is_some(),
+            "Oryc command exchange is unavailable"
+        );
+        self.open_with_session(&mut target, None, root, Some(id))
+    }
+    fn publish(&self, id: &str, document_id: &str, target: &Target) -> Result<()> {
+        if let Some(window) = self.control.get() {
+            window.publish(
+                control::OpenDocument {
+                    id: id.into(),
+                    target: target.clone(),
+                },
+                document_id,
+            )?;
+        }
+        Ok(())
     }
     fn open_with_session(
         self: &Arc<Self>,
         target: &mut Target,
         session: Option<Session>,
         root: Option<String>,
+        name_id: Option<String>,
     ) -> Result<String> {
         match target {
             Target::Local { path } => {
@@ -218,6 +251,7 @@ impl App {
                 "Use an absolute asset root on the document's host"
             );
         }
+        let _transition = self.transition.lock().unwrap();
         let existing = self
             .documents
             .lock()
@@ -228,6 +262,10 @@ impl App {
         if let Some(existing) = existing {
             let mut info = existing.info.lock().unwrap();
             let id = info.id.clone();
+            if let Some(name_id) = name_id {
+                self.publish(&name_id, &id, target)?;
+                info.oryc_id = name_id;
+            }
             if let Some(root) = root {
                 info.asset_root = Some(root.clone());
                 drop(info);
@@ -266,9 +304,13 @@ impl App {
             .next()
             .unwrap_or("File")
             .to_owned();
+        let oryc_id = name_id.unwrap_or_else(|| id.clone());
+        let cache = tempfile::tempdir_in(&self.cache_dir)?;
+        self.publish(&oryc_id, &id, target)?;
         let document = Arc::new(Document {
             info: Mutex::new(DocumentInfo {
                 id: id.clone(),
+                oryc_id,
                 target: target.clone(),
                 format,
                 name,
@@ -278,11 +320,13 @@ impl App {
                 revision: 0,
                 snapshot: None,
                 confirmed: None,
+                image_size: None,
+                annotation: None,
                 view,
                 asset_root: root.or_else(|| recent.and_then(|recent| recent.asset_root)),
             }),
             snapshots: Mutex::new(HashMap::new()),
-            cache: tempfile::tempdir_in(&self.cache_dir)?,
+            cache,
             cancel: CancellationToken::new(),
             wake: Arc::new(Notify::new()),
             retry: Notify::new(),
@@ -307,11 +351,15 @@ impl App {
         Ok(id)
     }
     pub fn close(&self, id: &str) -> Result<()> {
+        let _transition = self.transition.lock().unwrap();
         let mut documents = self.documents.lock().unwrap();
         let index = documents
             .iter()
             .position(|d| d.info.lock().unwrap().id == id)
             .context("Document already closed")?;
+        if let Some(window) = self.control.get() {
+            window.clear()?;
+        }
         let doc = documents.remove(index);
         doc.cancel.cancel();
         self.broker.cancel(id);
@@ -320,6 +368,48 @@ impl App {
             notify();
         }
         (self.changed)();
+        Ok(())
+    }
+    /// Return false while the first image revision is still being decoded.
+    pub fn annotate(&self, request: control::AnnotationRequest) -> Result<bool> {
+        let _transition = self.transition.lock().unwrap();
+        let doc = self.document(&request.document_id)?;
+        let mut info = doc.info.lock().unwrap();
+        ensure!(info.oryc_id == request.id, "The Oryc ID has changed");
+        ensure!(
+            info.format.is_image(),
+            "Rectangle annotations require an image"
+        );
+        request.annotation.validate()?;
+        let Some(size) = info.image_size else {
+            return Ok(false);
+        };
+        ensure!(
+            request.annotation.fits(size),
+            "The annotation rectangle is outside the image ({} × {} px)",
+            size.width,
+            size.height
+        );
+        info.annotation = Some(control::Highlight {
+            token: uuid::Uuid::new_v4().to_string(),
+            rectangle: request.annotation,
+        });
+        drop(info);
+        (self.changed)();
+        Ok(true)
+    }
+    pub fn dismiss_annotation(&self, id: &str, token: &str) -> Result<()> {
+        let doc = self.document(id)?;
+        let mut info = doc.info.lock().unwrap();
+        if info
+            .annotation
+            .as_ref()
+            .is_some_and(|annotation| annotation.token == token)
+        {
+            info.annotation = None;
+            drop(info);
+            (self.changed)();
+        }
         Ok(())
     }
     pub fn retry(&self, id: &str) -> Result<()> {
@@ -500,7 +590,7 @@ impl App {
             ensure!(!doc.cancel.is_cancelled(), "The document was closed");
             session.take()
         };
-        self.open_with_session(&mut target, session, root)
+        self.open_with_session(&mut target, session, root, None)
     }
     pub fn acknowledge(
         &self,
@@ -508,6 +598,7 @@ impl App {
         generation: u64,
         snapshot: &str,
         success: bool,
+        image_size: Option<control::ImageSize>,
     ) -> Result<()> {
         let doc = self.document(id)?;
         let mut info = doc.info.lock().unwrap();
@@ -522,6 +613,10 @@ impl App {
         }
         let first_render = info.confirmed.is_none();
         if success {
+            if info.format.is_image() && info.confirmed.as_deref() != Some(snapshot) {
+                info.image_size = image_size;
+                info.annotation = None;
+            }
             info.confirmed = Some(snapshot.into());
             if info.snapshot.as_deref() == Some(snapshot) {
                 info.status = DocumentStatus::Watching;
@@ -939,7 +1034,7 @@ impl App {
         if let Target::Remote { path, .. } = &mut target {
             *path = canonical;
         }
-        let info = self.open_with_session(&mut target, Some(session), None)?;
+        let info = self.open_with_session(&mut target, Some(session), None, None)?;
         self.browsers.lock().unwrap().remove(id);
         Ok(info)
     }
@@ -957,6 +1052,10 @@ impl App {
         }
     }
     pub fn shutdown(&self) {
+        let _transition = self.transition.lock().unwrap();
+        if let Some(window) = self.control.get() {
+            let _ = window.clear();
+        }
         for doc in self.documents.lock().unwrap().iter() {
             doc.cancel.cancel();
             self.broker.cancel(&doc.info.lock().unwrap().id);
@@ -1007,7 +1106,7 @@ mod tests {
         })
         .await;
         let snapshot = app.state().document.unwrap().snapshot.unwrap();
-        app.acknowledge(&id, 1, &snapshot, false).unwrap();
+        app.acknowledge(&id, 1, &snapshot, false, None).unwrap();
         assert_eq!(
             app.state().document.unwrap().status,
             DocumentStatus::Invalid
@@ -1035,11 +1134,11 @@ mod tests {
             path: "/paper.pdf".into(),
         };
         let id = app
-            .open_with_session(&mut target, Some(session), None)
+            .open_with_session(&mut target, Some(session), None, None)
             .unwrap();
         until(&app, |s| s.document.as_ref().unwrap().snapshot.is_some()).await;
         let original = app.state().document.unwrap().snapshot.unwrap();
-        app.acknowledge(&id, 1, &original, true).unwrap();
+        app.acknowledge(&id, 1, &original, true, None).unwrap();
         let doc = app.document(&id).unwrap();
 
         // A compiler may unlink the old output before writing its replacement.
@@ -1174,7 +1273,7 @@ mod tests {
         .await;
         let snapshot = app.state().document.unwrap().snapshot.unwrap();
         assert_eq!(updates.load(Ordering::Relaxed), 0);
-        app.acknowledge(&first, 1, &snapshot, true).unwrap();
+        app.acknowledge(&first, 1, &snapshot, true, None).unwrap();
         assert_eq!(updates.load(Ordering::Relaxed), 1);
         assert_eq!(other_window.recents()[0].name, "a.pdf");
         app.update_view(&first, View::default()).unwrap();
@@ -1183,7 +1282,7 @@ mod tests {
         app.retry(&first).unwrap();
         until(&app, |s| s.document.as_ref().unwrap().revision == 2).await;
         let changed = app.state().document.unwrap().snapshot.unwrap();
-        app.acknowledge(&first, 1, &changed, false).unwrap();
+        app.acknowledge(&first, 1, &changed, false, None).unwrap();
         assert_eq!(
             app.snapshot(&first, &snapshot).await.unwrap(),
             b"%PDF-1 good first"
@@ -1195,7 +1294,7 @@ mod tests {
             .unwrap();
         assert_eq!(app.state().document.unwrap().id, second);
         assert!(app.snapshot(&second, &snapshot).await.is_err());
-        assert!(app.acknowledge(&first, 1, &changed, true).is_err());
+        assert!(app.acknowledge(&first, 1, &changed, true, None).is_err());
         app.close(&second).unwrap();
         assert!(app.state().document.is_none());
         assert_eq!(updates.load(Ordering::Relaxed), 1);

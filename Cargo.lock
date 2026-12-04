@@ -3073,8 +3073,10 @@ name = "oryc-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dirs",
  "oryc-core",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

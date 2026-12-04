@@ -51,6 +51,22 @@ Install the [Oryc skill](skills/oryc/SKILL.md) for your agent, then ask it to
 Windows shell with Oryc installed to open the viewer directly.
 
 ```powershell
+oryc open --new-window --id failed-payment "C:\scratch\failed.png"
+oryc list
+oryc ls --json
+oryc annotate --id failed-payment --rect '120,80,300,160' --message 'Payment failed here'
+```
+
+Each open document has an Oryc ID. Choose one with `open --id` or discover the
+generated ID with `list` (`ls`). IDs are case-sensitive and expire when the
+document closes or is replaced. Opening a second copy with `--new-window` gives
+it an independent ID.
+
+An annotation highlights one region of a PNG, JPEG, or WebP in source pixels
+from the top-left. A new highlight replaces the previous one in that window.
+Dismiss it in the viewer, or let it clear when a new image revision renders.
+
+```powershell
 npx skills add izzet/oryc --skill oryc -g
 ```
 

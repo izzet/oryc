@@ -124,6 +124,7 @@
         ...args,
         generation: t.generation,
         success: true,
+        imageSize: { width: candidate.width, height: candidate.height },
       });
       leased = false;
       if (!isCurrent()) return;
@@ -381,6 +382,7 @@
     if (event.key === 'Escape') {
       if (menu) menu = undefined;
       else if (selection) selection = undefined;
+      else if (doc.annotation) void dismissAnnotation(doc.annotation.token);
       else if (fullscreen) void onfullscreen(false);
       return;
     }
@@ -396,6 +398,14 @@
     if (event.ctrlKey && ['+', '=', '-'].includes(event.key)) {
       event.preventDefault();
       zoom(event.key === '-' ? 1 / 1.15 : 1.15);
+    }
+  }
+
+  async function dismissAnnotation(token: string) {
+    try {
+      await invoke('dismiss_annotation', { id: doc.id, token });
+    } catch (error) {
+      onerror(doc.id, String(error));
     }
   }
 
@@ -526,6 +536,16 @@
               style:height={`${selection.height * transform.scale}px`}
             ></div>
           {/if}
+          {#if doc.annotation}
+            {@const annotation = doc.annotation}
+            <div
+              class="image-annotation-region"
+              style:left={`${annotation.x * transform.scale}px`}
+              style:top={`${annotation.y * transform.scale}px`}
+              style:width={`${annotation.width * transform.scale}px`}
+              style:height={`${annotation.height * transform.scale}px`}
+            ></div>
+          {/if}
         </div>
       {:else}
         <div class="reader-empty image-empty">
@@ -587,6 +607,17 @@
       />
     {/if}
   </div>
+  {#if doc.annotation}
+    {@const annotation = doc.annotation}
+    <div class="image-annotation-message" aria-label="Image annotation">
+      <span role="status">{annotation.message || 'Image annotation'}</span>
+      <button
+        aria-label="Dismiss annotation"
+        title="Dismiss annotation"
+        onclick={() => void dismissAnnotation(annotation.token)}>×</button
+      >
+    </div>
+  {/if}
   {#if bitmap && (!fullscreen || hover || selection || copied)}
     <div class="image-readout" aria-label="Image coordinates">
       <span>{bitmap.width} × {bitmap.height} px</span>

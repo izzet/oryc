@@ -52,6 +52,35 @@ export async function verify(plan: Plan) {
           .endsWith('launch screenshot.png'),
         'CLI opened the requested image in the new window',
       );
+      const region = () => document.querySelector('.image-annotation-region');
+      await until(
+        () =>
+          !!region() &&
+          document
+            .querySelector('.image-annotation-message')
+            ?.textContent?.includes('Generated from the Oryc CLI') === true,
+        'annotation sent to the named image',
+      );
+      const width = region()!.getBoundingClientRect().width;
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!
+        .click();
+      await until(
+        () => (region()?.getBoundingClientRect().width ?? 0) > width,
+        'annotation scaled with zoom',
+      );
+      check(
+        true,
+        'CLI annotation appears in the named window and scales with the image',
+      );
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Dismiss annotation"]')!
+        .click();
+      await until(() => !region(), 'dismissed annotation');
+      check(
+        (await state()).document?.annotation === null,
+        'Annotation can be dismissed',
+      );
       check(
         !document.querySelector('.tab-strip'),
         'Window has no document tabs',
@@ -660,6 +689,10 @@ export async function verify(plan: Plan) {
     check(
       (await state()).document?.id === id,
       'Second window left the original document unchanged',
+    );
+    check(
+      (await state()).document?.annotation === null,
+      'CLI annotation left the original window unmarked',
     );
     await invoke('test_step', { action: 'restore', report: null });
     await until(

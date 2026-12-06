@@ -28,7 +28,7 @@ PDF anchors use `--page N` with an optional `--rect` in percentages of the unrot
 
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 
-If the agent is running remotely with an active Oryc bridge (`~/.config/oryc/bridge.json` or `ORYC_BRIDGE_ADDR`), call `oryc` directly with local paths on that machine (relative or absolute)—the bridge maps them to the remote SSH alias on Windows:
+If the agent is running remotely with an active Oryc bridge (`~/.config/oryc/bridge.json` or `ORYC_BRIDGE_ADDR`), call `oryc` (or `~/.local/bin/oryc` if `~/.local/bin` is not in `PATH`) directly with local paths on that machine (relative or absolute)—the bridge maps them to the remote SSH alias on Windows:
 
 ```sh
 oryc open --new-window --id chart /work/output/chart.png

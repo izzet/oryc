@@ -21,8 +21,8 @@ fn usage_text() -> &'static str {
      \x20      oryc close --id ID\n\
      \x20      oryc inspect --id ID [--json]\n\
      \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
-     \x20      oryc bridge --host HOST_ALIAS [--port PORT] [--token TOKEN] [--info-file PATH]\n\
-     \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
+     \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)\n\
+     \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\\
      \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
      --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
      --id names an open document. List open documents to see their IDs.\n\
@@ -147,154 +147,243 @@ fn load_bridge_config() -> Result<bridge::BridgeConfig> {
 }
 
 #[cfg(windows)]
-fn run_bridge(mut args: &[String]) -> Result<()> {
-    use std::{
-        io::BufReader,
-        net::{TcpListener, TcpStream},
-        time::Duration,
-    };
-
-    let mut host = None;
-    let mut port: u16 = 0;
-    let mut token = None;
-    let mut info_file = None;
-    while let [flag, value, rest @ ..] = args {
-        match flag.as_str() {
-            "--host" if host.is_none() => {
-                oryc_core::launch::validate_host(value)?;
-                host = Some(value.clone());
-            }
-            "--port" => {
-                port = value
-                    .parse::<u16>()
-                    .context("Use a valid TCP port (0–65535) for --port")?;
-            }
-            "--token" if token.is_none() => {
-                ensure!(
-                    value.len() >= 16 && !value.contains(['\0', '\n', '\r']),
-                    "Bridge token must be at least 16 characters"
-                );
-                token = Some(value.clone());
-            }
-            "--info-file" if info_file.is_none() => {
-                info_file = Some(PathBuf::from(value));
-            }
-            _ => bail!(
-                "Usage: oryc bridge --host HOST_ALIAS [--port PORT] [--token TOKEN] [--info-file PATH]"
-            ),
-        }
-        args = rest;
+fn bridge_dir() -> Result<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+        return Ok(bridge::directory(Path::new(&path)));
     }
+    let data = dirs::data_local_dir().context("Could not find the Oryc data directory")?;
+    Ok(bridge::directory(&data.join("dev.sshpdf.desktop")))
+}
+
+#[cfg(windows)]
+fn resolve_bridge_exe() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("ORYC_BRIDGE_PATH") {
+        let path = PathBuf::from(path);
+        ensure!(
+            path.is_file(),
+            "ORYC_BRIDGE_PATH not found at {}",
+            path.display()
+        );
+        return Ok(path);
+    }
+    let sibling = std::env::current_exe()?
+        .parent()
+        .context("Cannot find install directory")?
+        .join("oryc-bridge.exe");
     ensure!(
-        args.is_empty(),
-        "Usage: oryc bridge --host HOST_ALIAS [--port PORT] [--token TOKEN] [--info-file PATH]"
+        sibling.is_file(),
+        "Bridge executable not found at {}. Install Oryc or build oryc-bridge.",
+        sibling.display()
     );
+    Ok(sibling)
+}
 
-    let host = host.context("--host HOST_ALIAS is required")?;
-    let token = token.unwrap_or_else(bridge::generate_token);
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .with_context(|| format!("Could not bind loopback bridge on 127.0.0.1:{port}"))?;
-    let local_port = listener.local_addr()?.port();
-    let info_json = serde_json::to_string(&serde_json::json!({
-        "port": local_port,
-        "token": token,
-        "host": host,
-    }))?;
-    if let Some(path) = info_file {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, format!("{info_json}\n"))?;
-    } else {
-        println!("{info_json}");
-        std::io::stdout().flush()?;
+#[cfg(windows)]
+fn start_bridge_daemon(root: &Path) -> Result<bridge::DaemonEndpoint> {
+    use std::{
+        os::windows::process::CommandExt,
+        time::{Duration, Instant},
+    };
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    if let Some(endpoint) = bridge::load_endpoint(root)? {
+        return Ok(endpoint);
     }
+    let exe = resolve_bridge_exe()?;
+    let mut command = Command::new(&exe);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    detach_launcher_handles();
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("Could not launch {}", exe.display()))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Some(endpoint) = bridge::load_endpoint(root)? {
+            return Ok(endpoint);
+        }
+        if let Some(status) = child.try_wait()? {
+            bail!("Oryc bridge exited before starting ({status})");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("Timed out waiting for Oryc bridge daemon to start");
+}
 
-    let handle_client = move |mut stream: TcpStream, host: String, token: String| {
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-        let response = match stream.try_clone() {
-            Ok(cloned) => {
-                let mut reader = BufReader::new(cloned);
-                match bridge::read_bounded_line(&mut reader, bridge::MAX_LINE_BYTES) {
-                    Ok(line) => match serde_json::from_str::<bridge::BridgeRequest>(&line) {
-                        Ok(req) if bridge::constant_time_eq(&req.token, &token) => {
-                            let label = req.args.first().map(String::as_str).unwrap_or("open");
-                            eprintln!("[oryc-bridge] Received {label} from {host}");
-                            match bridge::rewrite_remote_args(&req.args, req.cwd.as_deref(), &host)
-                            {
-                                Ok(rewritten) => {
-                                    let mut out = Vec::new();
-                                    match execute(&rewritten, Path::new("."), &mut out) {
-                                        Ok(()) => bridge::BridgeResponse {
-                                            ok: true,
-                                            exit_code: 0,
-                                            stdout: String::from_utf8_lossy(&out).into_owned(),
-                                            stderr: String::new(),
-                                        },
-                                        Err(error) => bridge::BridgeResponse {
-                                            ok: false,
-                                            exit_code: 1,
-                                            stdout: String::from_utf8_lossy(&out).into_owned(),
-                                            stderr: format!("oryc: {error:#}\n"),
-                                        },
-                                    }
-                                }
-                                Err(error) => bridge::BridgeResponse {
-                                    ok: false,
-                                    exit_code: 1,
-                                    stdout: String::new(),
-                                    stderr: format!("oryc: {error:#}\n"),
-                                },
-                            }
-                        }
-                        Ok(_) => bridge::BridgeResponse {
-                            ok: false,
-                            exit_code: 1,
-                            stdout: String::new(),
-                            stderr: "oryc: Unauthorized bridge request\n".into(),
-                        },
-                        Err(error) => bridge::BridgeResponse {
-                            ok: false,
-                            exit_code: 1,
-                            stdout: String::new(),
-                            stderr: format!("oryc: Invalid bridge request: {error}\n"),
-                        },
-                    },
-                    Err(error) => bridge::BridgeResponse {
-                        ok: false,
-                        exit_code: 1,
-                        stdout: String::new(),
-                        stderr: format!("oryc: {error:#}\n"),
-                    },
+#[cfg(windows)]
+fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> {
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&serde_json::json!({
+                "running": true,
+                "pid": status.pid,
+                "include_herdr_machines": status.include_herdr_machines,
+                "hosts": status.hosts,
+            }))?
+        );
+        return Ok(());
+    }
+    println!(
+        "Oryc bridge running (pid {}, herdr sync: {})",
+        status.pid,
+        if status.include_herdr_machines {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    if status.hosts.is_empty() {
+        println!("No bridged hosts configured. Add one with `oryc bridge add HOST`.");
+    } else {
+        for host in &status.hosts {
+            let ports = match (host.remote_port, host.local_port) {
+                (Some(remote), Some(local)) => format!(" (remote :{remote} -> local :{local})"),
+                (_, Some(local)) => format!(" (local :{local})"),
+                _ => String::new(),
+            };
+            let detail = if host.detail.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", host.detail)
+            };
+            println!(
+                "  {:<22} {:<15} [{}]{ports}{detail}",
+                host.alias, host.state, host.source
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn run_bridge(args: &[String]) -> Result<()> {
+    let root = bridge_dir()?;
+    match args {
+        [sub] if sub == "start" => {
+            let endpoint = start_bridge_daemon(&root)?;
+            let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Status)?;
+            if let Some(status) = resp.status {
+                print_bridge_status(&status, false)?;
+            } else {
+                println!("Oryc bridge running (pid {}).", endpoint.pid);
+            }
+        }
+        [sub] if sub == "stop" => {
+            let Some(endpoint) = bridge::load_endpoint(&root)? else {
+                println!("Oryc bridge is not running.");
+                return Ok(());
+            };
+            let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Stop)?;
+            ensure!(resp.ok, "{}", resp.error);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while std::time::Instant::now() < deadline {
+                if bridge::load_endpoint(&root)?.is_none() {
+                    println!("Oryc bridge stopped.");
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            bail!("Timed out waiting for Oryc bridge to stop");
+        }
+        [sub, rest @ ..] if sub == "status" => {
+            let json = match rest {
+                [] => false,
+                [flag] if flag == "--json" => true,
+                _ => bail!("Usage: oryc bridge status [--json]"),
+            };
+            let Some(endpoint) = bridge::load_endpoint(&root)? else {
+                if json {
+                    println!(r#"{{"running":false,"hosts":[]}}"#);
+                } else {
+                    println!("Oryc bridge is not running.");
+                }
+                return Ok(());
+            };
+            let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Status)?;
+            ensure!(resp.ok, "{}", resp.error);
+            if let Some(status) = resp.status {
+                print_bridge_status(&status, json)?;
+            }
+        }
+        [sub] if sub == "reload" => {
+            let endpoint = start_bridge_daemon(&root)?;
+            let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
+            ensure!(resp.ok, "{}", resp.error);
+            if let Some(status) = resp.status {
+                print_bridge_status(&status, false)?;
+            }
+        }
+        [sub] if sub == "list" => {
+            let config = bridge::load_hosts(&root)?;
+            println!(
+                "Herdr machine sync: {}",
+                if config.include_herdr_machines {
+                    "on"
+                } else {
+                    "off"
+                }
+            );
+            if config.hosts.is_empty() {
+                println!("Explicit hosts: (none)");
+            } else {
+                println!("Explicit hosts:");
+                for host in config.hosts {
+                    println!("  {host}");
                 }
             }
-            Err(error) => bridge::BridgeResponse {
-                ok: false,
-                exit_code: 1,
-                stdout: String::new(),
-                stderr: format!("oryc: {error}\n"),
-            },
-        };
-        if let Ok(encoded) = serde_json::to_string(&response) {
-            let _ = writeln!(stream, "{encoded}");
-            let _ = stream.flush();
         }
-    };
-
-    for incoming in listener.incoming() {
-        match incoming {
-            Ok(stream) => {
-                let host = host.clone();
-                let token = token.clone();
-                std::thread::spawn(move || handle_client(stream, host, token));
-            }
-            Err(error) => {
-                eprintln!("[oryc-bridge] Accept error on {host}: {error}");
+        [sub, host] if sub == "add" => {
+            oryc_core::launch::validate_host(host)?;
+            bridge::update_hosts(&root, |config| {
+                if !config.hosts.iter().any(|existing| existing == host) {
+                    config.hosts.push(host.clone());
+                }
+                Ok(())
+            })?;
+            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+                let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
+                println!("Added '{host}' and reloaded Oryc bridge.");
+            } else {
+                println!("Added '{host}'. Run `oryc bridge start` to connect.");
             }
         }
+        [sub, host] if sub == "remove" => {
+            oryc_core::launch::validate_host(host)?;
+            let mut removed = false;
+            bridge::update_hosts(&root, |config| {
+                let before = config.hosts.len();
+                config.hosts.retain(|existing| existing != host);
+                removed = config.hosts.len() < before;
+                Ok(())
+            })?;
+            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+                let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
+            }
+            if removed {
+                println!("Removed '{host}'.");
+            } else {
+                println!("Host '{host}' was not in the explicit list.");
+            }
+        }
+        [sub, mode] if sub == "herdr-sync" && matches!(mode.as_str(), "on" | "off") => {
+            let enabled = mode == "on";
+            bridge::update_hosts(&root, |config| {
+                config.include_herdr_machines = enabled;
+                Ok(())
+            })?;
+            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+                let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
+            }
+            println!("Herdr machine sync: {mode}.");
+        }
+        _ => bail!(
+            "Usage: oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)"
+        ),
     }
     Ok(())
 }

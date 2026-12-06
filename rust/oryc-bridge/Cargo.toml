@@ -1,0 +1,24 @@
+[package]
+name = "oryc-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "oryc-bridge"
+path = "src/main.rs"
+
+[dependencies]
+oryc-core = { path = "../oryc-core", default-features = false }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs = "7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

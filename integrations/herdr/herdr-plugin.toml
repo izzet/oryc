@@ -1,18 +1,62 @@
 id = "oryc"
 name = "Oryc"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.9.5"
-description = "Open local and SSH artifacts in Oryc"
-platforms = ["windows"]
+description = "Open local and SSH artifacts in Oryc, and bridge remote machines to local Oryc"
+platforms = ["windows", "linux", "macos"]
 
 [[actions]]
 id = "open"
+platforms = ["windows"]
 title = "Open in Oryc"
 contexts = ["selection", "pane"]
-command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "open-in-oryc.ps1"]
+command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "windows-open.ps1"]
+
+[[actions]]
+id = "bridge"
+platforms = ["windows"]
+title = "Start Oryc remote bridge"
+contexts = ["global", "workspace", "pane"]
+command = [
+  "powershell.exe",
+  "-NoProfile",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-Command",
+  "$h = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $a = @('plugin','pane','open','--plugin','oryc','--entrypoint','bridge','--placement','tab','--focus'); if ($env:HERDR_WORKSPACE_ID) { $a += @('--workspace',$env:HERDR_WORKSPACE_ID) }; & $h @a | Out-Null; exit $LASTEXITCODE",
+]
+
+[[panes]]
+id = "bridge"
+platforms = ["windows"]
+title = "Oryc Bridge"
+placement = "tab"
+command = [
+  "powershell.exe",
+  "-NoProfile",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-Command",
+  "$root = $env:HERDR_PLUGIN_ROOT; if (-not $root) { $b = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $root = ((& $b plugin list --json | ConvertFrom-Json).result.plugins | Where-Object { $_.plugin_id -eq 'oryc' }).plugin_root }; if ($root -and $root.StartsWith('\\\\?\\')) { $root = $root.Substring(4) }; & (Join-Path $root 'windows-bridge.ps1')",
+]
 
 [[link_handlers]]
 id = "artifact"
+platforms = ["windows"]
 title = "Open in Oryc"
 pattern = '^oryc://open\?'
 action = "open"
+
+[[actions]]
+id = "open-remote"
+platforms = ["linux", "macos"]
+title = "Open in Oryc"
+contexts = ["selection", "pane"]
+command = ["python3", "unix-open.py"]
+
+[[link_handlers]]
+id = "artifact-remote"
+platforms = ["linux", "macos"]
+title = "Open in Oryc"
+pattern = '^oryc://open\?'
+action = "open-remote"

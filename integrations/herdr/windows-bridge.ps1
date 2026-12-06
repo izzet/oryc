@@ -3,18 +3,45 @@ $ErrorActionPreference = 'Stop'
 $pluginRoot = $PSScriptRoot
 $remoteClientPath = Join-Path $pluginRoot 'oryc-client.py'
 
+function Test-BridgeSupport($exePath) {
+    if (-not $exePath -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        return $false
+    }
+    try {
+        & $exePath bridge --help *> $null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
+}
+
 function Resolve-OrycLauncher {
+    if ($env:ORYC_CLI_PATH -and (Test-BridgeSupport $env:ORYC_CLI_PATH)) {
+        return $env:ORYC_CLI_PATH
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
     $cmd = Get-Command oryc.exe -CommandType Application -ErrorAction SilentlyContinue |
         Select-Object -First 1 -ExpandProperty Source
-    if ($cmd) { return $cmd }
+    if ($cmd) { $candidates.Add($cmd) }
 
     $installed = Join-Path $env:LOCALAPPDATA 'Oryc\oryc.exe'
-    if (Test-Path -LiteralPath $installed -PathType Leaf) { return $installed }
+    if ($installed -and ($candidates -notcontains $installed)) { $candidates.Add($installed) }
 
     $repoRoot = Split-Path -Parent (Split-Path -Parent $pluginRoot)
-    foreach ($profile in @('debug', 'release')) {
+    foreach ($profile in @('release', 'debug')) {
         $devExe = Join-Path $repoRoot "target\$profile\oryc.exe"
-        if (Test-Path -LiteralPath $devExe -PathType Leaf) { return $devExe }
+        if ($candidates -notcontains $devExe) { $candidates.Add($devExe) }
+    }
+
+    foreach ($candidate in $candidates) {
+        if (Test-BridgeSupport $candidate) {
+            return $candidate
+        }
+    }
+
+    if ($cmd -or (Test-Path -LiteralPath $installed -PathType Leaf)) {
+        throw 'Installed oryc.exe does not support "oryc bridge". Upgrade Oryc on this Windows machine.'
     }
     throw 'Install Oryc on this Windows machine or add oryc.exe to PATH.'
 }
@@ -81,36 +108,48 @@ function Get-BridgeTargets {
     return $targets
 }
 
-function Start-LocalBridge($orycExe, $alias, $infoFile) {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = $orycExe
-    $psi.Arguments = "bridge --host `"$alias`" --port 0 --info-file `"$infoFile`""
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-
-    $proc = [System.Diagnostics.Process]::new()
-    $proc.StartInfo = $psi
-    $proc.EnableRaisingEvents = $true
-    $null = $proc.add_OutputDataReceived({
-        param($sender, $e)
-        if ($e.Data) { [Console]::Out.WriteLine("[$alias] $($e.Data)") }
-    })
-    $null = $proc.add_ErrorDataReceived({
-        param($sender, $e)
-        if ($e.Data) { [Console]::Out.WriteLine("[$alias] $($e.Data)") }
-    })
-    if (-not $proc.Start()) {
-        throw "Failed to start local bridge for $alias"
+function Read-LogTail($path, [ref]$offset) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return @()
     }
-    $proc.BeginOutputReadLine()
-    $proc.BeginErrorReadLine()
+    try {
+        $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            if ($fs.Length -le $offset.Value) {
+                return @()
+            }
+            $null = $fs.Seek($offset.Value, [System.IO.SeekOrigin]::Begin)
+            $sr = [System.IO.StreamReader]::new($fs, [System.Text.Encoding]::UTF8, $true)
+            $text = $sr.ReadToEnd()
+            $offset.Value = $fs.Position
+            if (-not $text) { return @() }
+            return ($text -split "`r?`n") | Where-Object { $_ -ne '' }
+        } finally {
+            $fs.Dispose()
+        }
+    } catch {
+        return @()
+    }
+}
+
+function Start-LocalBridge($orycExe, $alias, $workDir) {
+    $safe = $alias -replace '[^A-Za-z0-9_-]', '_'
+    $infoFile = Join-Path $workDir "$safe.info.json"
+    $outFile = Join-Path $workDir "$safe.bridge.out.log"
+    $errFile = Join-Path $workDir "$safe.bridge.err.log"
+    Remove-Item -LiteralPath $infoFile, $outFile, $errFile -Force -ErrorAction SilentlyContinue
+
+    $proc = Start-Process -FilePath $orycExe `
+        -ArgumentList @('bridge', '--host', $alias, '--port', '0', '--info-file', "`"$infoFile`"") `
+        -RedirectStandardOutput $outFile `
+        -RedirectStandardError $errFile `
+        -NoNewWindow -PassThru
 
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while ([DateTime]::UtcNow -lt $deadline) {
         if ($proc.HasExited) {
-            throw "Local bridge for $alias exited prematurely with code $($proc.ExitCode)"
+            $errText = Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue
+            throw "Local bridge for $alias exited prematurely ($($proc.ExitCode)): $errText"
         }
         if (Test-Path -LiteralPath $infoFile -PathType Leaf) {
             $content = Get-Content -LiteralPath $infoFile -Raw -ErrorAction SilentlyContinue
@@ -120,6 +159,8 @@ function Start-LocalBridge($orycExe, $alias, $infoFile) {
                     Process = $proc
                     Port = [int]$info.port
                     Token = [string]$info.token
+                    ErrFile = $errFile
+                    ErrOffset = 0L
                 }
             }
         }
@@ -157,7 +198,7 @@ function Install-RemoteBridgeFiles($sshTarget, $remotePort, $token) {
         $scriptBody = ((Get-Content -LiteralPath $remoteClientPath -Raw) -replace "`r`n", "`n")
         $installPsi = [System.Diagnostics.ProcessStartInfo]::new()
         $installPsi.FileName = 'ssh.exe'
-        $installPsi.Arguments = "-T -o BatchMode=yes -o ConnectTimeout=10 $sshTarget `"umask 077 && mkdir -p ~/.local/bin && if [ ! -e ~/.local/bin/oryc ] || grep -q 'remote bridge client' ~/.local/bin/oryc 2>/dev/null; then cat > ~/.local/bin/oryc && chmod 700 ~/.local/bin/oryc; else cat >/dev/null; fi`""
+        $installPsi.Arguments = "-T -o BatchMode=yes -o ConnectTimeout=10 $sshTarget `"umask 077 && mkdir -p ~/.local/bin && if [ ! -e ~/.local/bin/oryc ] || grep -q 'remote JSON bridge\|loopback JSON bridge' ~/.local/bin/oryc 2>/dev/null; then cat > ~/.local/bin/oryc && chmod 700 ~/.local/bin/oryc; else cat >/dev/null; fi`""
         $installPsi.UseShellExecute = $false
         $installPsi.CreateNoWindow = $true
         $installPsi.RedirectStandardInput = $true
@@ -174,44 +215,45 @@ function Install-RemoteBridgeFiles($sshTarget, $remotePort, $token) {
     }
 }
 
-function Start-SshTunnel($sshTarget, $localPort) {
-    $state = [hashtable]::Synchronized(@{ RemotePort = $null; LastError = '' })
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = 'ssh.exe'
-    $psi.Arguments = "-N -T -o BatchMode=yes -o ExitOnForwardFailure=yes -o LogLevel=INFO -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -R 127.0.0.1:0:127.0.0.1:$localPort $sshTarget"
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
+function Start-SshTunnel($sshTarget, $localPort, $workDir) {
+    $safe = $sshTarget -replace '[^A-Za-z0-9_-]', '_'
+    $outFile = Join-Path $workDir "$safe.ssh.out.log"
+    $errFile = Join-Path $workDir "$safe.ssh.err.log"
+    Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
 
-    $proc = [System.Diagnostics.Process]::new()
-    $proc.StartInfo = $psi
-    $proc.EnableRaisingEvents = $true
-    $null = $proc.add_ErrorDataReceived({
-        param($sender, $e)
-        if (-not $e.Data) { return }
-        if ($e.Data -match 'Allocated port (\d+) for remote forward') {
-            $state.RemotePort = [int]$Matches[1]
-        } else {
-            $state.LastError = $e.Data
-        }
-    })
-    if (-not $proc.Start()) {
-        throw "Failed to launch ssh.exe for $sshTarget"
-    }
-    $proc.BeginOutputReadLine()
-    $proc.BeginErrorReadLine()
+    $sshArgs = @(
+        '-N', '-T',
+        '-o', 'BatchMode=yes',
+        '-o', 'ExitOnForwardFailure=yes',
+        '-o', 'LogLevel=INFO',
+        '-o', 'ServerAliveInterval=30',
+        '-o', 'ServerAliveCountMax=3',
+        '-R', "127.0.0.1:0:127.0.0.1:$localPort",
+        $sshTarget
+    )
+    $proc = Start-Process -FilePath 'ssh.exe' `
+        -ArgumentList $sshArgs `
+        -RedirectStandardOutput $outFile `
+        -RedirectStandardError $errFile `
+        -NoNewWindow -PassThru
 
+    $offset = 0L
+    $lastError = ''
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     while ([DateTime]::UtcNow -lt $deadline) {
-        if ($proc.HasExited) {
-            throw "SSH tunnel for $sshTarget exited ($($proc.ExitCode)): $($state.LastError)"
-        }
-        if ($state.RemotePort) {
-            return [pscustomobject]@{
-                Process = $proc
-                RemotePort = [int]$state.RemotePort
+        foreach ($line in (Read-LogTail $errFile ([ref]$offset))) {
+            if ($line -match 'Allocated port (\d+) for remote forward') {
+                return [pscustomobject]@{
+                    Process = $proc
+                    RemotePort = [int]$Matches[1]
+                    ErrFile = $errFile
+                    ErrOffset = $offset
+                }
             }
+            $lastError = $line
+        }
+        if ($proc.HasExited) {
+            throw "SSH tunnel for $sshTarget exited ($($proc.ExitCode)): $lastError"
         }
         Start-Sleep -Milliseconds 100
     }
@@ -240,8 +282,7 @@ $sessions = New-Object System.Collections.Generic.List[object]
 
 try {
     foreach ($target in $targets) {
-        $infoFile = Join-Path $tempDir ("$($target.Alias -replace '[^A-Za-z0-9_-]', '_').json")
-        $bridge = Start-LocalBridge -orycExe $orycExe -alias $target.Alias -infoFile $infoFile
+        $bridge = Start-LocalBridge -orycExe $orycExe -alias $target.Alias -workDir $tempDir
         $sessions.Add([pscustomobject]@{
             Target = $target
             Bridge = $bridge
@@ -254,10 +295,15 @@ try {
     Write-Host '[oryc-bridge] Keeping SSH reverse tunnels active. Close this pane or press Ctrl+C to stop.'
     while ($true) {
         foreach ($session in $sessions) {
+            $errOff = $session.Bridge.ErrOffset
+            foreach ($line in (Read-LogTail $session.Bridge.ErrFile ([ref]$errOff))) {
+                Write-Host "[$($session.Target.Alias)] $line"
+            }
+            $session.Bridge.ErrOffset = $errOff
+
             if ($session.Bridge.Process.HasExited) {
                 Write-Host "[oryc-bridge] Local bridge for $($session.Target.Alias) exited; restarting..."
-                $infoFile = Join-Path $tempDir ("$($session.Target.Alias -replace '[^A-Za-z0-9_-]', '_').json")
-                $session.Bridge = Start-LocalBridge -orycExe $orycExe -alias $session.Target.Alias -infoFile $infoFile
+                $session.Bridge = Start-LocalBridge -orycExe $orycExe -alias $session.Target.Alias -workDir $tempDir
                 if ($session.Tunnel -and -not $session.Tunnel.Process.HasExited) {
                     try { $session.Tunnel.Process.Kill() } catch {}
                 }
@@ -269,7 +315,7 @@ try {
             if ($needsConnect -and [DateTime]::UtcNow -ge $session.NextRetry) {
                 try {
                     Write-Host "[oryc-bridge] Connecting reverse tunnel to $($session.Target.SshTarget)..."
-                    $tunnel = Start-SshTunnel -sshTarget $session.Target.SshTarget -localPort $session.Bridge.Port
+                    $tunnel = Start-SshTunnel -sshTarget $session.Target.SshTarget -localPort $session.Bridge.Port -workDir $tempDir
                     Install-RemoteBridgeFiles -sshTarget $session.Target.SshTarget -remotePort $tunnel.RemotePort -token $session.Bridge.Token
                     $session.Tunnel = $tunnel
                     Write-Host "[oryc-bridge] Connected $($session.Target.Alias) (remote 127.0.0.1:$($tunnel.RemotePort) -> local 127.0.0.1:$($session.Bridge.Port))"
@@ -280,7 +326,7 @@ try {
                 }
             }
         }
-        Start-Sleep -Seconds 1
+        Start-Sleep -Milliseconds 500
     }
 } finally {
     foreach ($session in $sessions) {

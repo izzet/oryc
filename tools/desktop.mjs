@@ -24,7 +24,7 @@ if (args[0] === 'build' || args[0] === 'dev') {
       '-p',
       'oryc-cli',
       '-p',
-      'oryc-bridge',
+      'oryc-daemon',
       ...(release ? ['--release'] : []),
     ],
     { cwd: root, env, stdio: 'inherit' },
@@ -38,7 +38,7 @@ if (args[0] === 'build' || args[0] === 'dev') {
   const profile = resolve(targetRoot, release ? 'release' : 'debug');
   const directory = resolve(desktop, 'binaries');
   mkdirSync(directory, { recursive: true });
-  for (const name of ['oryc', 'oryc-bridge']) {
+  for (const name of ['oryc', 'oryc-daemon']) {
     const binary = resolve(profile, `${name}${extension}`);
     copyFileSync(binary, resolve(directory, `${name}-${host}${extension}`));
   }

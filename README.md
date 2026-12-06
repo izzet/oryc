@@ -126,11 +126,10 @@ To let a remote Linux/macOS machine call `oryc` directly (including inside
 Windows desktop:
 
 1. Install Oryc on Windows (`just install` or the NSIS installer). Setup installs
-   `oryc-daemon.exe` beside `oryc.exe`, registers it to run silently at Windows
+   `oryc-bridge.exe` beside `oryc.exe`, registers it to run silently at Windows
    logon, and starts it in the background. It automatically bridges enabled
    `herdr machine` entries and any SSH host aliases added with
-   `oryc bridge add <alias>` (check daemon and tunnel state with
-   `oryc daemon status` or `oryc bridge status`).
+   `oryc bridge add <alias>` (check state with `oryc bridge status`).
 2. Install the Herdr plugin on the remote host as well if you want `prefix+o`
    and Ctrl-click `oryc://` links inside remote Herdr sessions:
 

@@ -2,7 +2,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("oryc-daemon is only supported on Windows.");
+    eprintln!("oryc-bridge is only supported on Windows.");
     std::process::exit(1);
 }
 
@@ -155,7 +155,7 @@ mod windows_daemon {
         }
     }
 
-    fn daemon_root() -> Result<PathBuf> {
+    fn bridge_root() -> Result<PathBuf> {
         #[cfg(debug_assertions)]
         if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
             return Ok(bridge::directory(Path::new(&path)));
@@ -165,15 +165,15 @@ mod windows_daemon {
     }
 
     pub fn log_line(message: &str) {
-        let Ok(root) = daemon_root() else {
+        let Ok(root) = bridge_root() else {
             return;
         };
         let _ = fs::create_dir_all(&root);
-        let path = root.join("daemon.log");
+        let path = root.join("bridge.log");
         if let Ok(meta) = fs::metadata(&path)
             && meta.len() > MAX_LOG_BYTES
         {
-            let _ = fs::rename(&path, root.join("daemon.log.old"));
+            let _ = fs::rename(&path, root.join("bridge.log.old"));
         }
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(file, "{message}");
@@ -819,7 +819,7 @@ mod windows_daemon {
     }
 
     pub fn run() -> Result<()> {
-        let root = daemon_root()?;
+        let root = bridge_root()?;
         let Some(_lock) = acquire_daemon_lock(&root)? else {
             return Ok(());
         };
@@ -841,7 +841,7 @@ mod windows_daemon {
             },
         )?;
         log_line(&format!(
-            "[oryc-daemon] Started (pid {}, control 127.0.0.1:{control_port})",
+            "[oryc-bridge] Daemon started (pid {}, control 127.0.0.1:{control_port})",
             std::process::id()
         ));
 
@@ -885,7 +885,7 @@ mod windows_daemon {
                     thread::sleep(Duration::from_millis(100));
                 }
                 Err(error) => {
-                    log_line(&format!("[oryc-daemon] Control accept error: {error}"));
+                    log_line(&format!("[oryc-bridge] Control accept error: {error}"));
                     thread::sleep(Duration::from_millis(250));
                 }
             }
@@ -895,7 +895,7 @@ mod windows_daemon {
         for (_, worker) in workers {
             worker.stop_and_join();
         }
-        log_line("[oryc-daemon] Stopped");
+        log_line("[oryc-bridge] Daemon stopped");
         Ok(())
     }
 

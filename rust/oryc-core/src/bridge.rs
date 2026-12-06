@@ -112,7 +112,7 @@ pub fn classify_ssh_failure(stderr: &str) -> SshFailureKind {
 }
 
 pub fn directory(data_dir: &Path) -> PathBuf {
-    data_dir.join("daemon-v1")
+    data_dir.join("bridge-v1")
 }
 
 pub fn write_atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {

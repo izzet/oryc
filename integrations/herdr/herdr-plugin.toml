@@ -15,14 +15,14 @@ command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "windows-
 [[actions]]
 id = "bridge"
 platforms = ["windows"]
-title = "Start or reload Oryc daemon"
+title = "Start or reload Oryc background bridge"
 contexts = ["global", "workspace", "pane"]
 command = [
   "powershell.exe",
   "-NoProfile",
   "-NonInteractive",
   "-Command",
-  "$exe = (Get-Command oryc.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source); if (-not $exe) { $exe = Join-Path $env:LOCALAPPDATA 'Oryc\\oryc.exe' }; & $exe daemon reload",
+  "$exe = (Get-Command oryc.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source); if (-not $exe) { $exe = Join-Path $env:LOCALAPPDATA 'Oryc\\oryc.exe' }; & $exe bridge reload",
 ]
 
 [[link_handlers]]

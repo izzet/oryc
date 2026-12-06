@@ -5,38 +5,38 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $directory = [IO.Path]::GetFullPath($InstallDirectory).TrimEnd('\')
-$daemonExe = Join-Path $directory 'oryc-daemon.exe'
+$bridgeExe = Join-Path $directory 'oryc-bridge.exe'
 $cliExe = Join-Path $directory 'oryc.exe'
 $runSubkey = 'Software\Microsoft\Windows\CurrentVersion\Run'
-$runValueName = 'Oryc Daemon'
-$expectedCommand = "`"$daemonExe`""
+$runValueName = 'Oryc Bridge'
+$expectedCommand = "`"$bridgeExe`""
 
-function Stop-OrycDaemon {
+function Stop-OrycBridge {
     if (Test-Path -LiteralPath $cliExe -PathType Leaf) {
         try {
-            & $cliExe daemon stop *> $null
+            & $cliExe bridge stop *> $null
         } catch {}
     }
-    $procs = Get-Process -Name 'oryc-daemon' -ErrorAction SilentlyContinue
+    $procs = Get-Process -Name 'oryc-bridge' -ErrorAction SilentlyContinue
     foreach ($proc in $procs) {
         try {
             $path = $proc.Path
-            if (-not $path -or $path -ieq $daemonExe) {
+            if (-not $path -or $path -ieq $bridgeExe) {
                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
             }
         } catch {}
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     while ([DateTime]::UtcNow -lt $deadline) {
-        $remaining = Get-Process -Name 'oryc-daemon' -ErrorAction SilentlyContinue |
-            Where-Object { -not $_.Path -or $_.Path -ieq $daemonExe }
+        $remaining = Get-Process -Name 'oryc-bridge' -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.Path -or $_.Path -ieq $bridgeExe }
         if (-not $remaining) { break }
         Start-Sleep -Milliseconds 100
     }
 }
 
 if ($Operation -eq 'Stop') {
-    Stop-OrycDaemon
+    Stop-OrycBridge
     return
 }
 
@@ -45,11 +45,11 @@ $runKey = $user.CreateSubKey($runSubkey)
 try {
     if ($Operation -eq 'Install') {
         $runKey.SetValue($runValueName, $expectedCommand, [Microsoft.Win32.RegistryValueKind]::String)
-        if (Test-Path -LiteralPath $daemonExe -PathType Leaf) {
-            Start-Process -FilePath $daemonExe -WindowStyle Hidden
+        if (Test-Path -LiteralPath $bridgeExe -PathType Leaf) {
+            Start-Process -FilePath $bridgeExe -WindowStyle Hidden
         }
     } elseif ($Operation -eq 'Uninstall') {
-        Stop-OrycDaemon
+        Stop-OrycBridge
         $existing = $runKey.GetValue($runValueName, $null)
         if ($existing -ieq $expectedCommand) {
             $runKey.DeleteValue($runValueName, $false)

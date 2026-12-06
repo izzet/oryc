@@ -1,11 +1,11 @@
 [package]
-name = "oryc-daemon"
+name = "oryc-bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "oryc-daemon"
+name = "oryc-bridge"
 path = "src/main.rs"
 
 [dependencies]

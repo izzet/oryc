@@ -382,7 +382,7 @@ fn main() {
             let mut hasher = DefaultHasher::new();
             directory.hash(&mut hasher);
             // Exercise the real single-instance callback without contacting installed Oryc.
-            context.config_mut().identifier = format!("dev.oryc.e2e-{:x}", hasher.finish());
+            context.config_mut().identifier = format!("app.oryc.e2e-{:x}", hasher.finish());
         }
         context
     };

@@ -222,7 +222,7 @@ fn run_bridge(mut args: &[String]) -> Result<()> {
                     Ok(line) => match serde_json::from_str::<bridge::BridgeRequest>(&line) {
                         Ok(req) if bridge::constant_time_eq(&req.token, &token) => {
                             let label = req.args.first().map(String::as_str).unwrap_or("open");
-                            eprintln!("[bridge] {host}: {label}");
+                            eprintln!("[oryc-bridge] Received {label} from {host}");
                             match bridge::rewrite_remote_args(&req.args, req.cwd.as_deref(), &host)
                             {
                                 Ok(rewritten) => {
@@ -292,7 +292,7 @@ fn run_bridge(mut args: &[String]) -> Result<()> {
                 std::thread::spawn(move || handle_client(stream, host, token));
             }
             Err(error) => {
-                eprintln!("[bridge] accept error: {error}");
+                eprintln!("[oryc-bridge] Accept error on {host}: {error}");
             }
         }
     }

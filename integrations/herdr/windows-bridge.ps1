@@ -297,7 +297,7 @@ try {
         foreach ($session in $sessions) {
             $errOff = $session.Bridge.ErrOffset
             foreach ($line in (Read-LogTail $session.Bridge.ErrFile ([ref]$errOff))) {
-                Write-Host "[$($session.Target.Alias)] $line"
+                Write-Host $line
             }
             $session.Bridge.ErrOffset = $errOff
 

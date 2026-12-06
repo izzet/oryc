@@ -52,16 +52,9 @@ fn is_help_request(args: &[String]) -> bool {
 #[cfg(windows)]
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if is_help_request(&args) {
-        println!("{}", usage_text());
-        return Ok(());
-    }
-    if args.as_slice() == ["--version"] {
-        println!("oryc {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
-    }
     if let [action, rest @ ..] = args.as_slice()
         && action == "bridge"
+        && !matches!(rest, [flag] if flag == "--help" || flag == "-h")
     {
         return run_bridge(rest);
     }
@@ -308,6 +301,14 @@ fn run_bridge(mut args: &[String]) -> Result<()> {
 
 #[cfg(windows)]
 fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
+    if is_help_request(args) {
+        writeln!(out, "{}", usage_text())?;
+        return Ok(());
+    }
+    if args == ["--version"] {
+        writeln!(out, "oryc {}", env!("CARGO_PKG_VERSION"))?;
+        return Ok(());
+    }
     let mut args = args;
     let mut new_window = false;
     let mut id = None;

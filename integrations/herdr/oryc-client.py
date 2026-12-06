@@ -11,22 +11,6 @@ import sys
 from pathlib import Path
 
 MAX_LINE_BYTES = 64 * 1024
-USAGE = """Oryc — live previews of PDFs, images, and Markdown (remote bridge client)
-
-Usage: oryc open [--new-window] [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]
-       oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]
-       oryc open --new-window
-       oryc list [--json]  (alias: ls)
-       oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]
-       oryc annotate --id ID --clear
-       oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)
-       oryc focus --id ID
-       oryc close --id ID
-       oryc inspect --id ID [--json]
-       oryc wait --id ID --ready [--timeout SECONDS] [--json]
-       oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]
-       oryc --remote HOST_ALIAS /absolute/path [--root DIR]
-"""
 
 
 def load_config() -> tuple[str, str]:
@@ -109,17 +93,6 @@ def send_request(addr: str, token: str, args: list[str], cwd: str | None) -> dic
 
 
 def main(argv: list[str]) -> int:
-    if argv in (["--help"], ["-h"]) or (
-        len(argv) == 2
-        and argv[0]
-        in {"open", "list", "ls", "annotate", "show", "focus", "close", "inspect", "wait"}
-        and argv[1] in {"--help", "-h"}
-    ):
-        sys.stdout.write(USAGE)
-        return 0
-    if argv == ["--version"]:
-        sys.stdout.write("oryc 0.1.0 (remote-bridge)\n")
-        return 0
     if argv and argv[0] == "bridge":
         sys.stderr.write("oryc: oryc bridge must run on the Windows host displaying Oryc\n")
         return 1

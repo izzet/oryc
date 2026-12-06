@@ -114,6 +114,24 @@ pub fn rewrite_remote_args(
     let remote_cwd = cwd.unwrap_or("/");
     let first = args.first().map(String::as_str);
     if matches!(
+        args.iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice(),
+        ["--help" | "-h" | "--version"]
+            | [
+                "open"
+                    | "list"
+                    | "ls"
+                    | "inspect"
+                    | "wait"
+                    | "annotate"
+                    | "show"
+                    | "focus"
+                    | "close",
+                "--help" | "-h",
+            ]
+    ) || matches!(
         first,
         Some("list" | "ls" | "inspect" | "wait" | "annotate" | "show" | "focus" | "close")
     ) {
@@ -310,6 +328,14 @@ mod tests {
             .map(String::from)
             .collect();
         assert!(rewrite_remote_args(&windows_local, Some("/"), "devbox").is_err());
+
+        for help_args in [vec!["--help"], vec!["open", "--help"], vec!["--version"]] {
+            let owned: Vec<String> = help_args.into_iter().map(String::from).collect();
+            assert_eq!(
+                rewrite_remote_args(&owned, Some("/"), "devbox").unwrap(),
+                owned
+            );
+        }
     }
 
     #[test]

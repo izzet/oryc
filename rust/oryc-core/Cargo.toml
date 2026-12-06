@@ -10,6 +10,7 @@ backend = ["dep:tokio", "dep:tokio-util", "dep:russh", "dep:russh-sftp", "dep:sh
 
 [dependencies]
 anyhow.workspace = true
+dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, optional = true }

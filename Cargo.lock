@@ -3073,7 +3073,6 @@ name = "oryc-bridge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs",
  "oryc-core",
  "serde",
  "serde_json",
@@ -3096,6 +3095,7 @@ name = "oryc-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dirs",
  "glob",
  "notify",
  "rand",

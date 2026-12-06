@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use oryc_core::control;
 #[cfg(windows)]
 use oryc_core::launch::NEW_WINDOW;
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
+use oryc_core::{control, paths};
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -422,22 +422,13 @@ fn main() {
             });
             #[cfg(not(windows))]
             let recents_changed = None;
-            let mut config = app.path().app_config_dir()?;
-            let mut cache = app.path().app_cache_dir()?;
-            #[cfg(debug_assertions)]
-            if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
-                config = std::path::PathBuf::from(path);
-                cache = config.join("cache");
-            }
+            let config = paths::home_dir()?;
+            let runtime = paths::runtime_dir()?;
+            let cache = runtime.join("cache");
             #[cfg(windows)]
-            let jump_list_lock = config.join("jump-list.lock");
+            let jump_list_lock = runtime.join("jump-list.lock");
             #[cfg(windows)]
-            let control_directory =
-                if cfg!(debug_assertions) && std::env::var_os("ORYC_TEST_DATA_DIR").is_some() {
-                    control::directory(&config)
-                } else {
-                    control::directory(&app.path().app_local_data_dir()?)
-                };
+            let control_directory = control::directory(&runtime);
             let service = Core::new(config, cache, notify, recents_changed, document_changed)?;
             #[cfg(windows)]
             {
@@ -470,6 +461,13 @@ fn main() {
             if integrate_taskbar {
                 app.manage(jump_list::State::new(jump_list_lock));
                 jump_list::schedule(app.handle());
+            }
+            if let Some(window_config) = app.config().app.windows.first().cloned() {
+                let webview_builder =
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+                #[cfg(windows)]
+                let webview_builder = webview_builder.data_directory(runtime);
+                webview_builder.build()?;
             }
             let cwd = std::env::current_dir()?;
             // Core tasks run on Tauri's async runtime, including startup launches.

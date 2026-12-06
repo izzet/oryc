@@ -22,7 +22,7 @@ mod windows_daemon {
             self, BridgeRequest, BridgeResponse, ControlCommand, ControlRequest, ControlResponse,
             DaemonEndpoint, DaemonStatus, HostStatus, SshFailureKind,
         },
-        launch,
+        launch, paths,
     };
     use serde::Deserialize;
     use std::{
@@ -156,12 +156,7 @@ mod windows_daemon {
     }
 
     fn bridge_root() -> Result<PathBuf> {
-        #[cfg(debug_assertions)]
-        if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
-            return Ok(bridge::directory(Path::new(&path)));
-        }
-        let data = dirs::data_local_dir().context("Could not find the Oryc data directory")?;
-        Ok(bridge::directory(&data.join("dev.sshpdf.desktop")))
+        Ok(bridge::directory(&paths::runtime_dir()?))
     }
 
     pub fn log_line(message: &str) {
@@ -277,8 +272,8 @@ mod windows_daemon {
         specs
     }
 
-    fn collect_targets(root: &Path) -> Result<(bool, Vec<TargetSpec>)> {
-        let config = bridge::load_hosts(root)?;
+    fn collect_targets() -> Result<(bool, Vec<TargetSpec>)> {
+        let config = bridge::load_hosts(&paths::home_dir()?)?;
         let mut by_alias: BTreeMap<String, TargetSpec> = BTreeMap::new();
         for host in &config.hosts {
             let trimmed = host.trim();
@@ -429,7 +424,7 @@ mod windows_daemon {
         );
         ssh_pipe_write(
             ssh_target,
-            "umask 077 && mkdir -p ~/.config/oryc && cat > ~/.config/oryc/bridge.json",
+            "umask 077 && mkdir -p ~/.oryc && cat > ~/.oryc/bridge.json",
             bridge_json.as_bytes(),
         )
         .with_context(|| format!("Could not write remote bridge.json on {ssh_target}"))?;
@@ -691,13 +686,12 @@ mod windows_daemon {
     }
 
     fn sync_workers(
-        root: &Path,
         oryc_exe: &Path,
         workers: &mut HashMap<String, WorkerHandle>,
         include_herdr_machines: &mut bool,
         retry_paused: bool,
     ) {
-        let Ok((herdr_enabled, specs)) = collect_targets(root) else {
+        let Ok((herdr_enabled, specs)) = collect_targets() else {
             return;
         };
         *include_herdr_machines = herdr_enabled;
@@ -734,7 +728,6 @@ mod windows_daemon {
     fn handle_control(
         mut stream: TcpStream,
         control_token: &str,
-        root: &Path,
         oryc_exe: &Path,
         workers: &mut HashMap<String, WorkerHandle>,
         include_herdr_machines: &mut bool,
@@ -756,7 +749,7 @@ mod windows_daemon {
                                 error: String::new(),
                             },
                             ControlCommand::Reload => {
-                                sync_workers(root, oryc_exe, workers, include_herdr_machines, true);
+                                sync_workers(oryc_exe, workers, include_herdr_machines, true);
                                 ControlResponse {
                                     ok: true,
                                     status: Some(build_status(workers, *include_herdr_machines)),
@@ -848,13 +841,7 @@ mod windows_daemon {
         let stop_daemon = Arc::new(AtomicBool::new(false));
         let mut workers: HashMap<String, WorkerHandle> = HashMap::new();
         let mut include_herdr_machines = true;
-        sync_workers(
-            &root,
-            &oryc_exe,
-            &mut workers,
-            &mut include_herdr_machines,
-            false,
-        );
+        sync_workers(&oryc_exe, &mut workers, &mut include_herdr_machines, false);
 
         let mut next_resync = Instant::now() + Duration::from_secs(30);
         while !stop_daemon.load(Ordering::SeqCst) {
@@ -864,7 +851,6 @@ mod windows_daemon {
                     handle_control(
                         stream,
                         &control_token,
-                        &root,
                         &oryc_exe,
                         &mut workers,
                         &mut include_herdr_machines,
@@ -873,13 +859,7 @@ mod windows_daemon {
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     if Instant::now() >= next_resync {
-                        sync_workers(
-                            &root,
-                            &oryc_exe,
-                            &mut workers,
-                            &mut include_herdr_machines,
-                            false,
-                        );
+                        sync_workers(&oryc_exe, &mut workers, &mut include_herdr_machines, false);
                         next_resync = Instant::now() + Duration::from_secs(30);
                     }
                     thread::sleep(Duration::from_millis(100));

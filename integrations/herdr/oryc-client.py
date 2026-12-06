@@ -24,11 +24,11 @@ def load_config() -> tuple[str, str]:
     if addr and token:
         return addr, token
 
-    candidates: list[Path] = []
+    home = Path.home()
+    candidates: list[Path] = [home / ".oryc" / "bridge.json"]
     xdg = os.environ.get("XDG_CONFIG_HOME")
     if xdg:
         candidates.append(Path(xdg) / "oryc" / "bridge.json")
-    home = Path.home()
     candidates.append(home / ".config" / "oryc" / "bridge.json")
     candidates.append(home / "Library" / "Application Support" / "oryc" / "bridge.json")
 

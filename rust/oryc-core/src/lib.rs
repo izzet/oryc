@@ -10,6 +10,7 @@ pub mod control;
 mod failure;
 pub mod launch;
 pub mod model;
+pub mod paths;
 #[cfg(feature = "backend")]
 pub mod persistence;
 #[cfg(feature = "backend")]

@@ -46,5 +46,9 @@
     !insertmacro ORYC_UNREGISTER_OPEN_WITH
     !insertmacro ORYC_USER_PATH Remove
     !insertmacro ORYC_BRIDGE Uninstall
+    RmDir /r "$LOCALAPPDATA\Oryc\runtime"
+    RMDir "$LOCALAPPDATA\Oryc"
+    RmDir /r "$INSTDIR\runtime"
+    RMDir "$INSTDIR"
   ${EndIf}
 !macroend

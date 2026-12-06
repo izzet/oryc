@@ -10,14 +10,21 @@ id = "open"
 platforms = ["windows"]
 title = "Open in Oryc"
 contexts = ["selection", "pane"]
-command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "open-in-oryc.ps1"]
+command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "windows-open.ps1"]
 
 [[actions]]
 id = "bridge"
 platforms = ["windows"]
 title = "Start Oryc remote bridge"
 contexts = ["global", "workspace", "pane"]
-command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "start-bridge.ps1"]
+command = [
+  "powershell.exe",
+  "-NoProfile",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-Command",
+  "$h = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $a = @('plugin','pane','open','--plugin','oryc','--entrypoint','bridge','--placement','tab','--focus'); if ($env:HERDR_WORKSPACE_ID) { $a += @('--workspace',$env:HERDR_WORKSPACE_ID) }; & $h @a | Out-Null; exit $LASTEXITCODE",
+]
 
 [[panes]]
 id = "bridge"
@@ -30,7 +37,7 @@ command = [
   "-ExecutionPolicy",
   "Bypass",
   "-Command",
-  "$root = $env:HERDR_PLUGIN_ROOT; if (-not $root) { $b = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $root = ((& $b plugin list --json | ConvertFrom-Json).result.plugins | Where-Object { $_.plugin_id -eq 'oryc' }).plugin_root }; if ($root -and $root.StartsWith('\\\\?\\')) { $root = $root.Substring(4) }; & (Join-Path $root 'bridge-pane.ps1')",
+  "$root = $env:HERDR_PLUGIN_ROOT; if (-not $root) { $b = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $root = ((& $b plugin list --json | ConvertFrom-Json).result.plugins | Where-Object { $_.plugin_id -eq 'oryc' }).plugin_root }; if ($root -and $root.StartsWith('\\\\?\\')) { $root = $root.Substring(4) }; & (Join-Path $root 'windows-bridge.ps1')",
 ]
 
 [[link_handlers]]
@@ -45,7 +52,7 @@ id = "open-remote"
 platforms = ["linux", "macos"]
 title = "Open in Oryc"
 contexts = ["selection", "pane"]
-command = ["sh", "open-in-oryc.sh"]
+command = ["python3", "unix-open.py"]
 
 [[link_handlers]]
 id = "artifact-remote"

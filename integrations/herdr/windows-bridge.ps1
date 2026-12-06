@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $pluginRoot = $PSScriptRoot
-$remoteClientPath = Join-Path $pluginRoot 'oryc-remote.py'
+$remoteClientPath = Join-Path $pluginRoot 'oryc-client.py'
 
 function Resolve-OrycLauncher {
     $cmd = Get-Command oryc.exe -CommandType Application -ErrorAction SilentlyContinue |

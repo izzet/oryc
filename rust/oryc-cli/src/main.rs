@@ -1,13 +1,38 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target, control, launch::NEW_WINDOW};
+use oryc_core::{DocumentFormat, Target, bridge, control, launch::NEW_WINDOW};
+use std::path::PathBuf;
+#[cfg(windows)]
 use std::{
-    path::{Path, PathBuf},
+    io::Write,
+    path::Path,
     process::{Command, Stdio},
 };
 
-fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if matches!(args.as_slice(), [flag] | [_, flag] if flag == "--help" || flag == "-h")
+fn usage_text() -> &'static str {
+    "Oryc — live previews of PDFs, images, and Markdown\n\n\
+     Usage: oryc open [--new-window] [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
+     \x20      oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+     \x20      oryc open --new-window\n\
+     \x20      oryc list [--json]  (alias: ls)\n\
+     \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
+     \x20      oryc annotate --id ID --clear\n\
+     \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
+     \x20      oryc focus --id ID\n\
+     \x20      oryc close --id ID\n\
+     \x20      oryc inspect --id ID [--json]\n\
+     \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
+     \x20      oryc bridge --host HOST_ALIAS [--port PORT] [--token TOKEN] [--info-file PATH]\n\
+     \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
+     \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
+     --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
+     --id names an open document. List open documents to see their IDs.\n\
+     --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
+     --root sets the Markdown asset root on the same host.\n\
+     Quote paths containing spaces. SSH credentials are requested in the app."
+}
+
+fn is_help_request(args: &[String]) -> bool {
+    matches!(args, [flag] | [_, flag] if flag == "--help" || flag == "-h")
         && (args.len() == 1
             || matches!(
                 args[0].as_str(),
@@ -20,42 +45,276 @@ fn run() -> Result<()> {
                     | "close"
                     | "inspect"
                     | "wait"
+                    | "bridge"
             ))
-    {
-        println!(
-            "Oryc — live previews of PDFs, images, and Markdown\n\n\
-             Usage: oryc open [--new-window] [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
-             \x20      oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
-             \x20      oryc open --new-window\n\
-             \x20      oryc list [--json]  (alias: ls)\n\
-             \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
-             \x20      oryc annotate --id ID --clear\n\
-             \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
-             \x20      oryc focus --id ID\n\
-             \x20      oryc close --id ID\n\
-             \x20      oryc inspect --id ID [--json]\n\
-             \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
-             \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
-             \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
-             --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
-             --id names an open document. List open documents to see their IDs.\n\
-             --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
-             --root sets the Markdown asset root on the same host.\n\
-             Quote paths containing spaces. SSH credentials are requested in the app."
-        );
+}
+
+#[cfg(windows)]
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if is_help_request(&args) {
+        println!("{}", usage_text());
         return Ok(());
     }
     if args.as_slice() == ["--version"] {
         println!("oryc {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let mut args = args.as_slice();
+    if let [action, rest @ ..] = args.as_slice()
+        && action == "bridge"
+    {
+        return run_bridge(rest);
+    }
+    let cwd = std::env::current_dir()?;
+    let mut stdout = std::io::stdout();
+    execute(&args, &cwd, &mut stdout)
+}
+
+#[cfg(not(windows))]
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if is_help_request(&args) {
+        println!("{}", usage_text());
+        return Ok(());
+    }
+    if args.as_slice() == ["--version"] {
+        println!("oryc {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if matches!(args.first().map(String::as_str), Some("bridge")) {
+        bail!("oryc bridge must run on the Windows host displaying Oryc");
+    }
+    let config = load_bridge_config()?;
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    let response = bridge::send_request(
+        &config,
+        &bridge::BridgeRequest {
+            token: config.token.clone(),
+            args,
+            cwd,
+        },
+    )?;
+    if !response.stdout.is_empty() {
+        print!("{}", response.stdout);
+    }
+    if !response.stderr.is_empty() {
+        eprint!("{}", response.stderr);
+    }
+    if !response.ok {
+        std::process::exit(if response.exit_code == 0 {
+            1
+        } else {
+            response.exit_code
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn load_bridge_config() -> Result<bridge::BridgeConfig> {
+    if let Ok(path) = std::env::var("ORYC_BRIDGE_CONFIG")
+        && !path.is_empty()
+    {
+        let raw = std::fs::read_to_string(&path)
+            .with_context(|| format!("Could not read Oryc bridge config at {path}"))?;
+        return Ok(serde_json::from_str(&raw)?);
+    }
+    if let (Ok(addr), Ok(token)) = (
+        std::env::var("ORYC_BRIDGE_ADDR"),
+        std::env::var("ORYC_BRIDGE_TOKEN"),
+    ) && !addr.is_empty()
+        && !token.is_empty()
+    {
+        return Ok(bridge::BridgeConfig { addr, token });
+    }
+
+    let mut candidates = Vec::new();
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        candidates.push(PathBuf::from(xdg).join("oryc").join("bridge.json"));
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".config").join("oryc").join("bridge.json"));
+    }
+    if let Some(config) = dirs::config_dir() {
+        candidates.push(config.join("oryc").join("bridge.json"));
+    }
+    for path in &candidates {
+        if path.is_file() {
+            let raw = std::fs::read_to_string(path).with_context(|| {
+                format!("Could not read Oryc bridge config at {}", path.display())
+            })?;
+            return Ok(serde_json::from_str(&raw)?);
+        }
+    }
+    bail!(
+        "No Oryc bridge configured. Start the Oryc Herdr bridge on Windows or set ORYC_BRIDGE_ADDR and ORYC_BRIDGE_TOKEN."
+    );
+}
+
+#[cfg(windows)]
+fn run_bridge(mut args: &[String]) -> Result<()> {
+    use std::{
+        io::BufReader,
+        net::{TcpListener, TcpStream},
+        time::Duration,
+    };
+
+    let mut host = None;
+    let mut port: u16 = 0;
+    let mut token = None;
+    let mut info_file = None;
+    while let [flag, value, rest @ ..] = args {
+        match flag.as_str() {
+            "--host" if host.is_none() => {
+                oryc_core::launch::validate_host(value)?;
+                host = Some(value.clone());
+            }
+            "--port" => {
+                port = value
+                    .parse::<u16>()
+                    .context("Use a valid TCP port (0–65535) for --port")?;
+            }
+            "--token" if token.is_none() => {
+                ensure!(
+                    value.len() >= 16 && !value.contains(['\0', '\n', '\r']),
+                    "Bridge token must be at least 16 characters"
+                );
+                token = Some(value.clone());
+            }
+            "--info-file" if info_file.is_none() => {
+                info_file = Some(PathBuf::from(value));
+            }
+            _ => bail!(
+                "Usage: oryc bridge --host HOST_ALIAS [--port PORT] [--token TOKEN] [--info-file PATH]"
+            ),
+        }
+        args = rest;
+    }
+    ensure!(
+        args.is_empty(),
+        "Usage: oryc bridge --host HOST_ALIAS [--port PORT] [--token TOKEN] [--info-file PATH]"
+    );
+
+    let host = host.context("--host HOST_ALIAS is required")?;
+    let token = token.unwrap_or_else(bridge::generate_token);
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .with_context(|| format!("Could not bind loopback bridge on 127.0.0.1:{port}"))?;
+    let local_port = listener.local_addr()?.port();
+    let info_json = serde_json::to_string(&serde_json::json!({
+        "port": local_port,
+        "token": token,
+        "host": host,
+    }))?;
+    if let Some(path) = info_file {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, format!("{info_json}\n"))?;
+    } else {
+        println!("{info_json}");
+        std::io::stdout().flush()?;
+    }
+
+    let handle_client = move |mut stream: TcpStream, host: String, token: String| {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+        let response = match stream.try_clone() {
+            Ok(cloned) => {
+                let mut reader = BufReader::new(cloned);
+                match bridge::read_bounded_line(&mut reader, bridge::MAX_LINE_BYTES) {
+                    Ok(line) => match serde_json::from_str::<bridge::BridgeRequest>(&line) {
+                        Ok(req) if bridge::constant_time_eq(&req.token, &token) => {
+                            let label = req.args.first().map(String::as_str).unwrap_or("open");
+                            eprintln!("[bridge] {host}: {label}");
+                            match bridge::rewrite_remote_args(&req.args, req.cwd.as_deref(), &host)
+                            {
+                                Ok(rewritten) => {
+                                    let mut out = Vec::new();
+                                    match execute(&rewritten, Path::new("."), &mut out) {
+                                        Ok(()) => bridge::BridgeResponse {
+                                            ok: true,
+                                            exit_code: 0,
+                                            stdout: String::from_utf8_lossy(&out).into_owned(),
+                                            stderr: String::new(),
+                                        },
+                                        Err(error) => bridge::BridgeResponse {
+                                            ok: false,
+                                            exit_code: 1,
+                                            stdout: String::from_utf8_lossy(&out).into_owned(),
+                                            stderr: format!("oryc: {error:#}\n"),
+                                        },
+                                    }
+                                }
+                                Err(error) => bridge::BridgeResponse {
+                                    ok: false,
+                                    exit_code: 1,
+                                    stdout: String::new(),
+                                    stderr: format!("oryc: {error:#}\n"),
+                                },
+                            }
+                        }
+                        Ok(_) => bridge::BridgeResponse {
+                            ok: false,
+                            exit_code: 1,
+                            stdout: String::new(),
+                            stderr: "oryc: Unauthorized bridge request\n".into(),
+                        },
+                        Err(error) => bridge::BridgeResponse {
+                            ok: false,
+                            exit_code: 1,
+                            stdout: String::new(),
+                            stderr: format!("oryc: Invalid bridge request: {error}\n"),
+                        },
+                    },
+                    Err(error) => bridge::BridgeResponse {
+                        ok: false,
+                        exit_code: 1,
+                        stdout: String::new(),
+                        stderr: format!("oryc: {error:#}\n"),
+                    },
+                }
+            }
+            Err(error) => bridge::BridgeResponse {
+                ok: false,
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: format!("oryc: {error}\n"),
+            },
+        };
+        if let Ok(encoded) = serde_json::to_string(&response) {
+            let _ = writeln!(stream, "{encoded}");
+            let _ = stream.flush();
+        }
+    };
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let host = host.clone();
+                let token = token.clone();
+                std::thread::spawn(move || handle_client(stream, host, token));
+            }
+            Err(error) => {
+                eprintln!("[bridge] accept error: {error}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
+    let mut args = args;
     let mut new_window = false;
     let mut id = None;
     match args {
-        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest),
+        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
         [action, rest @ ..] if action == "inspect" || action == "wait" => {
-            return inspect(rest, action == "wait");
+            return inspect(rest, action == "wait", out);
         }
         [action, rest @ ..] if action == "annotate" || action == "show" => {
             return presentation(rest, action == "annotate");
@@ -94,7 +353,6 @@ fn run() -> Result<()> {
         [args @ .., flag, root] if flag == "--root" => (args, Some(root.as_str())),
         args => (args, None),
     };
-    let cwd = std::env::current_dir()?;
     let target = match args {
         [] => None,
         [flag, host, path] if flag == "--remote" => {
@@ -107,7 +365,7 @@ fn run() -> Result<()> {
                 port: None,
             })
         }
-        [value] if !value.starts_with('-') => Some(oryc_core::launch::parse(value, &cwd)?),
+        [value] if !value.starts_with('-') => Some(oryc_core::launch::parse(value, cwd)?),
         _ => bail!("Expected a file path. Run oryc --help for usage."),
     };
     let root = if let Some(root) = root {
@@ -185,7 +443,6 @@ fn run() -> Result<()> {
         }
         None
     };
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -198,6 +455,7 @@ fn run() -> Result<()> {
     if let Some(pending) = pending {
         pending.wait_for_open(desktop)?;
     }
+    let _ = out;
     Ok(())
 }
 
@@ -218,8 +476,8 @@ fn detach_launcher_handles() {
     }
 }
 
+#[cfg(windows)]
 fn control_dir() -> Result<PathBuf> {
-    ensure!(cfg!(windows), "Oryc agent commands require Windows");
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
         return Ok(control::directory(Path::new(&path)));
@@ -228,7 +486,8 @@ fn control_dir() -> Result<PathBuf> {
     Ok(control::directory(&data.join("dev.sshpdf.desktop")))
 }
 
-fn list(args: &[String]) -> Result<()> {
+#[cfg(windows)]
+fn list(args: &[String], out: &mut impl Write) -> Result<()> {
     let json = match args {
         [] => false,
         [flag] if flag == "--json" => true,
@@ -236,9 +495,9 @@ fn list(args: &[String]) -> Result<()> {
     };
     let documents = control::list(&control_dir()?)?;
     if json {
-        println!("{}", serde_json::to_string(&documents)?);
+        writeln!(out, "{}", serde_json::to_string(&documents)?)?;
     } else if documents.is_empty() {
-        println!("No open documents.");
+        writeln!(out, "No open documents.")?;
     } else {
         let width = documents
             .iter()
@@ -246,14 +505,15 @@ fn list(args: &[String]) -> Result<()> {
             .max()
             .unwrap_or(2)
             .max(2);
-        println!("{:<width$}  SOURCE", "ID");
+        writeln!(out, "{:<width$}  SOURCE", "ID")?;
         for row in documents {
-            println!("{:<width$}  {}", row.id, source(&row.target));
+            writeln!(out, "{:<width$}  {}", row.id, source(&row.target))?;
         }
     }
     Ok(())
 }
 
+#[cfg(windows)]
 fn source(target: &Target) -> String {
     match target {
         Target::Local { path } => path.clone(),
@@ -261,7 +521,8 @@ fn source(target: &Target) -> String {
     }
 }
 
-fn inspect(mut args: &[String], wait: bool) -> Result<()> {
+#[cfg(windows)]
+fn inspect(mut args: &[String], wait: bool, out: &mut impl Write) -> Result<()> {
     let mut id = None;
     let mut json = false;
     let mut ready = false;
@@ -313,21 +574,22 @@ fn inspect(mut args: &[String], wait: bool) -> Result<()> {
     let inspection = control::send(&control_dir()?, id.context("--id is required")?, action)?
         .context("Oryc did not return the document status")?;
     if json {
-        println!("{}", serde_json::to_string(&inspection)?);
+        writeln!(out, "{}", serde_json::to_string(&inspection)?)?;
     } else {
-        println!("{}  {}", inspection.id, source(&inspection.target));
-        println!("Format: {:?}", inspection.format);
-        println!("Status: {:?}", inspection.status);
+        writeln!(out, "{}  {}", inspection.id, source(&inspection.target))?;
+        writeln!(out, "Format: {:?}", inspection.format)?;
+        writeln!(out, "Status: {:?}", inspection.status)?;
         if let Some(revision) = inspection.rendered_revision {
-            println!("Rendered revision: {revision}");
+            writeln!(out, "Rendered revision: {revision}")?;
         }
         if !inspection.detail.is_empty() {
-            println!("{}", inspection.detail);
+            writeln!(out, "{}", inspection.detail)?;
         }
     }
     Ok(())
 }
 
+#[cfg(windows)]
 fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     let mut id = None;
     let mut rect = None;
@@ -378,6 +640,7 @@ fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     control::send(&control_dir()?, id, action).map(|_| ())
 }
 
+#[cfg(windows)]
 fn anchor(
     page: Option<u32>,
     heading: Option<String>,
@@ -391,6 +654,7 @@ fn anchor(
     }
 }
 
+#[cfg(windows)]
 fn rectangle(value: &str) -> Result<control::Rectangle> {
     let coordinates = value
         .split(',')
@@ -408,6 +672,7 @@ fn rectangle(value: &str) -> Result<control::Rectangle> {
     })
 }
 
+#[cfg(windows)]
 fn window_action(args: &[String], action: control::Action) -> Result<()> {
     let [flag, id] = args else {
         bail!("Expected --id ID");
@@ -416,6 +681,7 @@ fn window_action(args: &[String], action: control::Action) -> Result<()> {
     control::validate_id(id)?;
     control::send(&control_dir()?, id.clone(), action).map(|_| ())
 }
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("oryc: {error:#}");

@@ -2,6 +2,7 @@
 pub mod app;
 #[cfg(feature = "backend")]
 pub mod auth;
+pub mod bridge;
 #[cfg(feature = "backend")]
 mod cache;
 pub mod control;

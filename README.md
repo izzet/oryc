@@ -121,6 +121,27 @@ open the file with mouse capture enabled. This also works for output from an
 SSH shell inside a Windows-hosted Herdr session. If the agent's interface
 displays the path as plain text, use the selection binding.
 
+To let a remote Linux/macOS machine call `oryc` directly (including inside
+`herdr machine` or `herdr --remote` sessions) and show artifacts on your local
+Windows desktop:
+
+1. Install the same plugin on the remote host as well:
+
+   ```sh
+   herdr plugin install izzet/oryc/integrations/herdr
+   ```
+
+2. On Windows, invoke the `oryc.bridge` action (or bind a key to it) to open the
+   **Oryc Bridge** tab. It starts a token-authenticated loopback bridge
+   (`oryc bridge --host <alias>`) for each enabled `herdr machine` (or host
+   listed in `hosts.txt` under `herdr plugin config-dir oryc`), opens an SSH
+   reverse tunnel, and installs `~/.config/oryc/bridge.json` plus
+   `~/.local/bin/oryc` on the remote host.
+3. On the remote host, run `oryc open`, `oryc list`, `oryc inspect`,
+   `oryc wait`, `oryc annotate`, `oryc show`, `oryc focus`, or `oryc close`
+   normally—paths on that remote machine are mapped automatically to your SSH
+   alias while Oryc fetches and watches the files over SFTP from Windows.
+
 ## Development on Windows
 
 Install the Rust MSVC toolchain, Visual Studio C++ build tools, WebView2, Node.js,

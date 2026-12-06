@@ -19,7 +19,14 @@ if (args[0] === 'build' || args[0] === 'dev') {
   const release = args[0] === 'build' && !args.includes('--debug');
   const result = spawnSync(
     'cargo',
-    ['build', '-p', 'oryc-cli', ...(release ? ['--release'] : [])],
+    [
+      'build',
+      '-p',
+      'oryc-cli',
+      '-p',
+      'oryc-bridge',
+      ...(release ? ['--release'] : []),
+    ],
     { cwd: root, env, stdio: 'inherit' },
   );
   if (result.status !== 0) process.exit(result.status ?? 1);
@@ -29,10 +36,12 @@ if (args[0] === 'build' || args[0] === 'dev') {
   if (!host) throw new Error('Could not determine Rust target triple');
   const extension = process.platform === 'win32' ? '.exe' : '';
   const profile = resolve(targetRoot, release ? 'release' : 'debug');
-  const binary = resolve(profile, `oryc${extension}`);
   const directory = resolve(desktop, 'binaries');
   mkdirSync(directory, { recursive: true });
-  copyFileSync(binary, resolve(directory, `oryc-${host}${extension}`));
+  for (const name of ['oryc', 'oryc-bridge']) {
+    const binary = resolve(profile, `${name}${extension}`);
+    copyFileSync(binary, resolve(directory, `${name}-${host}${extension}`));
+  }
 }
 const cli = resolve(root, 'node_modules/@tauri-apps/cli/tauri.js');
 const child = spawn(process.execPath, [cli, ...args], {

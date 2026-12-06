@@ -125,22 +125,23 @@ To let a remote Linux/macOS machine call `oryc` directly (including inside
 `herdr machine` or `herdr --remote` sessions) and show artifacts on your local
 Windows desktop:
 
-1. Install the same plugin on the remote host as well:
+1. Install Oryc on Windows (`just install` or the NSIS installer). Setup installs
+   `oryc-bridge.exe` beside `oryc.exe`, registers it to run silently at Windows
+   logon, and starts it in the background. It automatically bridges enabled
+   `herdr machine` entries and any SSH host aliases added with
+   `oryc bridge add <alias>` (check state with `oryc bridge status`).
+2. Install the Herdr plugin on the remote host as well if you want `prefix+o`
+   and Ctrl-click `oryc://` links inside remote Herdr sessions:
 
    ```sh
    herdr plugin install izzet/oryc/integrations/herdr
    ```
 
-2. On Windows, invoke the `oryc.bridge` action (or bind a key to it) to open the
-   **Oryc Bridge** tab. It starts a token-authenticated loopback bridge
-   (`oryc bridge --host <alias>`) for each enabled `herdr machine` (or host
-   listed in `hosts.txt` under `herdr plugin config-dir oryc`), opens an SSH
-   reverse tunnel, and installs `~/.config/oryc/bridge.json` plus
-   `~/.local/bin/oryc` on the remote host.
 3. On the remote host, run `oryc open`, `oryc list`, `oryc inspect`,
    `oryc wait`, `oryc annotate`, `oryc show`, `oryc focus`, or `oryc close`
-   normally—paths on that remote machine are mapped automatically to your SSH
-   alias while Oryc fetches and watches the files over SFTP from Windows.
+   normally (installed at `~/.local/bin/oryc`)—paths on that remote machine are
+   mapped automatically to your SSH alias while Oryc fetches and watches the
+   files over SFTP from Windows.
 
 ## Development on Windows
 

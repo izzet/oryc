@@ -30,7 +30,7 @@
     "targets": ["nsis"],
     "shortDescription": "Live PDF previews over SSH",
     "icon": ["icons/icon.ico"],
-    "externalBin": ["binaries/oryc"],
+    "externalBin": ["binaries/oryc", "binaries/oryc-bridge"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

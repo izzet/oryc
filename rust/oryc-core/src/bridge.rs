@@ -6,15 +6,195 @@ use crate::launch;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
+    fs::{self, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
+    path::{Path, PathBuf},
     time::Duration,
 };
+use tempfile::NamedTempFile;
 use uuid::Uuid;
 
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(330);
+const CONTROL_FILE: &str = "control.json";
+const HOSTS_FILE: &str = "hosts.json";
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct HostConfig {
+    pub hosts: Vec<String>,
+    pub include_herdr_machines: bool,
+}
+
+impl Default for HostConfig {
+    fn default() -> Self {
+        Self {
+            hosts: Vec::new(),
+            include_herdr_machines: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DaemonEndpoint {
+    pub port: u16,
+    pub token: String,
+    pub pid: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlCommand {
+    Status,
+    Reload,
+    Stop,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ControlRequest {
+    pub token: String,
+    pub command: ControlCommand,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostStatus {
+    pub alias: String,
+    pub ssh_target: String,
+    pub source: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DaemonStatus {
+    pub pid: u32,
+    pub include_herdr_machines: bool,
+    pub hosts: Vec<HostStatus>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ControlResponse {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<DaemonStatus>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshFailureKind {
+    Transient,
+    AuthFailed,
+    HostKeyFailed,
+}
+
+pub fn classify_ssh_failure(stderr: &str) -> SshFailureKind {
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("host key verification failed")
+        || lower.contains("remote host identification has changed")
+    {
+        return SshFailureKind::HostKeyFailed;
+    }
+    if lower.contains("permission denied")
+        || lower.contains("authentication failed")
+        || lower.contains("no more authentication methods")
+    {
+        return SshFailureKind::AuthFailed;
+    }
+    SshFailureKind::Transient
+}
+
+pub fn directory(data_dir: &Path) -> PathBuf {
+    data_dir.join("bridge-v1")
+}
+
+pub fn write_atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    let parent = path.parent().context("Missing target directory")?;
+    fs::create_dir_all(parent)?;
+    let mut temp = NamedTempFile::new_in(parent)?;
+    serde_json::to_writer_pretty(&mut temp, value)?;
+    temp.write_all(b"\n")?;
+    temp.flush()?;
+    temp.persist(path)?;
+    Ok(())
+}
+
+pub fn load_hosts(root: &Path) -> Result<HostConfig> {
+    let path = root.join(HOSTS_FILE);
+    match fs::read(&path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(HostConfig::default()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub fn update_hosts(
+    root: &Path,
+    mutate: impl FnOnce(&mut HostConfig) -> Result<()>,
+) -> Result<HostConfig> {
+    fs::create_dir_all(root)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join("hosts.lock"))?;
+    lock.lock()?;
+    let mut config = load_hosts(root)?;
+    mutate(&mut config)?;
+    write_atomic_json(&root.join(HOSTS_FILE), &config)?;
+    Ok(config)
+}
+
+pub fn write_endpoint(root: &Path, endpoint: &DaemonEndpoint) -> Result<()> {
+    write_atomic_json(&root.join(CONTROL_FILE), endpoint)
+}
+
+pub fn remove_endpoint(root: &Path) {
+    let _ = fs::remove_file(root.join(CONTROL_FILE));
+}
+
+pub fn load_endpoint(root: &Path) -> Result<Option<DaemonEndpoint>> {
+    let lock_path = root.join("daemon.lock");
+    let lock = match OpenOptions::new().read(true).write(true).open(&lock_path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if lock.try_lock().is_ok() {
+        return Ok(None);
+    }
+    match fs::read(root.join(CONTROL_FILE)) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub fn send_control(endpoint: &DaemonEndpoint, command: ControlCommand) -> Result<ControlResponse> {
+    let addr: SocketAddr = format!("127.0.0.1:{}", endpoint.port).parse()?;
+    let request = ControlRequest {
+        token: endpoint.token.clone(),
+        command,
+    };
+    let payload = format!("{}\n", serde_json::to_string(&request)?);
+    let mut stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+        .context("Could not connect to the Oryc bridge daemon")?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(CONNECT_TIMEOUT));
+    stream.write_all(payload.as_bytes())?;
+    stream.flush()?;
+    let mut reader = BufReader::new(&mut stream);
+    let line = read_bounded_line(&mut reader, MAX_LINE_BYTES)?;
+    Ok(serde_json::from_str(&line)?)
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BridgeConfig {
@@ -385,5 +565,32 @@ mod tests {
         server.join().unwrap();
         assert!(response.ok);
         assert_eq!(response.stdout, "[]\n");
+    }
+
+    #[test]
+    fn host_config_updates_and_ssh_failure_classification() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = update_hosts(dir.path(), |hosts| {
+            hosts.hosts.push("devbox".into());
+            hosts.include_herdr_machines = false;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(cfg.hosts, vec!["devbox"]);
+        assert!(!cfg.include_herdr_machines);
+        assert_eq!(load_hosts(dir.path()).unwrap(), cfg);
+
+        assert_eq!(
+            classify_ssh_failure("Permission denied (publickey)."),
+            SshFailureKind::AuthFailed
+        );
+        assert_eq!(
+            classify_ssh_failure("Host key verification failed."),
+            SshFailureKind::HostKeyFailed
+        );
+        assert_eq!(
+            classify_ssh_failure("ssh: connect to host devbox: Connection timed out"),
+            SshFailureKind::Transient
+        );
     }
 }

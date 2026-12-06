@@ -1,8 +1,8 @@
 id = "oryc"
 name = "Oryc"
-version = "0.2.0"
+version = "0.3.0"
 min_herdr_version = "0.9.5"
-description = "Open local and SSH artifacts in Oryc, and bridge remote machines to local Oryc"
+description = "Open local and SSH artifacts in Oryc across Windows and remote Herdr sessions"
 platforms = ["windows", "linux", "macos"]
 
 [[actions]]
@@ -15,29 +15,14 @@ command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "windows-
 [[actions]]
 id = "bridge"
 platforms = ["windows"]
-title = "Start Oryc remote bridge"
+title = "Start or reload Oryc background bridge"
 contexts = ["global", "workspace", "pane"]
 command = [
   "powershell.exe",
   "-NoProfile",
-  "-ExecutionPolicy",
-  "Bypass",
+  "-NonInteractive",
   "-Command",
-  "$h = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $a = @('plugin','pane','open','--plugin','oryc','--entrypoint','bridge','--placement','tab','--focus'); if ($env:HERDR_WORKSPACE_ID) { $a += @('--workspace',$env:HERDR_WORKSPACE_ID) }; & $h @a | Out-Null; exit $LASTEXITCODE",
-]
-
-[[panes]]
-id = "bridge"
-platforms = ["windows"]
-title = "Oryc Bridge"
-placement = "tab"
-command = [
-  "powershell.exe",
-  "-NoProfile",
-  "-ExecutionPolicy",
-  "Bypass",
-  "-Command",
-  "$root = $env:HERDR_PLUGIN_ROOT; if (-not $root) { $b = if ($env:HERDR_BIN_PATH) { $env:HERDR_BIN_PATH } else { 'herdr' }; $root = ((& $b plugin list --json | ConvertFrom-Json).result.plugins | Where-Object { $_.plugin_id -eq 'oryc' }).plugin_root }; if ($root -and $root.StartsWith('\\\\?\\')) { $root = $root.Substring(4) }; & (Join-Path $root 'windows-bridge.ps1')",
+  "$exe = (Get-Command oryc.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source); if (-not $exe) { $exe = Join-Path $env:LOCALAPPDATA 'Oryc\\oryc.exe' }; & $exe bridge reload",
 ]
 
 [[link_handlers]]

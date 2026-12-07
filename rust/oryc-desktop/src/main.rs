@@ -422,17 +422,17 @@ fn main() {
             });
             #[cfg(not(windows))]
             let recents_changed = None;
-            let config = paths::home_dir()?;
-            let runtime = paths::runtime_dir()?;
-            let cache = runtime.join("cache");
+            let home_dir = paths::home_dir()?;
+            let runtime_dir = paths::runtime_dir()?;
+            let cache = runtime_dir.join("cache");
             #[cfg(windows)]
-            let jump_list_lock = runtime.join("jump-list.lock");
+            let jump_list_lock = runtime_dir.join("jump-list.lock");
             #[cfg(windows)]
-            let control_directory = control::directory(&runtime);
-            let service = Core::new(config, cache, notify, recents_changed, document_changed)?;
+            let control_dir = control::directory(&runtime_dir);
+            let service = Core::new(home_dir, cache, notify, recents_changed, document_changed)?;
             #[cfg(windows)]
             {
-                if let Ok(window) = control::Window::register(&control_directory) {
+                if let Ok(window) = control::Window::register(&control_dir) {
                     let window = Arc::new(window);
                     service.enable_control(window.clone());
                     let service = Arc::downgrade(&service);
@@ -452,7 +452,7 @@ fn main() {
                         }
                     });
                 }
-                app.manage(ControlDirectory(control_directory));
+                app.manage(ControlDirectory(control_dir));
             }
             app.manage(service);
             #[cfg(windows)]
@@ -466,7 +466,7 @@ fn main() {
                 let webview_builder =
                     tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
                 #[cfg(windows)]
-                let webview_builder = webview_builder.data_directory(runtime);
+                let webview_builder = webview_builder.data_directory(runtime_dir);
                 webview_builder.build()?;
             }
             let cwd = std::env::current_dir()?;

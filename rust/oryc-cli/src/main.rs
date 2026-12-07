@@ -124,8 +124,8 @@ fn load_bridge_config() -> Result<bridge::BridgeConfig> {
     }
 
     let mut candidates = Vec::new();
-    if let Ok(oryc_home) = paths::home_dir() {
-        candidates.push(oryc_home.join("bridge.json"));
+    if let Ok(home_dir) = paths::home_dir() {
+        candidates.push(home_dir.join("bridge.json"));
     }
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         candidates.push(PathBuf::from(xdg).join("oryc").join("bridge.json"));
@@ -261,7 +261,7 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
 #[cfg(windows)]
 fn run_bridge(args: &[String]) -> Result<()> {
     let root = bridge_dir()?;
-    let hosts_root = paths::home_dir()?;
+    let home_dir = paths::home_dir()?;
     match args {
         [sub] if sub == "start" => {
             let endpoint = start_bridge_daemon(&root)?;
@@ -318,7 +318,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub] if sub == "list" => {
-            let config = bridge::load_hosts(&hosts_root)?;
+            let config = bridge::load_hosts(&home_dir)?;
             println!(
                 "Herdr machine sync: {}",
                 if config.include_herdr_machines {
@@ -338,7 +338,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
         }
         [sub, host] if sub == "add" => {
             oryc_core::launch::validate_host(host)?;
-            bridge::update_hosts(&hosts_root, |config| {
+            bridge::update_hosts(&home_dir, |config| {
                 if !config.hosts.iter().any(|existing| existing == host) {
                     config.hosts.push(host.clone());
                 }
@@ -354,7 +354,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
         [sub, host] if sub == "remove" => {
             oryc_core::launch::validate_host(host)?;
             let mut removed = false;
-            bridge::update_hosts(&hosts_root, |config| {
+            bridge::update_hosts(&home_dir, |config| {
                 let before = config.hosts.len();
                 config.hosts.retain(|existing| existing != host);
                 removed = config.hosts.len() < before;
@@ -371,7 +371,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
         }
         [sub, mode] if sub == "herdr-sync" && matches!(mode.as_str(), "on" | "off") => {
             let enabled = mode == "on";
-            bridge::update_hosts(&hosts_root, |config| {
+            bridge::update_hosts(&home_dir, |config| {
                 config.include_herdr_machines = enabled;
                 Ok(())
             })?;

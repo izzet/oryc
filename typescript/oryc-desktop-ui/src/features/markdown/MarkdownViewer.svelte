@@ -2,16 +2,38 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { invoke } from '@tauri-apps/api/core';
+  import {
+    commentAnchorSummary,
+    commentDraftPreview,
+    type CommentDraft,
+  } from '../../lib/comments';
   import { imageSize } from '../../lib/image/pixels';
-  import type { DocumentInfo } from '../../lib/types';
+  import {
+    applyMarkdownComments,
+    articleHeadings,
+    findHeadingElement,
+    markdownSelectionFromDom,
+    type MarkdownSelectionDraft,
+  } from '../../lib/markdown/comments';
+  import type { Comment, DocumentInfo } from '../../lib/types';
   import './markdown.css';
 
   let {
     doc,
+    commentsOpen = false,
+    selectedCommentId = null,
+    ontogglecomments = () => {},
+    onstartcomment = () => {},
+    onselectcomment = () => {},
     onerror,
     onbusy,
   }: {
     doc: DocumentInfo;
+    commentsOpen?: boolean;
+    selectedCommentId?: string | null;
+    ontogglecomments?: () => void;
+    onstartcomment?: (draft: CommentDraft) => void;
+    onselectcomment?: (commentId: string) => void;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
@@ -28,6 +50,10 @@
   let source = $state(initial.view.markdown?.source ?? false);
   let copied = $state(false);
   let savingCopy = $state(false);
+  let selectionDraft = $state<MarkdownSelectionDraft>();
+  let openCommentsCount = $derived(
+    doc.comments.filter((comment) => comment.status === 'open').length,
+  );
   let active = true;
   let sequence = 0;
   let requested = '';
@@ -70,16 +96,61 @@
     scheduleSave();
   }
 
-  function headings(root: HTMLElement | DocumentFragment) {
-    return Array.from(
-      root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
-    );
-  }
   function headingElement(title: string) {
-    return (
-      article &&
-      headings(article).find((node) => node.textContent?.trim() === title)
+    return article && findHeadingElement(article, title);
+  }
+  function startHeadingComment(heading: string) {
+    const anchor = {
+      kind: 'markdown' as const,
+      heading,
+      quote: null,
+      occurrence: null,
+    };
+    selectionDraft = undefined;
+    onstartcomment({
+      anchor,
+      summary: commentAnchorSummary(anchor),
+    });
+  }
+  function updateSelectionPill() {
+    if (source || !article || !scroll) {
+      selectionDraft = undefined;
+      return;
+    }
+    selectionDraft =
+      markdownSelectionFromDom(window.getSelection(), article, scroll) ??
+      undefined;
+  }
+  function triggerSelectionComment() {
+    if (!selectionDraft) return;
+    const anchor = selectionDraft.anchor;
+    onstartcomment({
+      anchor,
+      summary: commentAnchorSummary(anchor),
+      preview: commentDraftPreview(anchor),
+    });
+    selectionDraft = undefined;
+    window.getSelection()?.removeAllRanges();
+  }
+  export async function revealComment(comment: Comment) {
+    if (source) {
+      source = false;
+      scheduleSave();
+      await tick();
+    }
+    await tick();
+    const target = article?.querySelector<HTMLElement>(
+      `[data-comment-id="${CSS.escape(comment.id)}"]`,
     );
+    if (target) {
+      target.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (comment.anchor.kind === 'markdown' && comment.anchor.heading) {
+      headingElement(comment.anchor.heading)?.scrollIntoView({
+        block: 'center',
+      });
+    }
   }
 
   async function load(t: DocumentInfo) {
@@ -117,7 +188,7 @@
         success: true,
         rendered: {
           kind: 'markdown',
-          headings: headings(outline.content).map(
+          headings: articleHeadings(outline.content).map(
             (heading) => heading.textContent?.trim() ?? '',
           ),
         },
@@ -197,6 +268,21 @@
     const content = display;
     const target = article;
     if (!source && target && content) return mountPreview(target, root);
+  });
+  $effect(() => {
+    const content = display;
+    const target = article;
+    const comments = doc.comments;
+    const selected = selectedCommentId;
+    if (!source && target && content) {
+      return applyMarkdownComments(
+        target,
+        comments,
+        selected,
+        startHeadingComment,
+        onselectcomment,
+      );
+    }
   });
 
   function mountPreview(target: HTMLElement, root: string | null) {
@@ -291,6 +377,9 @@
     return () => {
       cancelled = true;
       target.removeEventListener('click', activate);
+      for (const el of target.querySelectorAll('.markdown-diagram-error')) {
+        el.remove();
+      }
       for (const url of urls) URL.revokeObjectURL(url);
     };
   }
@@ -396,18 +485,48 @@
         >Save a copy</button
       >
     {/if}
+    <button
+      class:pressed={commentsOpen}
+      aria-pressed={commentsOpen}
+      onclick={ontogglecomments}
+      >{openCommentsCount
+        ? `Comments (${openCommentsCount})`
+        : 'Comments'}</button
+    >
   </div>
-  <div class="markdown-scroll" bind:this={scroll} onscroll={scheduleSave}>
+  <div
+    class="markdown-scroll"
+    bind:this={scroll}
+    onscroll={() => {
+      scheduleSave();
+      if (selectionDraft) selectionDraft = undefined;
+    }}
+  >
     {#if display}
       {#if source}
         <pre class="markdown-source">{display.text}</pre>
       {:else}
         {#key doc.asset_root}
-          <article class="markdown-preview" bind:this={article}>
+          <article
+            class="markdown-preview"
+            bind:this={article}
+            onpointerup={() =>
+              requestAnimationFrame(() => updateSelectionPill())}
+          >
             <!-- eslint-disable-next-line svelte/no-at-html-tags -- Parsed by markdown-it with raw HTML disabled. -->
             {@html display.html}
           </article>
         {/key}
+        {#if selectionDraft}
+          <button
+            type="button"
+            class="comment-selection-pill"
+            style:left={`${selectionDraft.pillX}px`}
+            style:top={`${selectionDraft.pillY}px`}
+            onpointerdown={(event) => event.stopPropagation()}
+            onclick={triggerSelectionComment}>Add comment</button
+          >
+        {/if}
       {/if}
     {:else}
       <div class="reader-empty">

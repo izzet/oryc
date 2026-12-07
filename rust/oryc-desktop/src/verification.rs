@@ -90,9 +90,9 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
             )
             .map_err(|e| e.to_string())?,
             #[cfg(windows)]
-            "cli_annotate" | "cli_show" => {
+            "cli_annotate" | "cli_show" | "cli_comment" => {
                 let args: Vec<String> =
-                    serde_json::from_str(report.as_deref().ok_or("Missing annotation arguments")?)
+                    serde_json::from_str(report.as_deref().ok_or("Missing CLI arguments")?)
                         .map_err(|e| e.to_string())?;
                 let command = action.strip_prefix("cli_").unwrap();
                 cli(launcher()?.arg(command).args(args))?;

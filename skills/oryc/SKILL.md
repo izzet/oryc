@@ -26,6 +26,16 @@ Use `oryc wait --id chart --ready` before reporting that a preview rendered. Use
 
 PDF anchors use `--page N` with an optional `--rect` in percentages of the unrotated page. Markdown anchors use `--heading "Exact heading text"`. Use the same anchors with `oryc show --id ID` to navigate, or use `oryc annotate --id ID --clear` to remove the temporary highlight. Use `oryc focus --id ID` or `oryc close --id ID` when the user wants a specific window focused or closed.
 
+To read, reply to, or resolve persistent user comments (`~/.oryc/comments/`) on any open window (`--id ID`) or file path:
+
+```sh
+oryc comment list --id chart --status open --json
+oryc comment reply --id chart --comment c1 --message "Moved the legend out of the plot area."
+oryc comment resolve --id chart --comment c1
+```
+
+`oryc inspect --id ID --json` also reports `open_comments`. Use `oryc comment list TARGET --json` when no window is open.
+
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 
 If the agent is running remotely with an active Oryc bridge (`~/.oryc/bridge.json` or `ORYC_BRIDGE_ADDR`), call `oryc` (or `~/.local/bin/oryc` if `~/.local/bin` is not in `PATH`) directly with local paths on that machine (relative or absolute)—the bridge maps them to the remote SSH alias on Windows:

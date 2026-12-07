@@ -1,9 +1,21 @@
 <script lang="ts">
-  import type { DocumentInfo } from '../../lib/types';
+  import { untrack } from 'svelte';
+  import type { Comment, CommentStatus, DocumentInfo } from '../../lib/types';
   import { invoke } from '@tauri-apps/api/core';
+  import {
+    addComment,
+    deleteComment,
+    focusComment,
+    replyComment,
+    setCommentStatus,
+    type CommentDraft,
+  } from '../../lib/comments';
   import Reader from '../reader/Reader.svelte';
   import ImageViewer from '../image/ImageViewer.svelte';
   import MarkdownViewer from '../markdown/MarkdownViewer.svelte';
+  import CommentsPanel from './CommentsPanel.svelte';
+  import CommentComposer from './CommentComposer.svelte';
+
   let {
     doc,
     fullscreen,
@@ -20,6 +32,24 @@
   let pdf = $state<Reader>();
   let image = $state<ImageViewer>();
   let markdown = $state<MarkdownViewer>();
+  let commentsOpen = $state(false);
+  let selectedCommentId = $state<string | null>(null);
+  let draft = $state<CommentDraft | undefined>();
+  let submitting = $state(false);
+  let composerError = $state('');
+  let busyCommentId = $state<string | null>(null);
+  let activeDocId = untrack(() => doc.id);
+
+  $effect(() => {
+    const id = doc.id;
+    if (id !== activeDocId) {
+      activeDocId = id;
+      draft = undefined;
+      composerError = '';
+      selectedCommentId = null;
+      busyCommentId = null;
+    }
+  });
 
   export async function save() {
     if (doc.format === 'pdf') await pdf?.save();
@@ -33,34 +63,148 @@
       onerror(id, String(error));
     }
   }
+  function startComment(nextDraft: CommentDraft) {
+    draft = nextDraft;
+    composerError = '';
+  }
+  function selectCommentFromOverlay(commentId: string) {
+    selectedCommentId = commentId;
+    commentsOpen = true;
+    void focusComment(doc.id, commentId).catch(() => {});
+  }
+  async function submitDraft(body: string) {
+    if (!draft || submitting) return;
+    submitting = true;
+    composerError = '';
+    try {
+      const created = await addComment(doc.id, draft.anchor, body);
+      draft = undefined;
+      commentsOpen = true;
+      selectedCommentId = created.id;
+    } catch (error) {
+      composerError = String(error);
+    } finally {
+      submitting = false;
+    }
+  }
+  async function handleSelectFromPanel(comment: Comment) {
+    selectedCommentId = comment.id;
+    try {
+      await focusComment(doc.id, comment.id);
+      if (doc.format === 'markdown') {
+        await markdown?.revealComment(comment);
+      }
+    } catch (error) {
+      onerror(doc.id, String(error));
+    }
+  }
+  async function handleReply(commentId: string, body: string) {
+    busyCommentId = commentId;
+    try {
+      await replyComment(doc.id, commentId, body);
+    } finally {
+      busyCommentId = null;
+    }
+  }
+  async function handleSetStatus(commentId: string, status: CommentStatus) {
+    busyCommentId = commentId;
+    try {
+      await setCommentStatus(doc.id, commentId, status);
+    } finally {
+      busyCommentId = null;
+    }
+  }
+  async function handleDelete(commentId: string) {
+    busyCommentId = commentId;
+    try {
+      await deleteComment(doc.id, commentId);
+      if (selectedCommentId === commentId) selectedCommentId = null;
+    } finally {
+      busyCommentId = null;
+    }
+  }
 </script>
 
-{#if doc.format === 'pdf'}
-  <Reader {doc} {onerror} {onbusy} bind:this={pdf} />
-{:else if doc.format === 'markdown'}
-  {#key doc.id}
-    <MarkdownViewer {doc} {onerror} {onbusy} bind:this={markdown} />
-  {/key}
-{:else}
-  {#key doc.id}
-    <ImageViewer
-      {doc}
-      {fullscreen}
-      {onfullscreen}
-      {onerror}
-      {onbusy}
-      bind:this={image}
-    />
-  {/key}
-{/if}
-{#if doc.annotation}
-  {@const annotation = doc.annotation}
-  <div class="annotation-message" aria-label="Annotation">
-    <span role="status">{annotation.message || 'Annotation'}</span>
-    <button
-      aria-label="Dismiss annotation"
-      title="Dismiss annotation"
-      onclick={() => void dismissAnnotation(doc.id, annotation.token)}>×</button
-    >
+<div class="document-stage">
+  <div class="document-main">
+    {#if doc.format === 'pdf'}
+      <Reader
+        {doc}
+        {commentsOpen}
+        {selectedCommentId}
+        ontogglecomments={() => (commentsOpen = !commentsOpen)}
+        onstartcomment={startComment}
+        onselectcomment={selectCommentFromOverlay}
+        {onerror}
+        {onbusy}
+        bind:this={pdf}
+      />
+    {:else if doc.format === 'markdown'}
+      {#key doc.id}
+        <MarkdownViewer
+          {doc}
+          {commentsOpen}
+          {selectedCommentId}
+          ontogglecomments={() => (commentsOpen = !commentsOpen)}
+          onstartcomment={startComment}
+          onselectcomment={selectCommentFromOverlay}
+          {onerror}
+          {onbusy}
+          bind:this={markdown}
+        />
+      {/key}
+    {:else}
+      {#key doc.id}
+        <ImageViewer
+          {doc}
+          {fullscreen}
+          {commentsOpen}
+          {selectedCommentId}
+          ontogglecomments={() => (commentsOpen = !commentsOpen)}
+          onstartcomment={startComment}
+          onselectcomment={selectCommentFromOverlay}
+          {onfullscreen}
+          {onerror}
+          {onbusy}
+          bind:this={image}
+        />
+      {/key}
+    {/if}
+    {#if doc.annotation}
+      {@const annotation = doc.annotation}
+      <div class="annotation-message" aria-label="Annotation">
+        <span role="status">{annotation.message || 'Annotation'}</span>
+        <button
+          aria-label="Dismiss annotation"
+          title="Dismiss annotation"
+          onclick={() => void dismissAnnotation(doc.id, annotation.token)}
+          >×</button
+        >
+      </div>
+    {/if}
   </div>
-{/if}
+  {#if commentsOpen && !fullscreen}
+    <CommentsPanel
+      comments={doc.comments}
+      selectedId={selectedCommentId}
+      busyId={busyCommentId}
+      onclose={() => (commentsOpen = false)}
+      onselect={(comment) => void handleSelectFromPanel(comment)}
+      onreply={handleReply}
+      onsetstatus={handleSetStatus}
+      ondelete={handleDelete}
+    />
+  {/if}
+  {#if draft}
+    <CommentComposer
+      {draft}
+      {submitting}
+      error={composerError}
+      onsubmit={submitDraft}
+      oncancel={() => {
+        draft = undefined;
+        composerError = '';
+      }}
+    />
+  {/if}
+</div>

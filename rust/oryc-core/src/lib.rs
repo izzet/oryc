@@ -5,6 +5,7 @@ pub mod auth;
 pub mod bridge;
 #[cfg(feature = "backend")]
 mod cache;
+pub mod comments;
 pub mod control;
 #[cfg(feature = "backend")]
 mod failure;

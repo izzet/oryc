@@ -9,6 +9,7 @@
     "check": "pnpm --filter @oryc/desktop-ui check",
     "test": "cargo test -p oryc-core --locked",
     "test:citations": "node tools/citations.test.mjs",
+    "test:comments": "node tools/comments.test.mjs",
     "e2e": "node tools/desktop.mjs build --debug --no-bundle --features e2e && node tools/e2e.mjs",
     "ui:dev": "pnpm --filter @oryc/desktop-ui dev",
     "ui:build": "pnpm --filter @oryc/desktop-ui build",
@@ -21,7 +22,7 @@
     "lint:fix": "eslint . --fix --max-warnings 0",
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:lint": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
-    "validate": "pnpm format:check && pnpm lint && pnpm check && pnpm test:citations && pnpm rust:fmt && pnpm test"
+    "validate": "pnpm format:check && pnpm lint && pnpm check && pnpm test:citations && pnpm test:comments && pnpm rust:fmt && pnpm test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -1,7 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import type { DocumentInfo, ImageView, ImageZoomMode } from '../../lib/types';
+  import type {
+    Comment,
+    DocumentInfo,
+    ImageView,
+    ImageZoomMode,
+  } from '../../lib/types';
+  import { commentAnchorSummary, type CommentDraft } from '../../lib/comments';
   import {
     bitmapToPngBlob,
     colorText,
@@ -27,12 +33,22 @@
   let {
     doc,
     fullscreen,
+    commentsOpen = false,
+    selectedCommentId = null,
+    ontogglecomments = () => {},
+    onstartcomment = () => {},
+    onselectcomment = () => {},
     onfullscreen,
     onerror,
     onbusy,
   }: {
     doc: DocumentInfo;
     fullscreen: boolean;
+    commentsOpen?: boolean;
+    selectedCommentId?: string | null;
+    ontogglecomments?: () => void;
+    onstartcomment?: (draft: CommentDraft) => void;
+    onselectcomment?: (commentId: string) => void;
     onfullscreen: (value: boolean) => Promise<void>;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
@@ -89,6 +105,29 @@
       ? doc.annotation.anchor.rect
       : undefined,
   );
+  let openCommentsCount = $derived(
+    doc.comments.filter((comment) => comment.status === 'open').length,
+  );
+  let imageComments = $derived(
+    doc.comments.filter(
+      (
+        comment,
+      ): comment is Comment & {
+        anchor: { kind: 'image'; rect: Rectangle };
+      } =>
+        comment.anchor.kind === 'image' &&
+        (comment.status === 'open' || comment.id === selectedCommentId),
+    ),
+  );
+  function startSelectionComment(region: Rectangle) {
+    const anchor = { kind: 'image' as const, rect: region };
+    onstartcomment({
+      anchor,
+      summary: commentAnchorSummary(anchor),
+    });
+    selection = undefined;
+    menu = undefined;
+  }
   let cursorPosition = $derived(
     hover && transform
       ? {
@@ -539,6 +578,14 @@
         aria-pressed={inspector}
         onclick={() => (inspector = !inspector)}>Inspector</button
       >
+      <button
+        class:pressed={commentsOpen}
+        aria-pressed={commentsOpen}
+        onclick={ontogglecomments}
+        >{openCommentsCount
+          ? `Comments (${openCommentsCount})`
+          : 'Comments'}</button
+      >
       <button title="Fullscreen (F11)" onclick={() => void onfullscreen(true)}
         >Fullscreen</button
       >
@@ -599,7 +646,41 @@
               style:height={`${annotationRect.height * transform.scale}px`}
             ></div>
           {/if}
+          {#each imageComments as comment (comment.id)}
+            <div
+              class="image-comment-region"
+              class:selected={selectedCommentId === comment.id}
+              class:resolved={comment.status === 'resolved'}
+              style:left={`${comment.anchor.rect.x * transform.scale}px`}
+              style:top={`${comment.anchor.rect.y * transform.scale}px`}
+              style:width={`${comment.anchor.rect.width * transform.scale}px`}
+              style:height={`${comment.anchor.rect.height * transform.scale}px`}
+            >
+              <button
+                type="button"
+                class="image-comment-badge"
+                title={`Comment ${comment.id}`}
+                onpointerdown={(event) => event.stopPropagation()}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  onselectcomment(comment.id);
+                }}>{comment.id}</button
+              >
+            </div>
+          {/each}
         </div>
+        {#if selection && !menu && !fullscreen}
+          {@const currentSelection = selection}
+          <button
+            type="button"
+            class="comment-selection-pill"
+            style:left={`${Math.max(8, Math.min(viewport.width - 130, transform.x + currentSelection.x * transform.scale))}px`}
+            style:top={`${Math.max(8, Math.min(viewport.height - 36, transform.y + currentSelection.y * transform.scale - 34))}px`}
+            onpointerdown={(event) => event.stopPropagation()}
+            onclick={() => startSelectionComment(currentSelection)}
+            >Add comment</button
+          >
+        {/if}
       {:else}
         <div class="reader-empty image-empty">
           {#if ['opening', 'connecting', 'reading', 'downloading', 'ready'].includes(doc.status)}<div
@@ -638,6 +719,12 @@
                 void copy(selectionText(region));
                 menu = undefined;
               }}>Copy selection coordinates</button
+            >
+            <button
+              role="menuitem"
+              onclick={() => {
+                startSelectionComment(region);
+              }}>Add comment…</button
             >
             <button
               role="menuitem"

@@ -308,7 +308,8 @@ pub fn rewrite_remote_args(
                     | "annotate"
                     | "show"
                     | "focus"
-                    | "close",
+                    | "close"
+                    | "comment",
                 "--help" | "-h",
             ]
     ) || matches!(
@@ -316,6 +317,10 @@ pub fn rewrite_remote_args(
         Some("list" | "ls" | "inspect" | "wait" | "annotate" | "show" | "focus" | "close")
     ) {
         return Ok(args.to_vec());
+    }
+
+    if first == Some("comment") {
+        return rewrite_remote_comment_args(args, remote_cwd, bridge_host);
     }
 
     let mut prefix = Vec::new();
@@ -364,6 +369,78 @@ pub fn rewrite_remote_args(
         prefix.push(resolve_posix_path(remote_cwd, root)?);
     }
     Ok(prefix)
+}
+
+fn rewrite_remote_comment_args(
+    args: &[String],
+    remote_cwd: &str,
+    bridge_host: &str,
+) -> Result<Vec<String>> {
+    let mut out = Vec::with_capacity(args.len() + 2);
+    let mut index = 0;
+    let mut saw_target = false;
+    while index < args.len() {
+        let arg = &args[index];
+        if index <= 1 {
+            out.push(arg.clone());
+            index += 1;
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--id"
+                | "--status"
+                | "--comment"
+                | "--rect"
+                | "--page"
+                | "--heading"
+                | "--quote"
+                | "--occurrence"
+                | "--message"
+                | "--author"
+        ) {
+            let value = args
+                .get(index + 1)
+                .with_context(|| format!("Expected a value after '{arg}'"))?;
+            out.push(arg.clone());
+            out.push(value.clone());
+            index += 2;
+            continue;
+        }
+        if arg == "--remote" {
+            ensure!(!saw_target, "Unexpected extra target argument");
+            let host = args
+                .get(index + 1)
+                .context("Expected host after '--remote'")?;
+            let path = args
+                .get(index + 2)
+                .context("Expected path after '--remote HOST'")?;
+            launch::validate_host(host)?;
+            ensure!(
+                host == bridge_host,
+                "Remote callers can only target host '{bridge_host}'"
+            );
+            out.push("--remote".to_owned());
+            out.push(bridge_host.to_owned());
+            out.push(resolve_posix_path(remote_cwd, path)?);
+            saw_target = true;
+            index += 3;
+            continue;
+        }
+        if arg.starts_with('-') {
+            out.push(arg.clone());
+            index += 1;
+            continue;
+        }
+        ensure!(!saw_target, "Unexpected argument '{arg}'");
+        let resolved = resolve_remote_target(arg, remote_cwd, bridge_host)?;
+        out.push("--remote".to_owned());
+        out.push(bridge_host.to_owned());
+        out.push(resolved);
+        saw_target = true;
+        index += 1;
+    }
+    Ok(out)
 }
 
 fn resolve_remote_target(value: &str, remote_cwd: &str, bridge_host: &str) -> Result<String> {
@@ -507,6 +584,39 @@ mod tests {
             .map(String::from)
             .collect();
         assert!(rewrite_remote_args(&removed_flag, Some("/work/out"), "devbox").is_err());
+
+        let comment_path: Vec<String> = vec!["comment", "list", "./chart.png", "--json"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            rewrite_remote_args(&comment_path, Some("/work/out"), "devbox").unwrap(),
+            vec![
+                "comment",
+                "list",
+                "--remote",
+                "devbox",
+                "/work/out/chart.png",
+                "--json"
+            ]
+        );
+
+        let comment_id: Vec<String> = vec![
+            "comment",
+            "resolve",
+            "--id",
+            "chart",
+            "--comment",
+            "c1",
+            "--json",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(
+            rewrite_remote_args(&comment_id, Some("/work/out"), "devbox").unwrap(),
+            comment_id
+        );
 
         let other_host: Vec<String> = vec!["open", "--remote", "other", "/etc/passwd"]
             .into_iter()

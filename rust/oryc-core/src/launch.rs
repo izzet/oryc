@@ -34,8 +34,8 @@ fn encode_crockford_b32(mut value: u64) -> String {
     String::from_utf8(buf.to_vec()).expect("ASCII Crockford Base32")
 }
 
-/// Deterministic CLI/control ID: `<slug>-<13-char Crockford Base32 of 64-bit SHA-256>`.
-pub fn target_id(target: &Target) -> String {
+/// Canonical 256-bit SHA-256 digest identifying a normalized document target.
+pub fn target_digest(target: &Target) -> [u8; 32] {
     let mut normalized = target.clone();
     canonicalize_target(&mut normalized);
     let mut hasher = Sha256::new();
@@ -64,7 +64,14 @@ pub fn target_id(target: &Target) -> String {
             hasher.update(path.as_bytes());
         }
     }
-    let digest = hasher.finalize();
+    hasher.finalize().into()
+}
+
+/// Deterministic CLI/control ID: `<slug>-<13-char Crockford Base32 of 64-bit SHA-256>`.
+pub fn target_id(target: &Target) -> String {
+    let mut normalized = target.clone();
+    canonicalize_target(&mut normalized);
+    let digest = target_digest(&normalized);
     let bits = u64::from_be_bytes(digest[..8].try_into().expect("SHA-256 has 8+ bytes"));
     let slug = target_slug(normalized.path());
     format!("{slug}-{}", encode_crockford_b32(bits))

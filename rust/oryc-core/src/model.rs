@@ -236,6 +236,7 @@ pub struct DocumentInfo {
     pub(crate) rendered: Option<crate::control::Rendered>,
     pub annotation: Option<crate::control::Highlight>,
     pub navigation: Option<crate::control::Navigation>,
+    pub comments: Vec<crate::comments::Comment>,
     pub view: View,
     pub asset_root: Option<String>,
 }

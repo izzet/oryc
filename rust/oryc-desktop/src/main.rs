@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
-use oryc_core::{control, paths};
+use oryc_core::{comments, control, paths};
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -139,6 +139,51 @@ fn dismiss_annotation(
     service: tauri::State<Service>,
 ) -> Result<(), String> {
     service.dismiss_annotation(&id, &token).map_err(error)
+}
+#[tauri::command]
+fn add_comment(
+    id: String,
+    anchor: comments::CommentAnchor,
+    body: String,
+    service: tauri::State<Service>,
+) -> Result<comments::Comment, String> {
+    service.add_comment(&id, anchor, body).map_err(error)
+}
+#[tauri::command]
+fn reply_comment(
+    id: String,
+    comment_id: String,
+    body: String,
+    service: tauri::State<Service>,
+) -> Result<comments::Comment, String> {
+    service.reply_comment(&id, &comment_id, body).map_err(error)
+}
+#[tauri::command]
+fn set_comment_status(
+    id: String,
+    comment_id: String,
+    status: comments::CommentStatus,
+    service: tauri::State<Service>,
+) -> Result<comments::Comment, String> {
+    service
+        .set_comment_status(&id, &comment_id, status)
+        .map_err(error)
+}
+#[tauri::command]
+fn delete_comment(
+    id: String,
+    comment_id: String,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    service.delete_comment(&id, &comment_id).map_err(error)
+}
+#[tauri::command]
+fn focus_comment(
+    id: String,
+    comment_id: String,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    service.focus_comment(&id, &comment_id).map_err(error)
 }
 #[tauri::command]
 fn update_view(id: String, view: View, service: tauri::State<Service>) -> Result<(), String> {
@@ -295,6 +340,10 @@ fn control_request(
                 return Ok(Delivery::Pending);
             }
             Ok(Delivery::Inspection(inspection))
+        }
+        Action::RefreshComments => {
+            service.refresh_comments(&id, &document_id)?;
+            Ok(Delivery::Done)
         }
         Action::Focus | Action::Close => {
             use anyhow::Context;
@@ -553,6 +602,11 @@ fn main() {
             release_snapshot,
             acknowledge,
             dismiss_annotation,
+            add_comment,
+            reply_comment,
+            set_comment_status,
+            delete_comment,
+            focus_comment,
             update_view,
             remove_recent,
             update_settings,

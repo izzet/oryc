@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target, bridge, control, launch, paths};
+use oryc_core::{DocumentFormat, Target, bridge, comments, control, launch, paths};
 use std::path::PathBuf;
 #[cfg(windows)]
 use std::{
@@ -21,6 +21,7 @@ fn usage_text() -> &'static str {
      \x20      oryc close --id ID\n\
      \x20      oryc inspect --id ID [--json]\n\
      \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
+     \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
      \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)\n\
      \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
      \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
@@ -46,6 +47,7 @@ fn is_help_request(args: &[String]) -> bool {
                     | "close"
                     | "inspect"
                     | "wait"
+                    | "comment"
                     | "bridge"
             ))
 }
@@ -404,6 +406,25 @@ enum OpenPlan {
 }
 
 #[cfg(windows)]
+fn parse_optional_target(args: &[String], cwd: &Path) -> Result<Option<Target>> {
+    match args {
+        [] => Ok(None),
+        [flag, host, path] if flag == "--remote" => {
+            oryc_core::launch::validate_host(host)?;
+            ensure!(path.starts_with('/'), "Remote path must be absolute");
+            Ok(Some(Target::Remote {
+                host: host.clone(),
+                path: path.clone(),
+                user: None,
+                port: None,
+            }))
+        }
+        [value] if !value.starts_with('-') => Ok(Some(oryc_core::launch::parse(value, cwd)?)),
+        _ => bail!("Expected a file path. Run oryc --help for usage."),
+    }
+}
+
+#[cfg(windows)]
 fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
     if let [action, rest @ ..] = args
         && action == "open"
@@ -424,21 +445,7 @@ fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
         [args @ .., flag, root] if flag == "--root" => (args, Some(root.as_str())),
         args => (args, None),
     };
-    let target = match args {
-        [] => None,
-        [flag, host, path] if flag == "--remote" => {
-            oryc_core::launch::validate_host(host)?;
-            ensure!(path.starts_with('/'), "Remote path must be absolute");
-            Some(Target::Remote {
-                host: host.clone(),
-                path: path.clone(),
-                user: None,
-                port: None,
-            })
-        }
-        [value] if !value.starts_with('-') => Some(oryc_core::launch::parse(value, cwd)?),
-        _ => bail!("Expected a file path. Run oryc --help for usage."),
-    };
+    let target = parse_optional_target(args, cwd)?;
     let root = if let Some(root) = root {
         let source = target.as_ref().context("--root requires a Markdown file")?;
         ensure!(
@@ -493,6 +500,9 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         }
         [action, rest @ ..] if action == "close" => {
             return window_action(rest, control::Action::Close);
+        }
+        [action, rest @ ..] if action == "comment" => {
+            return run_comment(rest, cwd, out);
         }
         _ => {}
     }
@@ -684,6 +694,9 @@ fn inspect(mut args: &[String], wait: bool, out: &mut impl Write) -> Result<()> 
         if let Some(revision) = inspection.rendered_revision {
             writeln!(out, "Rendered revision: {revision}")?;
         }
+        if inspection.open_comments > 0 {
+            writeln!(out, "Open comments: {}", inspection.open_comments)?;
+        }
         if !inspection.detail.is_empty() {
             writeln!(out, "{}", inspection.detail)?;
         }
@@ -775,6 +788,459 @@ fn rectangle(value: &str) -> Result<control::Rectangle> {
 }
 
 #[cfg(windows)]
+fn percent_rectangle(value: &str) -> Result<comments::PercentRect> {
+    let coordinates = value
+        .split(',')
+        .map(|part| part.trim().parse::<f64>())
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .context("Use four numbers for PDF --rect X,Y,WIDTH,HEIGHT (0-100 percent)")?;
+    let &[x, y, width, height] = coordinates.as_slice() else {
+        bail!("Use --rect X,Y,WIDTH,HEIGHT");
+    };
+    let rect = comments::PercentRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    rect.validate()?;
+    Ok(rect)
+}
+
+#[cfg(windows)]
+#[derive(Debug, PartialEq)]
+enum CommentSource {
+    Id(String),
+    Target(Target),
+}
+
+#[cfg(windows)]
+#[derive(Debug, PartialEq)]
+enum CommentAction {
+    List {
+        source: CommentSource,
+        status: Option<comments::CommentStatus>,
+        json: bool,
+    },
+    Add {
+        source: CommentSource,
+        author: comments::CommentAuthor,
+        anchor: comments::CommentAnchor,
+        message: String,
+        json: bool,
+    },
+    Reply {
+        source: CommentSource,
+        comment_id: String,
+        author: comments::CommentAuthor,
+        message: String,
+        json: bool,
+    },
+    SetStatus {
+        source: CommentSource,
+        comment_id: String,
+        status: comments::CommentStatus,
+        json: bool,
+    },
+    Delete {
+        source: CommentSource,
+        comment_id: String,
+        json: bool,
+    },
+}
+
+#[cfg(windows)]
+fn comment_usage() -> &'static str {
+    "Usage: oryc comment list (--id ID | TARGET) [--status open|resolved|all] [--json]\n\
+     \x20      oryc comment add (--id ID | TARGET) (--rect X,Y,W,H | --page N [--rect X,Y,W,H] [--quote TEXT] | --heading TEXT [--quote TEXT] [--occurrence N] | --quote TEXT [--occurrence N]) --message TEXT [--author agent|user] [--json]\n\
+     \x20      oryc comment reply (--id ID | TARGET) --comment COMMENT_ID --message TEXT [--author agent|user] [--json]\n\
+     \x20      oryc comment (resolve | reopen | delete) (--id ID | TARGET) --comment COMMENT_ID [--json]"
+}
+
+#[cfg(windows)]
+fn parse_comment_author(value: &str) -> Result<comments::CommentAuthor> {
+    match value {
+        "agent" => Ok(comments::CommentAuthor::Agent),
+        "user" => Ok(comments::CommentAuthor::User),
+        _ => bail!("Use --author agent or --author user"),
+    }
+}
+
+#[cfg(windows)]
+fn parse_comment_status_filter(value: &str) -> Result<Option<comments::CommentStatus>> {
+    match value {
+        "open" => Ok(Some(comments::CommentStatus::Open)),
+        "resolved" => Ok(Some(comments::CommentStatus::Resolved)),
+        "all" => Ok(None),
+        _ => bail!("Use --status open, resolved, or all"),
+    }
+}
+
+#[cfg(windows)]
+fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
+    let Some((sub, mut rest)) = args.split_first() else {
+        bail!("{}", comment_usage());
+    };
+    let mut id = None;
+    let mut status_filter: Option<Option<comments::CommentStatus>> = None;
+    let mut comment_id = None;
+    let mut rect_raw = None;
+    let mut page = None;
+    let mut heading = None;
+    let mut quote = None;
+    let mut occurrence = None;
+    let mut message = None;
+    let mut author = None;
+    let mut json = false;
+    let mut positional: Vec<String> = Vec::new();
+
+    while let Some((token, tail)) = rest.split_first() {
+        match token.as_str() {
+            "--json" if !json => {
+                json = true;
+                rest = tail;
+            }
+            "--id" | "--status" | "--comment" | "--rect" | "--page" | "--heading" | "--quote"
+            | "--occurrence" | "--message" | "--author" => {
+                let Some((value, next)) = tail.split_first() else {
+                    bail!("Expected a value after '{token}'");
+                };
+                match token.as_str() {
+                    "--id" if id.is_none() => {
+                        control::validate_id(value)?;
+                        id = Some(value.clone());
+                    }
+                    "--status" if sub == "list" && status_filter.is_none() => {
+                        status_filter = Some(parse_comment_status_filter(value)?);
+                    }
+                    "--comment"
+                        if matches!(sub.as_str(), "reply" | "resolve" | "reopen" | "delete")
+                            && comment_id.is_none() =>
+                    {
+                        comment_id = Some(value.clone());
+                    }
+                    "--rect" if sub == "add" && rect_raw.is_none() => {
+                        rect_raw = Some(value.clone());
+                    }
+                    "--page" if sub == "add" && page.is_none() => {
+                        page = Some(value.parse::<u32>().context("Use a positive page number")?);
+                    }
+                    "--heading" if sub == "add" && heading.is_none() => {
+                        heading = Some(value.clone());
+                    }
+                    "--quote" if sub == "add" && quote.is_none() => {
+                        quote = Some(value.clone());
+                    }
+                    "--occurrence" if sub == "add" && occurrence.is_none() => {
+                        occurrence = Some(
+                            value
+                                .parse::<u32>()
+                                .context("Use a positive occurrence number")?,
+                        );
+                    }
+                    "--message" if matches!(sub.as_str(), "add" | "reply") && message.is_none() => {
+                        message = Some(value.clone());
+                    }
+                    "--author" if matches!(sub.as_str(), "add" | "reply") && author.is_none() => {
+                        author = Some(parse_comment_author(value)?);
+                    }
+                    _ => bail!("Unknown or repeated option '{token}'"),
+                }
+                rest = next;
+            }
+            "--remote" => {
+                ensure!(
+                    tail.len() >= 2,
+                    "Expected HOST and absolute path after '--remote'"
+                );
+                positional.push(token.clone());
+                positional.push(tail[0].clone());
+                positional.push(tail[1].clone());
+                rest = &tail[2..];
+            }
+            other if other.starts_with('-') => bail!("Unknown option '{other}'"),
+            value => {
+                positional.push(value.to_owned());
+                rest = tail;
+            }
+        }
+    }
+
+    let source = match (id, parse_optional_target(&positional, cwd)?) {
+        (Some(id), None) => CommentSource::Id(id),
+        (None, Some(target)) => CommentSource::Target(target),
+        (Some(_), Some(_)) => bail!("Pass either --id ID or a file target, not both"),
+        (None, None) => bail!("Specify --id ID or a document target"),
+    };
+
+    match sub.as_str() {
+        "list" => Ok(CommentAction::List {
+            source,
+            status: status_filter.flatten(),
+            json,
+        }),
+        "add" => {
+            let anchor = if let Some(page) = page {
+                ensure!(
+                    heading.is_none(),
+                    "--heading cannot be combined with --page"
+                );
+                ensure!(
+                    occurrence.is_none(),
+                    "--occurrence is only supported for Markdown quotes"
+                );
+                let rect = rect_raw.as_deref().map(percent_rectangle).transpose()?;
+                comments::CommentAnchor::Pdf {
+                    page,
+                    rect,
+                    rects: Vec::new(),
+                    quote,
+                }
+            } else if heading.is_some() || quote.is_some() {
+                ensure!(
+                    rect_raw.is_none(),
+                    "--rect requires --page for PDFs, or omit --heading/--quote for images"
+                );
+                comments::CommentAnchor::Markdown {
+                    heading,
+                    quote,
+                    occurrence,
+                }
+            } else if let Some(rect) = rect_raw {
+                ensure!(
+                    occurrence.is_none(),
+                    "--occurrence is only supported for Markdown quotes"
+                );
+                comments::CommentAnchor::Image {
+                    rect: rectangle(&rect)?,
+                }
+            } else {
+                bail!("Specify --rect, --page, --heading, or --quote");
+            };
+            anchor.validate()?;
+            Ok(CommentAction::Add {
+                source,
+                author: author.unwrap_or(comments::CommentAuthor::Agent),
+                anchor,
+                message: message.context("--message is required")?,
+                json,
+            })
+        }
+        "reply" => Ok(CommentAction::Reply {
+            source,
+            comment_id: comment_id.context("--comment is required")?,
+            author: author.unwrap_or(comments::CommentAuthor::Agent),
+            message: message.context("--message is required")?,
+            json,
+        }),
+        "resolve" => Ok(CommentAction::SetStatus {
+            source,
+            comment_id: comment_id.context("--comment is required")?,
+            status: comments::CommentStatus::Resolved,
+            json,
+        }),
+        "reopen" => Ok(CommentAction::SetStatus {
+            source,
+            comment_id: comment_id.context("--comment is required")?,
+            status: comments::CommentStatus::Open,
+            json,
+        }),
+        "delete" => Ok(CommentAction::Delete {
+            source,
+            comment_id: comment_id.context("--comment is required")?,
+            json,
+        }),
+        _ => bail!("{}", comment_usage()),
+    }
+}
+
+#[cfg(windows)]
+fn resolve_comment_target(source: CommentSource) -> Result<Target> {
+    match source {
+        CommentSource::Target(mut target) => {
+            launch::canonicalize_target(&mut target);
+            Ok(target)
+        }
+        CommentSource::Id(id) => {
+            let directory = control_dir()?;
+            let row = control::list(&directory)?
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .with_context(|| format!("No open document has Oryc ID '{id}'"))?;
+            Ok(row.target)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn notify_comments_changed(target: &Target) {
+    let Ok(directory) = control_dir() else {
+        return;
+    };
+    let Ok(rows) = control::list(&directory) else {
+        return;
+    };
+    let digest = launch::target_digest(target);
+    for row in rows {
+        if launch::target_digest(&row.target) == digest {
+            let _ = control::send(&directory, row.id, control::Action::RefreshComments);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn format_anchor(anchor: &comments::CommentAnchor) -> String {
+    match anchor {
+        comments::CommentAnchor::Image { rect } => {
+            format!(
+                "image ({}, {} {}x{})",
+                rect.x, rect.y, rect.width, rect.height
+            )
+        }
+        comments::CommentAnchor::Pdf { page, quote, .. } => match quote {
+            Some(text) => format!("page {page} \"{text}\""),
+            None => format!("page {page}"),
+        },
+        comments::CommentAnchor::Markdown { heading, quote, .. } => match (heading, quote) {
+            (Some(h), Some(q)) => format!("heading '{h}' \"{q}\""),
+            (Some(h), None) => format!("heading '{h}'"),
+            (None, Some(q)) => format!("\"{q}\""),
+            (None, None) => "markdown".into(),
+        },
+    }
+}
+
+#[cfg(windows)]
+fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> Result<()> {
+    let status = match comment.status {
+        comments::CommentStatus::Open => "open",
+        comments::CommentStatus::Resolved => "resolved",
+    };
+    let author = match comment.author {
+        comments::CommentAuthor::User => "user",
+        comments::CommentAuthor::Agent => "agent",
+    };
+    writeln!(
+        out,
+        "{}  [{} · {}]  {}  {}",
+        comment.id,
+        status,
+        author,
+        format_anchor(&comment.anchor),
+        comment.body
+    )?;
+    for reply in &comment.replies {
+        let reply_author = match reply.author {
+            comments::CommentAuthor::User => "user",
+            comments::CommentAuthor::Agent => "agent",
+        };
+        writeln!(out, "  └─ {}: {} ({})", reply.id, reply.body, reply_author)?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
+    if args.is_empty()
+        || matches!(args, [flag] if flag == "--help" || flag == "-h")
+        || matches!(args, [_, flag] if flag == "--help" || flag == "-h")
+    {
+        writeln!(out, "{}", comment_usage())?;
+        return Ok(());
+    }
+    let comments_dir = comments::directory(&paths::home_dir()?);
+    match parse_comment_action(args, cwd)? {
+        CommentAction::List {
+            source,
+            status,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            let mut rows = comments::load(&comments_dir, &target)?;
+            if let Some(status) = status {
+                rows.retain(|row| row.status == status);
+            }
+            if json {
+                writeln!(out, "{}", serde_json::to_string(&rows)?)?;
+            } else if rows.is_empty() {
+                writeln!(out, "No comments.")?;
+            } else {
+                for row in &rows {
+                    print_comment_summary(row, out)?;
+                }
+            }
+        }
+        CommentAction::Add {
+            source,
+            author,
+            anchor,
+            message,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            let (comment, _) = comments::add(&comments_dir, &target, author, anchor, message)?;
+            notify_comments_changed(&target);
+            if json {
+                writeln!(out, "{}", serde_json::to_string(&comment)?)?;
+            } else {
+                print_comment_summary(&comment, out)?;
+            }
+        }
+        CommentAction::Reply {
+            source,
+            comment_id,
+            author,
+            message,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            let (comment, _) =
+                comments::reply(&comments_dir, &target, &comment_id, author, message)?;
+            notify_comments_changed(&target);
+            if json {
+                writeln!(out, "{}", serde_json::to_string(&comment)?)?;
+            } else {
+                print_comment_summary(&comment, out)?;
+            }
+        }
+        CommentAction::SetStatus {
+            source,
+            comment_id,
+            status,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            let (comment, _) = comments::set_status(&comments_dir, &target, &comment_id, status)?;
+            notify_comments_changed(&target);
+            if json {
+                writeln!(out, "{}", serde_json::to_string(&comment)?)?;
+            } else {
+                print_comment_summary(&comment, out)?;
+            }
+        }
+        CommentAction::Delete {
+            source,
+            comment_id,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            comments::delete(&comments_dir, &target, &comment_id)?;
+            notify_comments_changed(&target);
+            if json {
+                writeln!(
+                    out,
+                    "{}",
+                    serde_json::to_string(&serde_json::json!({ "deleted": comment_id }))?
+                )?;
+            } else {
+                writeln!(out, "Deleted comment {comment_id}.")?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn window_action(args: &[String], action: control::Action) -> Result<()> {
     let [flag, id] = args else {
         bail!("Expected --id ID");
@@ -836,5 +1302,64 @@ mod tests {
         );
         assert!(parse_open_plan(&owned(&["open", "--id", "fig"]), cwd).is_err());
         assert!(parse_open_plan(&owned(&["open", "--new-window", "chart.png"]), cwd).is_err());
+    }
+
+    #[test]
+    fn parses_comment_cli_actions() {
+        let cwd = Path::new("C:/work");
+        assert_eq!(
+            parse_comment_action(
+                &owned(&["list", "devbox:/out/plot.png", "--status", "open", "--json"]),
+                cwd
+            )
+            .unwrap(),
+            CommentAction::List {
+                source: CommentSource::Target(Target::Remote {
+                    host: "devbox".into(),
+                    path: "/out/plot.png".into(),
+                    user: None,
+                    port: None,
+                }),
+                status: Some(comments::CommentStatus::Open),
+                json: true,
+            }
+        );
+        assert_eq!(
+            parse_comment_action(
+                &owned(&[
+                    "add",
+                    "--id",
+                    "paper",
+                    "--page",
+                    "2",
+                    "--rect",
+                    "10.5,20,30.25,15",
+                    "--quote",
+                    "loss drops sharply",
+                    "--message",
+                    "Explain this dip",
+                ]),
+                cwd,
+            )
+            .unwrap(),
+            CommentAction::Add {
+                source: CommentSource::Id("paper".into()),
+                author: comments::CommentAuthor::Agent,
+                anchor: comments::CommentAnchor::Pdf {
+                    page: 2,
+                    rect: Some(comments::PercentRect {
+                        x: 10.5,
+                        y: 20.0,
+                        width: 30.25,
+                        height: 15.0,
+                    }),
+                    rects: Vec::new(),
+                    quote: Some("loss drops sharply".into()),
+                },
+                message: "Explain this dip".into(),
+                json: false,
+            }
+        );
+        assert!(parse_comment_action(&owned(&["resolve", "--id", "a", "file.png"]), cwd).is_err());
     }
 }

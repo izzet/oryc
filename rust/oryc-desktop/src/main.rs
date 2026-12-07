@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use oryc_core::control;
 #[cfg(windows)]
 use oryc_core::launch::NEW_WINDOW;
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
+use oryc_core::{control, paths};
 use std::{path::Path, sync::Arc};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -382,7 +382,7 @@ fn main() {
             let mut hasher = DefaultHasher::new();
             directory.hash(&mut hasher);
             // Exercise the real single-instance callback without contacting installed Oryc.
-            context.config_mut().identifier = format!("dev.oryc.e2e-{:x}", hasher.finish());
+            context.config_mut().identifier = format!("app.oryc.e2e-{:x}", hasher.finish());
         }
         context
     };
@@ -422,26 +422,23 @@ fn main() {
             });
             #[cfg(not(windows))]
             let recents_changed = None;
-            let mut config = app.path().app_config_dir()?;
-            let mut cache = app.path().app_cache_dir()?;
-            #[cfg(debug_assertions)]
-            if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
-                config = std::path::PathBuf::from(path);
-                cache = config.join("cache");
-            }
+            let home_dir = paths::home_dir()?;
+            let runtime_dir = paths::runtime_dir()?;
+            let cache_dir = runtime_dir.join("cache");
             #[cfg(windows)]
-            let jump_list_lock = config.join("jump-list.lock");
+            let jump_list_lock = runtime_dir.join("jump-list.lock");
             #[cfg(windows)]
-            let control_directory =
-                if cfg!(debug_assertions) && std::env::var_os("ORYC_TEST_DATA_DIR").is_some() {
-                    control::directory(&config)
-                } else {
-                    control::directory(&app.path().app_local_data_dir()?)
-                };
-            let service = Core::new(config, cache, notify, recents_changed, document_changed)?;
+            let control_dir = control::directory(&runtime_dir);
+            let service = Core::new(
+                home_dir,
+                cache_dir,
+                notify,
+                recents_changed,
+                document_changed,
+            )?;
             #[cfg(windows)]
             {
-                if let Ok(window) = control::Window::register(&control_directory) {
+                if let Ok(window) = control::Window::register(&control_dir) {
                     let window = Arc::new(window);
                     service.enable_control(window.clone());
                     let service = Arc::downgrade(&service);
@@ -461,7 +458,7 @@ fn main() {
                         }
                     });
                 }
-                app.manage(ControlDirectory(control_directory));
+                app.manage(ControlDirectory(control_dir));
             }
             app.manage(service);
             #[cfg(windows)]
@@ -470,6 +467,13 @@ fn main() {
             if integrate_taskbar {
                 app.manage(jump_list::State::new(jump_list_lock));
                 jump_list::schedule(app.handle());
+            }
+            if let Some(window_config) = app.config().app.windows.first().cloned() {
+                let webview_builder =
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+                #[cfg(windows)]
+                let webview_builder = webview_builder.data_directory(runtime_dir);
+                webview_builder.build()?;
             }
             let cwd = std::env::current_dir()?;
             // Core tasks run on Tauri's async runtime, including startup launches.

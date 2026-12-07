@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target, bridge, control, launch::NEW_WINDOW};
+use oryc_core::{DocumentFormat, Target, bridge, control, launch::NEW_WINDOW, paths};
 use std::path::PathBuf;
 #[cfg(windows)]
 use std::{
@@ -124,14 +124,21 @@ fn load_bridge_config() -> Result<bridge::BridgeConfig> {
     }
 
     let mut candidates = Vec::new();
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        candidates.push(PathBuf::from(xdg).join("oryc").join("bridge.json"));
+    if let Ok(home_dir) = paths::home_dir() {
+        candidates.push(home_dir.join("bridge.json"));
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push(home.join(".config").join("oryc").join("bridge.json"));
+    if let Some(xdg_config_dir) = std::env::var_os("XDG_CONFIG_HOME") {
+        candidates.push(
+            PathBuf::from(xdg_config_dir)
+                .join("oryc")
+                .join("bridge.json"),
+        );
     }
-    if let Some(config) = dirs::config_dir() {
-        candidates.push(config.join("oryc").join("bridge.json"));
+    if let Some(home_dir) = dirs::home_dir() {
+        candidates.push(home_dir.join(".config").join("oryc").join("bridge.json"));
+    }
+    if let Some(config_dir) = dirs::config_dir() {
+        candidates.push(config_dir.join("oryc").join("bridge.json"));
     }
     for path in &candidates {
         if path.is_file() {
@@ -148,12 +155,7 @@ fn load_bridge_config() -> Result<bridge::BridgeConfig> {
 
 #[cfg(windows)]
 fn bridge_dir() -> Result<PathBuf> {
-    #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
-        return Ok(bridge::directory(Path::new(&path)));
-    }
-    let data = dirs::data_local_dir().context("Could not find the Oryc data directory")?;
-    Ok(bridge::directory(&data.join("dev.sshpdf.desktop")))
+    Ok(bridge::directory(&paths::runtime_dir()?))
 }
 
 #[cfg(windows)]
@@ -180,14 +182,14 @@ fn resolve_bridge_exe() -> Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn start_bridge_daemon(root: &Path) -> Result<bridge::DaemonEndpoint> {
+fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
     use std::{
         os::windows::process::CommandExt,
         time::{Duration, Instant},
     };
     use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-    if let Some(endpoint) = bridge::load_endpoint(root)? {
+    if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
         return Ok(endpoint);
     }
     let exe = resolve_bridge_exe()?;
@@ -203,7 +205,7 @@ fn start_bridge_daemon(root: &Path) -> Result<bridge::DaemonEndpoint> {
         .with_context(|| format!("Could not launch {}", exe.display()))?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        if let Some(endpoint) = bridge::load_endpoint(root)? {
+        if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
             return Ok(endpoint);
         }
         if let Some(status) = child.try_wait()? {
@@ -262,10 +264,11 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
 
 #[cfg(windows)]
 fn run_bridge(args: &[String]) -> Result<()> {
-    let root = bridge_dir()?;
+    let bridge_dir = bridge_dir()?;
+    let home_dir = paths::home_dir()?;
     match args {
         [sub] if sub == "start" => {
-            let endpoint = start_bridge_daemon(&root)?;
+            let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Status)?;
             if let Some(status) = resp.status {
                 print_bridge_status(&status, false)?;
@@ -274,7 +277,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub] if sub == "stop" => {
-            let Some(endpoint) = bridge::load_endpoint(&root)? else {
+            let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? else {
                 println!("Oryc bridge is not running.");
                 return Ok(());
             };
@@ -282,7 +285,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             ensure!(resp.ok, "{}", resp.error);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while std::time::Instant::now() < deadline {
-                if bridge::load_endpoint(&root)?.is_none() {
+                if bridge::load_endpoint(&bridge_dir)?.is_none() {
                     println!("Oryc bridge stopped.");
                     return Ok(());
                 }
@@ -296,7 +299,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 [flag] if flag == "--json" => true,
                 _ => bail!("Usage: oryc bridge status [--json]"),
             };
-            let Some(endpoint) = bridge::load_endpoint(&root)? else {
+            let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? else {
                 if json {
                     println!(r#"{{"running":false,"hosts":[]}}"#);
                 } else {
@@ -311,7 +314,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub] if sub == "reload" => {
-            let endpoint = start_bridge_daemon(&root)?;
+            let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
             ensure!(resp.ok, "{}", resp.error);
             if let Some(status) = resp.status {
@@ -319,7 +322,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub] if sub == "list" => {
-            let config = bridge::load_hosts(&root)?;
+            let config = bridge::load_hosts(&home_dir)?;
             println!(
                 "Herdr machine sync: {}",
                 if config.include_herdr_machines {
@@ -339,13 +342,13 @@ fn run_bridge(args: &[String]) -> Result<()> {
         }
         [sub, host] if sub == "add" => {
             oryc_core::launch::validate_host(host)?;
-            bridge::update_hosts(&root, |config| {
+            bridge::update_hosts(&home_dir, |config| {
                 if !config.hosts.iter().any(|existing| existing == host) {
                     config.hosts.push(host.clone());
                 }
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
                 println!("Added '{host}' and reloaded Oryc bridge.");
             } else {
@@ -355,13 +358,13 @@ fn run_bridge(args: &[String]) -> Result<()> {
         [sub, host] if sub == "remove" => {
             oryc_core::launch::validate_host(host)?;
             let mut removed = false;
-            bridge::update_hosts(&root, |config| {
+            bridge::update_hosts(&home_dir, |config| {
                 let before = config.hosts.len();
                 config.hosts.retain(|existing| existing != host);
                 removed = config.hosts.len() < before;
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
             }
             if removed {
@@ -372,11 +375,11 @@ fn run_bridge(args: &[String]) -> Result<()> {
         }
         [sub, mode] if sub == "herdr-sync" && matches!(mode.as_str(), "on" | "off") => {
             let enabled = mode == "on";
-            bridge::update_hosts(&root, |config| {
+            bridge::update_hosts(&home_dir, |config| {
                 config.include_herdr_machines = enabled;
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
             }
             println!("Herdr machine sync: {mode}.");
@@ -568,12 +571,7 @@ fn detach_launcher_handles() {
 
 #[cfg(windows)]
 fn control_dir() -> Result<PathBuf> {
-    #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os("ORYC_TEST_DATA_DIR") {
-        return Ok(control::directory(Path::new(&path)));
-    }
-    let data = dirs::data_local_dir().context("Could not find the Oryc data directory")?;
-    Ok(control::directory(&data.join("dev.sshpdf.desktop")))
+    Ok(control::directory(&paths::runtime_dir()?))
 }
 
 #[cfg(windows)]

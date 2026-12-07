@@ -227,7 +227,7 @@ try {
     if (
       withUnnamed.length !== 4 ||
       !unnamedRow ||
-      !/^[0-9a-f]{10}$/.test(unnamedRow.id)
+      !/^secondpd-[0-9a-hjkmnpqrstvwxyz]{13}$/.test(unnamedRow.id)
     ) {
       throw new Error(
         'Expected unnamed open to create a deterministic hash-ID window',

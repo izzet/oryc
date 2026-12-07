@@ -11,7 +11,30 @@ pub fn canonicalize_target(target: &mut Target) {
     }
 }
 
-/// Deterministic CLI/control ID for an unnamed open target (first 10 hex chars of SHA-256).
+const CROCKFORD_B32: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+const SLUG_MAX_LEN: usize = 8;
+
+fn target_slug(path: &str) -> String {
+    let filename = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let slug: String = filename
+        .bytes()
+        .filter(|byte| byte.is_ascii_alphanumeric())
+        .take(SLUG_MAX_LEN)
+        .map(|byte| byte.to_ascii_lowercase() as char)
+        .collect();
+    if slug.is_empty() { "doc".into() } else { slug }
+}
+
+fn encode_crockford_b32(mut value: u64) -> String {
+    let mut buf = [0u8; 13];
+    for slot in buf.iter_mut().rev() {
+        *slot = CROCKFORD_B32[(value & 0x1f) as usize];
+        value >>= 5;
+    }
+    String::from_utf8(buf.to_vec()).expect("ASCII Crockford Base32")
+}
+
+/// Deterministic CLI/control ID: `<slug>-<13-char Crockford Base32 of 64-bit SHA-256>`.
 pub fn target_id(target: &Target) -> String {
     let mut normalized = target.clone();
     canonicalize_target(&mut normalized);
@@ -42,10 +65,9 @@ pub fn target_id(target: &Target) -> String {
         }
     }
     let digest = hasher.finalize();
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}{:02x}",
-        digest[0], digest[1], digest[2], digest[3], digest[4]
-    )
+    let bits = u64::from_be_bytes(digest[..8].try_into().expect("SHA-256 has 8+ bytes"));
+    let slug = target_slug(normalized.path());
+    format!("{slug}-{}", encode_crockford_b32(bits))
 }
 
 pub fn parse(value: &str, cwd: &Path) -> Result<Target> {
@@ -108,10 +130,10 @@ mod tests {
     }
 
     #[test]
-    fn target_id_is_deterministic_hex_and_distinct_per_target() {
+    fn target_id_uses_slug_and_crockford_base32_hash() {
         let a = Target::Remote {
             host: "devbox".into(),
-            path: "/work/a.pdf".into(),
+            path: "/work/FLOWS.md".into(),
             user: None,
             port: None,
         };
@@ -121,14 +143,27 @@ mod tests {
             user: None,
             port: None,
         };
+        let non_ascii_ext = Target::Remote {
+            host: "devbox".into(),
+            path: "/work/文档.png".into(),
+            user: None,
+            port: None,
+        };
+        let non_ascii_only = Target::Remote {
+            host: "devbox".into(),
+            path: "/work/文档".into(),
+            user: None,
+            port: None,
+        };
         let id_a = target_id(&a);
-        assert_eq!(id_a.len(), 10);
-        assert!(
-            id_a.bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        );
+        let (slug_a, hash_a) = id_a.split_once('-').unwrap();
+        assert_eq!(slug_a, "flowsmd");
+        assert_eq!(hash_a.len(), 13);
+        assert!(hash_a.bytes().all(|byte| CROCKFORD_B32.contains(&byte)));
         assert_eq!(id_a, target_id(&a));
         assert_ne!(id_a, target_id(&b));
+        assert!(target_id(&non_ascii_ext).starts_with("png-"));
+        assert!(target_id(&non_ascii_only).starts_with("doc-"));
     }
 
     #[test]

@@ -131,6 +131,30 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
                     return Err("Expected the CLI to reject an out-of-bounds rectangle".into());
                 }
             }
+            #[cfg(windows)]
+            "open_second" => {
+                let second = directory.join("second.pdf");
+                cli(launcher()?.arg("open").arg(&second))?;
+                let id = oryc_core::launch::target_id(&oryc_core::Target::Local {
+                    path: second.to_string_lossy().into_owned(),
+                });
+                let documents: Vec<oryc_core::control::OpenDocument> =
+                    serde_json::from_str(&cli(launcher()?.args(["list", "--json"]))?)
+                        .map_err(|e| e.to_string())?;
+                if !documents.iter().any(|row| row.id == id) {
+                    return Err(format!(
+                        "Expected unnamed CLI open to register ID '{id}': {documents:?}"
+                    ));
+                }
+            }
+            #[cfg(windows)]
+            "close_second" => {
+                let second = directory.join("second.pdf");
+                let id = oryc_core::launch::target_id(&oryc_core::Target::Local {
+                    path: second.to_string_lossy().into_owned(),
+                });
+                cli(launcher()?.args(["close", "--id", &id]))?;
+            }
             "report" => {
                 let mut value: serde_json::Value =
                     serde_json::from_str(report.as_deref().ok_or("Missing report")?)

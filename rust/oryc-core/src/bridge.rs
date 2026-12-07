@@ -493,6 +493,21 @@ mod tests {
             ]
         );
 
+        let unnamed: Vec<String> = vec!["open", "./chart.png"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            rewrite_remote_args(&unnamed, Some("/work/out"), "devbox").unwrap(),
+            vec!["open", "--remote", "devbox", "/work/out/chart.png"]
+        );
+
+        let removed_flag: Vec<String> = vec!["open", "--new-window", "./chart.png"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert!(rewrite_remote_args(&removed_flag, Some("/work/out"), "devbox").is_err());
+
         let other_host: Vec<String> = vec!["open", "--remote", "other", "/etc/passwd"]
             .into_iter()
             .map(String::from)

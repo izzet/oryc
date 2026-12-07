@@ -33,7 +33,10 @@ fn error(e: impl std::fmt::Display) -> String {
 fn state(service: tauri::State<Service>) -> State {
     service.state()
 }
-fn open_or_focus(app: &tauri::AppHandle, result: anyhow::Result<String>) -> Result<String, String> {
+async fn open_or_focus(
+    app: &tauri::AppHandle,
+    result: anyhow::Result<String>,
+) -> Result<String, String> {
     match result {
         Ok(id) => Ok(id),
         Err(err) => {
@@ -41,7 +44,12 @@ fn open_or_focus(app: &tauri::AppHandle, result: anyhow::Result<String>) -> Resu
             if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
                 && let Some(control_dir) = app.try_state::<ControlDirectory>()
             {
-                let _ = control::send(&control_dir.0, in_use.0.clone(), control::Action::Focus);
+                let id = in_use.0.clone();
+                let directory = control_dir.0.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    control::send(&directory, id, control::Action::Focus)
+                })
+                .await;
                 return Ok(String::new());
             }
             Err(error(err))
@@ -56,7 +64,7 @@ async fn open_document(
     app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    open_or_focus(&app, service.open_at(target, root))
+    open_or_focus(&app, service.open_at(target, root)).await
 }
 #[tauri::command]
 fn close_document(id: String, service: tauri::State<Service>) -> Result<(), String> {
@@ -97,7 +105,7 @@ async fn open_markdown_link(
     app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    open_or_focus(&app, service.open_markdown_link(&id, &relative).await)
+    open_or_focus(&app, service.open_markdown_link(&id, &relative).await).await
 }
 #[tauri::command]
 fn open_markdown_url(url: String) -> Result<(), String> {
@@ -179,7 +187,7 @@ async fn open_browsed(
     app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    open_or_focus(&app, service.open_browsed(&id, &path).await)
+    open_or_focus(&app, service.open_browsed(&id, &path).await).await
 }
 #[tauri::command]
 async fn cancel_operation(id: String, service: tauri::State<'_, Service>) -> Result<(), String> {

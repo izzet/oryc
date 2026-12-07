@@ -393,36 +393,24 @@ fn run_bridge(args: &[String]) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
-    if is_help_request(args) {
-        writeln!(out, "{}", usage_text())?;
-        return Ok(());
+#[derive(Debug, PartialEq, Eq)]
+enum OpenPlan {
+    Blank,
+    Document {
+        id: Option<String>,
+        target: Target,
+        root: Option<String>,
+    },
+}
+
+#[cfg(windows)]
+fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
+    if let [action, rest @ ..] = args
+        && action == "open"
+    {
+        args = rest;
     }
-    if args == ["--version"] {
-        writeln!(out, "oryc {}", env!("CARGO_PKG_VERSION"))?;
-        return Ok(());
-    }
-    let mut args = args;
     let mut id = None;
-    match args {
-        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
-        [action, rest @ ..] if action == "inspect" || action == "wait" => {
-            return inspect(rest, action == "wait", out);
-        }
-        [action, rest @ ..] if action == "annotate" || action == "show" => {
-            return presentation(rest, action == "annotate");
-        }
-        [action, rest @ ..] if action == "focus" => {
-            return window_action(rest, control::Action::Focus);
-        }
-        [action, rest @ ..] if action == "close" => {
-            return window_action(rest, control::Action::Close);
-        }
-        [action, rest @ ..] if action == "open" => {
-            args = rest;
-        }
-        _ => {}
-    }
     while let [flag, value, rest @ ..] = args {
         if flag == "--id" && id.is_none() {
             control::validate_id(value)?;
@@ -473,6 +461,42 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     } else {
         None
     };
+    match target {
+        Some(target) => Ok(OpenPlan::Document { id, target, root }),
+        None => {
+            ensure!(id.is_none(), "--id requires a file path");
+            Ok(OpenPlan::Blank)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
+    if is_help_request(args) {
+        writeln!(out, "{}", usage_text())?;
+        return Ok(());
+    }
+    if args == ["--version"] {
+        writeln!(out, "oryc {}", env!("CARGO_PKG_VERSION"))?;
+        return Ok(());
+    }
+    match args {
+        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
+        [action, rest @ ..] if action == "inspect" || action == "wait" => {
+            return inspect(rest, action == "wait", out);
+        }
+        [action, rest @ ..] if action == "annotate" || action == "show" => {
+            return presentation(rest, action == "annotate");
+        }
+        [action, rest @ ..] if action == "focus" => {
+            return window_action(rest, control::Action::Focus);
+        }
+        [action, rest @ ..] if action == "close" => {
+            return window_action(rest, control::Action::Close);
+        }
+        _ => {}
+    }
+    let plan = parse_open_plan(args, cwd)?;
     let sibling = std::env::current_exe()?
         .parent()
         .context("Cannot find install directory")?
@@ -484,41 +508,43 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     let desktop: PathBuf = std::env::var_os("ORYC_DESKTOP_PATH")
         .map(PathBuf::from)
         .unwrap_or(sibling);
-    let (mut command, pending) = if let Some(target) = target {
-        let id = id.unwrap_or_else(|| launch::target_id(&target));
-        let directory = control_dir()?;
-        if control::list(&directory)?.iter().any(|row| row.id == id) {
-            control::send(&directory, id, control::Action::Open { target, root })?;
-            let _ = out;
-            return Ok(());
+    let (mut command, pending) = match plan {
+        OpenPlan::Document { id, target, root } => {
+            let id = id.unwrap_or_else(|| launch::target_id(&target));
+            let directory = control_dir()?;
+            if control::list(&directory)?.iter().any(|row| row.id == id) {
+                control::send(&directory, id, control::Action::Open { target, root })?;
+                let _ = out;
+                return Ok(());
+            }
+            ensure!(
+                desktop.is_file(),
+                "Desktop application not found at {}. Install Oryc or build the desktop app.",
+                desktop.display()
+            );
+            let pending = control::begin_open(&directory)?;
+            let request = control::OpenRequest {
+                id,
+                target,
+                root,
+                reply: pending.name()?,
+            };
+            let mut command = Command::new(desktop);
+            command
+                .arg("--agent-open")
+                .arg(serde_json::to_string(&request)?);
+            (command, Some(pending))
         }
-        ensure!(
-            desktop.is_file(),
-            "Desktop application not found at {}. Install Oryc or build the desktop app.",
-            desktop.display()
-        );
-        let pending = control::begin_open(&directory)?;
-        let request = control::OpenRequest {
-            id,
-            target,
-            root,
-            reply: pending.name()?,
-        };
-        let mut command = Command::new(desktop);
-        command
-            .arg("--agent-open")
-            .arg(serde_json::to_string(&request)?);
-        (command, Some(pending))
-    } else {
-        ensure!(id.is_none(), "--id requires a file path");
-        ensure!(
-            desktop.is_file(),
-            "Desktop application not found at {}. Install Oryc or build the desktop app.",
-            desktop.display()
-        );
-        let mut command = Command::new(desktop);
-        command.arg("--blank");
-        (command, None)
+        OpenPlan::Blank => {
+            ensure!(
+                desktop.is_file(),
+                "Desktop application not found at {}. Install Oryc or build the desktop app.",
+                desktop.display()
+            );
+            let mut command = Command::new(desktop);
+            command.arg("--blank");
+            (command, None)
+        }
     };
     command
         .stdin(Stdio::null())
@@ -762,5 +788,53 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("oryc: {error:#}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn owned(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn parses_open_routes_and_rejects_legacy_new_window() {
+        let cwd = Path::new("C:/work");
+        assert_eq!(parse_open_plan(&[], cwd).unwrap(), OpenPlan::Blank);
+        assert_eq!(
+            parse_open_plan(&owned(&["open"]), cwd).unwrap(),
+            OpenPlan::Blank
+        );
+        assert_eq!(
+            parse_open_plan(&owned(&["--id", "fig", "chart.png"]), cwd).unwrap(),
+            OpenPlan::Document {
+                id: Some("fig".into()),
+                target: Target::Local {
+                    path: "C:/work\\chart.png".into(),
+                },
+                root: None,
+            }
+        );
+        assert_eq!(
+            parse_open_plan(
+                &owned(&["open", "--id", "fig", "devbox:/out/chart.png"]),
+                cwd
+            )
+            .unwrap(),
+            OpenPlan::Document {
+                id: Some("fig".into()),
+                target: Target::Remote {
+                    host: "devbox".into(),
+                    path: "/out/chart.png".into(),
+                    user: None,
+                    port: None,
+                },
+                root: None,
+            }
+        );
+        assert!(parse_open_plan(&owned(&["open", "--id", "fig"]), cwd).is_err());
+        assert!(parse_open_plan(&owned(&["open", "--new-window", "chart.png"]), cwd).is_err());
     }
 }

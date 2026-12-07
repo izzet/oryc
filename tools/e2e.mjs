@@ -292,6 +292,22 @@ try {
     console.log(
       'Focused and closed the named window without closing its sibling.',
     );
+    for (const badArgs of [
+      ['open', '--new-window', `${directory}/second.pdf`],
+      ['open', '--id', 'missing-path'],
+    ]) {
+      let rejected = false;
+      try {
+        cli(...badArgs);
+      } catch {
+        rejected = true;
+      }
+      if (!rejected) {
+        throw new Error(
+          `Expected CLI to reject invalid invocation: ${badArgs.join(' ')}`,
+        );
+      }
+    }
     cli('open', '--id', 'pending', `${directory}/pending.png`);
     try {
       cli('wait', '--id', 'pending', '--ready', '--timeout', '1');

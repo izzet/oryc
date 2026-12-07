@@ -130,4 +130,17 @@ mod tests {
         assert_eq!(id_a, target_id(&a));
         assert_ne!(id_a, target_id(&b));
     }
+
+    #[test]
+    fn target_id_canonicalizes_equivalent_local_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let nested = root.path().join("sub");
+        std::fs::create_dir_all(&nested).unwrap();
+        let file = root.path().join("paper.pdf");
+        std::fs::write(&file, b"%PDF-1.4").unwrap();
+
+        let direct = parse("paper.pdf", root.path()).unwrap();
+        let relative = parse("./sub/../paper.pdf", root.path()).unwrap();
+        assert_eq!(target_id(&direct), target_id(&relative));
+    }
 }

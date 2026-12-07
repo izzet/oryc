@@ -767,6 +767,15 @@ export async function verify(plan: Plan) {
       !(await state()).document,
       'Closing document returned window to Home',
     );
+    await invoke('test_step', { action: 'open_second', report: null });
+    const focused = await invoke<string>('open_document', {
+      target: { kind: 'local', path: `${plan.directory}/second.pdf` },
+    });
+    check(
+      focused === '' && !(await state()).document,
+      'Picking an already-open file from Home focuses it without opening a duplicate',
+    );
+    await invoke('test_step', { action: 'close_second', report: null });
     await invoke('open_document', { target: { kind: 'local', path: live } });
     await until(
       async () => !!(await state()).document?.confirmed,

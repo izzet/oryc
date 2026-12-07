@@ -254,7 +254,12 @@ fn add_tasks(list: &ICustomDestinationList, executable: PCWSTR) -> Result<()> {
     unsafe {
         let links: IObjectCollection =
             CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
-        links.AddObject(&shell_link(executable, "New window", crate::NEW_WINDOW, 0)?)?;
+        links.AddObject(&shell_link(
+            executable,
+            "New window",
+            crate::BLANK_WINDOW,
+            0,
+        )?)?;
         let items: IObjectArray = links.cast()?;
         list.AddUserTasks(&items)
     }

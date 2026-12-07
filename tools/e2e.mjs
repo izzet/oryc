@@ -193,20 +193,57 @@ try {
       );
     }
     cli('open', '--id', 'replacement', `${directory}/live.png`);
-    const after = JSON.parse(cli('ls', '--json'));
+    const afterDifferentId = JSON.parse(cli('ls', '--json'));
     if (
-      after.length !== 2 ||
-      !after.some(
+      afterDifferentId.length !== 3 ||
+      !afterDifferentId.some(
         (row) =>
           row.id === 'replacement' && row.target.path.endsWith('live.png'),
       ) ||
-      !after.some((row) => row.id === 'screenshot') ||
-      after.some((row) => row.id === 'original')
+      !afterDifferentId.some((row) => row.id === 'original') ||
+      !afterDifferentId.some((row) => row.id === 'screenshot')
     ) {
       throw new Error(
-        'CLI open did not replace the default window document and retire its ID',
+        'Expected a distinct --id to open a separate window without replacing original',
       );
     }
+    cli('open', '--id', 'original', `${directory}/live.pdf`);
+    const afterSameId = JSON.parse(cli('list', '--json'));
+    if (
+      afterSameId.length !== 3 ||
+      !afterSameId.some(
+        (row) => row.id === 'original' && row.target.path.endsWith('live.pdf'),
+      )
+    ) {
+      throw new Error(
+        'Expected reopening with the same --id to replace its existing window document',
+      );
+    }
+    cli('open', `${directory}/second.pdf`);
+    const withUnnamed = JSON.parse(cli('list', '--json'));
+    const unnamedRow = withUnnamed.find((row) =>
+      row.target.path.endsWith('second.pdf'),
+    );
+    if (
+      withUnnamed.length !== 4 ||
+      !unnamedRow ||
+      !/^secondpd-[0-9a-hjkmnpqrstvwxyz]{13}$/.test(unnamedRow.id)
+    ) {
+      throw new Error(
+        'Expected unnamed open to create a deterministic hash-ID window',
+      );
+    }
+    cli('open', `${directory}/second.pdf`);
+    const afterRepeatUnnamed = JSON.parse(cli('list', '--json'));
+    if (
+      afterRepeatUnnamed.length !== 4 ||
+      !afterRepeatUnnamed.some((row) => row.id === unnamedRow.id)
+    ) {
+      throw new Error(
+        'Expected repeating an unnamed open to focus/reuse its deterministic hash-ID window',
+      );
+    }
+    cli('close', '--id', unnamedRow.id);
     const rendered = JSON.parse(
       cli('wait', '--id', 'replacement', '--ready', '--json'),
     );
@@ -236,14 +273,18 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     console.log(
-      'Named open reused the default window, retired its previous ID, and accepted an immediate annotation.',
+      'Distinct --id opened an isolated window, same --id replaced its existing window, and replacement accepted an annotation.',
     );
     cli('focus', '--id', 'screenshot');
     cli('close', '--id', 'screenshot');
     const closeDeadline = Date.now() + 10000;
     for (;;) {
       const remaining = JSON.parse(cli('list', '--json'));
-      if (remaining.length === 1 && remaining[0].id === 'replacement') break;
+      if (
+        remaining.length === 2 &&
+        !remaining.some((row) => row.id === 'screenshot')
+      )
+        break;
       if (Date.now() >= closeDeadline)
         throw new Error('Closing the named window did not retire its ID');
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -251,6 +292,22 @@ try {
     console.log(
       'Focused and closed the named window without closing its sibling.',
     );
+    for (const badArgs of [
+      ['open', '--new-window', `${directory}/second.pdf`],
+      ['open', '--id', 'missing-path'],
+    ]) {
+      let rejected = false;
+      try {
+        cli(...badArgs);
+      } catch {
+        rejected = true;
+      }
+      if (!rejected) {
+        throw new Error(
+          `Expected CLI to reject invalid invocation: ${badArgs.join(' ')}`,
+        );
+      }
+    }
     cli('open', '--id', 'pending', `${directory}/pending.png`);
     try {
       cli('wait', '--id', 'pending', '--ready', '--timeout', '1');
@@ -262,6 +319,9 @@ try {
         )
       )
         throw error;
+    }
+    for (const id of ['original', 'replacement', 'pending']) {
+      cli('close', '--id', id);
     }
     console.log(
       'Inspected rendered revisions and verified the readiness timeout.',

@@ -16,14 +16,12 @@ oryc devbox:/tmp/screenshot.png
 oryc devbox:/project/docs/report.md --root /project
 ```
 
-On Windows, regular launches reuse the main Oryc window when it is open.
-Use `oryc open --new-window` to start a separate viewer, optionally with a file.
-The taskbar also offers **Tasks → New window**.
+Every file opens in its own viewer window identified by `--id` or a deterministic hash of its path; reopening the same path focuses and updates that window. Bare `oryc` (or `oryc open`) and **Tasks → New window** open a blank Home window.
 
 ```powershell
 oryc open "C:\papers\main.pdf"
-oryc open --new-window "C:\scratch\screenshot.png"
-oryc open --new-window --remote devbox /work/output/chart.png
+oryc open "C:\scratch\screenshot.png"
+oryc open --remote devbox /work/output/chart.png
 ```
 
 `oryc.exe` is the console launcher.
@@ -51,7 +49,7 @@ Install the [Oryc skill](skills/oryc/SKILL.md) for your agent, then ask it to
 Windows shell with Oryc installed to open the viewer directly.
 
 ```powershell
-oryc open --new-window --id failed-payment "C:\scratch\failed.png"
+oryc open --id failed-payment "C:\scratch\failed.png"
 oryc list
 oryc ls --json
 oryc annotate --id failed-payment --rect '120,80,300,160' --message 'Payment failed here'
@@ -59,10 +57,10 @@ oryc focus --id failed-payment
 oryc close --id failed-payment
 ```
 
-Each open document has an Oryc ID. Choose one with `open --id` or discover the
-generated ID with `list` (`ls`). IDs are case-sensitive and expire when the
-document closes or is replaced. Opening a second copy with `--new-window` gives
-it an independent ID.
+Each open document window has an Oryc ID: choose one with `open --id` or inspect
+the generated path-hash ID with `list` (`ls`). IDs are case-sensitive and expire
+when the window closes. Reopening the same `--id` replaces/reloads that window;
+opening the same file with a distinct `--id` creates a separate window.
 
 An annotation highlights one image region, PDF page or region, or Markdown
 heading. Image rectangles use source pixels from the top-left. With `--page`,

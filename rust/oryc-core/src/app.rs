@@ -222,19 +222,13 @@ impl App {
         root: Option<String>,
         name_id: Option<String>,
     ) -> Result<String> {
-        match target {
-            Target::Local { path } => {
-                if let Ok(canonical) = std::fs::canonicalize(&*path) {
-                    *path = canonical.to_string_lossy().into_owned();
-                }
-            }
-            Target::Remote { host, path, .. } => {
-                launch::validate_host(host)?;
-                ensure!(
-                    path.starts_with('/') && !path.contains('\0'),
-                    "Use an absolute remote file path"
-                );
-            }
+        launch::canonicalize_target(target);
+        if let Target::Remote { host, path, .. } = target {
+            launch::validate_host(host)?;
+            ensure!(
+                path.starts_with('/') && !path.contains('\0'),
+                "Use an absolute remote file path"
+            );
         }
         let format = DocumentFormat::from_name(target.path());
         if let Some(root) = &root {
@@ -304,7 +298,7 @@ impl App {
             .next()
             .unwrap_or("File")
             .to_owned();
-        let oryc_id = name_id.unwrap_or_else(|| id.clone());
+        let oryc_id = name_id.unwrap_or_else(|| launch::target_id(target));
         let cache = tempfile::tempdir_in(&self.cache_dir)?;
         self.publish(&oryc_id, &id, target)?;
         let document = Arc::new(Document {
@@ -1090,8 +1084,18 @@ impl App {
         if let Target::Remote { path, .. } = &mut target {
             *path = canonical;
         }
-        let info = self.open_with_session(&mut target, Some(session), None, None)?;
-        self.browsers.lock().unwrap().remove(id);
+        let info = match self.open_with_session(&mut target, Some(session), None, None) {
+            Ok(info) => {
+                self.browsers.lock().unwrap().remove(id);
+                info
+            }
+            Err(error) => {
+                if error.downcast_ref::<control::IdInUseError>().is_some() {
+                    self.browsers.lock().unwrap().remove(id);
+                }
+                return Err(error);
+            }
+        };
         Ok(info)
     }
     pub async fn cancel_operation(&self, id: &str) {

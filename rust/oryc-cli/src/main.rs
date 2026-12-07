@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target, bridge, control, launch::NEW_WINDOW, paths};
+use oryc_core::{DocumentFormat, Target, bridge, control, launch, paths};
 use std::path::PathBuf;
 #[cfg(windows)]
 use std::{
@@ -10,9 +10,9 @@ use std::{
 
 fn usage_text() -> &'static str {
     "Oryc — live previews of PDFs, images, and Markdown\n\n\
-     Usage: oryc open [--new-window] [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
-     \x20      oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
-     \x20      oryc open --new-window\n\
+     Usage: oryc open [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
+     \x20      oryc open [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+     \x20      oryc open\n\
      \x20      oryc list [--json]  (alias: ls)\n\
      \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
      \x20      oryc annotate --id ID --clear\n\
@@ -22,9 +22,10 @@ fn usage_text() -> &'static str {
      \x20      oryc inspect --id ID [--json]\n\
      \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
      \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)\n\
-     \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\\
-     \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
-     --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
+     \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
+     \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
+     Every file opens in its own window identified by --id or a deterministic hash of its path.\n\
+     Reopening with the same --id or path focuses and updates that window; bare `oryc open` opens Home.\n\
      --id names an open document. List open documents to see their IDs.\n\
      --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
      --root sets the Markdown asset root on the same host.\n\
@@ -392,55 +393,32 @@ fn run_bridge(args: &[String]) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
-    if is_help_request(args) {
-        writeln!(out, "{}", usage_text())?;
-        return Ok(());
+#[derive(Debug, PartialEq, Eq)]
+enum OpenPlan {
+    Blank,
+    Document {
+        id: Option<String>,
+        target: Target,
+        root: Option<String>,
+    },
+}
+
+#[cfg(windows)]
+fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
+    if let [action, rest @ ..] = args
+        && action == "open"
+    {
+        args = rest;
     }
-    if args == ["--version"] {
-        writeln!(out, "oryc {}", env!("CARGO_PKG_VERSION"))?;
-        return Ok(());
-    }
-    let mut args = args;
-    let mut new_window = false;
     let mut id = None;
-    match args {
-        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
-        [action, rest @ ..] if action == "inspect" || action == "wait" => {
-            return inspect(rest, action == "wait", out);
-        }
-        [action, rest @ ..] if action == "annotate" || action == "show" => {
-            return presentation(rest, action == "annotate");
-        }
-        [action, rest @ ..] if action == "focus" => {
-            return window_action(rest, control::Action::Focus);
-        }
-        [action, rest @ ..] if action == "close" => {
-            return window_action(rest, control::Action::Close);
-        }
-        [action, rest @ ..] if action == "open" => {
+    while let [flag, value, rest @ ..] = args {
+        if flag == "--id" && id.is_none() {
+            control::validate_id(value)?;
+            id = Some(value.clone());
             args = rest;
-            loop {
-                match args {
-                    [flag, rest @ ..] if flag == NEW_WINDOW && !new_window => {
-                        ensure!(cfg!(windows), "--new-window is only supported on Windows");
-                        new_window = true;
-                        args = rest;
-                    }
-                    [flag, value, rest @ ..] if flag == "--id" && id.is_none() => {
-                        control::validate_id(value)?;
-                        id = Some(value.clone());
-                        args = rest;
-                    }
-                    _ => break,
-                }
-            }
-            ensure!(
-                !args.is_empty() || (new_window && id.is_none()),
-                "Expected a file path. Run oryc open --help for usage."
-            );
+        } else {
+            break;
         }
-        _ => {}
     }
     let (args, root) = match args {
         [args @ .., flag, root] if flag == "--root" => (args, Some(root.as_str())),
@@ -483,6 +461,42 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     } else {
         None
     };
+    match target {
+        Some(target) => Ok(OpenPlan::Document { id, target, root }),
+        None => {
+            ensure!(id.is_none(), "--id requires a file path");
+            Ok(OpenPlan::Blank)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
+    if is_help_request(args) {
+        writeln!(out, "{}", usage_text())?;
+        return Ok(());
+    }
+    if args == ["--version"] {
+        writeln!(out, "oryc {}", env!("CARGO_PKG_VERSION"))?;
+        return Ok(());
+    }
+    match args {
+        [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
+        [action, rest @ ..] if action == "inspect" || action == "wait" => {
+            return inspect(rest, action == "wait", out);
+        }
+        [action, rest @ ..] if action == "annotate" || action == "show" => {
+            return presentation(rest, action == "annotate");
+        }
+        [action, rest @ ..] if action == "focus" => {
+            return window_action(rest, control::Action::Focus);
+        }
+        [action, rest @ ..] if action == "close" => {
+            return window_action(rest, control::Action::Close);
+        }
+        _ => {}
+    }
+    let plan = parse_open_plan(args, cwd)?;
     let sibling = std::env::current_exe()?
         .parent()
         .context("Cannot find install directory")?
@@ -494,48 +508,48 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     let desktop: PathBuf = std::env::var_os("ORYC_DESKTOP_PATH")
         .map(PathBuf::from)
         .unwrap_or(sibling);
-    ensure!(
-        desktop.is_file(),
-        "Desktop application not found at {}. Install Oryc or build the desktop app.",
-        desktop.display()
-    );
-    let mut command = Command::new(desktop);
+    let (mut command, pending) = match plan {
+        OpenPlan::Document { id, target, root } => {
+            let id = id.unwrap_or_else(|| launch::target_id(&target));
+            let directory = control_dir()?;
+            if control::list(&directory)?.iter().any(|row| row.id == id) {
+                control::send(&directory, id, control::Action::Open { target, root })?;
+                let _ = out;
+                return Ok(());
+            }
+            ensure!(
+                desktop.is_file(),
+                "Desktop application not found at {}. Install Oryc or build the desktop app.",
+                desktop.display()
+            );
+            let pending = control::begin_open(&directory)?;
+            let request = control::OpenRequest {
+                id,
+                target,
+                root,
+                reply: pending.name()?,
+            };
+            let mut command = Command::new(desktop);
+            command
+                .arg("--agent-open")
+                .arg(serde_json::to_string(&request)?);
+            (command, Some(pending))
+        }
+        OpenPlan::Blank => {
+            ensure!(
+                desktop.is_file(),
+                "Desktop application not found at {}. Install Oryc or build the desktop app.",
+                desktop.display()
+            );
+            let mut command = Command::new(desktop);
+            command.arg("--blank");
+            (command, None)
+        }
+    };
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if new_window {
-        command.arg(NEW_WINDOW);
-    }
-    let pending = if let Some(id) = id {
-        let target = target.context("--id requires a file path")?;
-        let directory = control_dir()?;
-        ensure!(
-            !control::list(&directory)?.iter().any(|row| row.id == id),
-            "Oryc ID '{id}' is already in use"
-        );
-        let pending = control::begin_open(&directory)?;
-        let request = control::OpenRequest {
-            id,
-            target,
-            root,
-            reply: pending.name()?,
-        };
-        command
-            .arg("--agent-open")
-            .arg(serde_json::to_string(&request)?);
-        Some(pending)
-    } else {
-        if let Some(target) = target {
-            command
-                .arg("--open-json")
-                .arg(serde_json::to_string(&target)?);
-            if let Some(root) = root {
-                command.arg("--root").arg(root);
-            }
-        }
-        None
-    };
     {
         use std::os::windows::process::CommandExt;
         use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -774,5 +788,53 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("oryc: {error:#}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn owned(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn parses_open_routes_and_rejects_legacy_new_window() {
+        let cwd = Path::new("C:/work");
+        assert_eq!(parse_open_plan(&[], cwd).unwrap(), OpenPlan::Blank);
+        assert_eq!(
+            parse_open_plan(&owned(&["open"]), cwd).unwrap(),
+            OpenPlan::Blank
+        );
+        assert_eq!(
+            parse_open_plan(&owned(&["--id", "fig", "chart.png"]), cwd).unwrap(),
+            OpenPlan::Document {
+                id: Some("fig".into()),
+                target: Target::Local {
+                    path: "C:/work\\chart.png".into(),
+                },
+                root: None,
+            }
+        );
+        assert_eq!(
+            parse_open_plan(
+                &owned(&["open", "--id", "fig", "devbox:/out/chart.png"]),
+                cwd
+            )
+            .unwrap(),
+            OpenPlan::Document {
+                id: Some("fig".into()),
+                target: Target::Remote {
+                    host: "devbox".into(),
+                    path: "/out/chart.png".into(),
+                    user: None,
+                    port: None,
+                },
+                root: None,
+            }
+        );
+        assert!(parse_open_plan(&owned(&["open", "--id", "fig"]), cwd).is_err());
+        assert!(parse_open_plan(&owned(&["open", "--new-window", "chart.png"]), cwd).is_err());
     }
 }

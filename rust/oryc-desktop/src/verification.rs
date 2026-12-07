@@ -29,16 +29,15 @@ pub struct Plan {
 
 #[cfg(feature = "e2e")]
 fn is_child() -> bool {
-    #[cfg(windows)]
-    return std::env::args().nth(1).as_deref() == Some(crate::NEW_WINDOW);
-    #[cfg(not(windows))]
-    false
+    std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1")
 }
 
 #[tauri::command]
 pub fn test_plan() -> Option<Plan> {
     #[cfg(feature = "e2e")]
-    if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+    if (std::env::args().len() <= 1 || is_child())
+        && let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR")
+    {
         return Some(Plan {
             directory: directory.to_string_lossy().into(),
             remote: std::env::var("ORYC_E2E_REMOTE").as_deref() == Ok("1"),
@@ -101,7 +100,8 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
             #[cfg(windows)]
             "launch" => {
                 cli(launcher()?
-                    .args(["open", crate::NEW_WINDOW, "--id", "screenshot"])
+                    .env("ORYC_E2E_CHILD", "1")
+                    .args(["open", "--id", "screenshot"])
                     .arg(directory.join("launch screenshot.png")))?;
                 cli(launcher()?.args([
                     "annotate",
@@ -120,12 +120,6 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
                         "Expected both windows in the CLI list: {documents:?}"
                     ));
                 }
-                let conflict = cli(launcher()?
-                    .args(["open", crate::NEW_WINDOW, "--id", "screenshot"])
-                    .arg(directory.join("second.pdf")));
-                if !conflict.is_err_and(|error| error.contains("already in use")) {
-                    return Err("Expected the CLI to reject a duplicate ID".into());
-                }
                 let outside = cli(launcher()?.args([
                     "annotate",
                     "--id",
@@ -136,6 +130,30 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
                 if !outside.is_err_and(|error| error.contains("outside the image")) {
                     return Err("Expected the CLI to reject an out-of-bounds rectangle".into());
                 }
+            }
+            #[cfg(windows)]
+            "open_second" => {
+                let second = directory.join("second.pdf");
+                cli(launcher()?.arg("open").arg(&second))?;
+                let id = oryc_core::launch::target_id(&oryc_core::Target::Local {
+                    path: second.to_string_lossy().into_owned(),
+                });
+                let documents: Vec<oryc_core::control::OpenDocument> =
+                    serde_json::from_str(&cli(launcher()?.args(["list", "--json"]))?)
+                        .map_err(|e| e.to_string())?;
+                if !documents.iter().any(|row| row.id == id) {
+                    return Err(format!(
+                        "Expected unnamed CLI open to register ID '{id}': {documents:?}"
+                    ));
+                }
+            }
+            #[cfg(windows)]
+            "close_second" => {
+                let second = directory.join("second.pdf");
+                let id = oryc_core::launch::target_id(&oryc_core::Target::Local {
+                    path: second.to_string_lossy().into_owned(),
+                });
+                cli(launcher()?.args(["close", "--id", &id]))?;
             }
             "report" => {
                 let mut value: serde_json::Value =

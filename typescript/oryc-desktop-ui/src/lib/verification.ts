@@ -1498,6 +1498,129 @@ export async function verify(plan: Plan) {
       true,
       'Right-drag reports pixel-snapped rectangle dimensions at custom zoom',
     );
+    const contextMenuAt = (x: number, y: number) => {
+      const prevCapture = surface.setPointerCapture;
+      surface.setPointerCapture = () => {};
+      try {
+        pointer('pointerdown', x, y, 2);
+        pointer('pointerup', x, y, 2);
+      } finally {
+        surface.setPointerCapture = prevCapture;
+      }
+      surface.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          ...atPixel(x, y),
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+        }),
+      );
+    };
+    const menuLabels = () =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '.image-context-menu button',
+        ),
+      ).map((item) => item.textContent?.trim() ?? '');
+    const imageClipboardDescriptor = Object.getOwnPropertyDescriptor(
+      Navigator.prototype,
+      'clipboard',
+    );
+    const copiedBlobs: Blob[] = [];
+    let copiedSelectionText = '';
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value: string) => {
+            copiedSelectionText = value;
+          },
+          write: async (items: ClipboardItem[]) => {
+            for (const item of items) {
+              copiedBlobs.push(await item.getType('image/png'));
+            }
+          },
+        },
+      });
+      contextMenuAt(4, 5);
+      await until(
+        () => !!document.querySelector('.image-context-menu'),
+        'selection context menu',
+      );
+      check(
+        JSON.stringify(menuLabels()) ===
+          JSON.stringify([
+            'Copy selection as image',
+            'Copy selection coordinates',
+            'Clear selection',
+            'Copy image',
+            'Copy pixel color',
+          ]) && !!document.querySelector('.image-context-divider'),
+        'Right-click with an active selection puts selection actions above the divider',
+      );
+      document
+        .querySelectorAll<HTMLButtonElement>('.image-context-menu button')[0]!
+        .click();
+      await until(() => copiedBlobs.length === 1, 'copied cropped image');
+      const croppedBitmap = await createImageBitmap(copiedBlobs[0]!);
+      check(
+        croppedBitmap.width === 7 && croppedBitmap.height === 7,
+        'Copy selection as image writes a cropped PNG matching the selection',
+      );
+      croppedBitmap.close();
+
+      contextMenuAt(4, 5);
+      await until(
+        () => !!document.querySelector('.image-context-menu'),
+        'selection context menu for coordinates',
+      );
+      document
+        .querySelectorAll<HTMLButtonElement>('.image-context-menu button')[1]!
+        .click();
+      await until(
+        () => copiedSelectionText === '2, 3 · 7 × 7 px',
+        'copied selection coordinates',
+      );
+
+      contextMenuAt(4, 5);
+      await until(
+        () => !!document.querySelector('.image-context-menu'),
+        'selection context menu for clear',
+      );
+      document
+        .querySelectorAll<HTMLButtonElement>('.image-context-menu button')[2]!
+        .click();
+      await until(
+        () => !readout().includes('Selection'),
+        'cleared selection from context menu',
+      );
+
+      contextMenuAt(4, 5);
+      await until(
+        () => !!document.querySelector('.image-context-menu'),
+        'no-selection context menu',
+      );
+      check(
+        JSON.stringify(menuLabels()) ===
+          JSON.stringify(['Copy image', 'Copy pixel color']) &&
+          !document.querySelector('.image-context-divider'),
+        'Right-click without a selection shows only Copy image and Copy pixel color',
+      );
+      document
+        .querySelectorAll<HTMLButtonElement>('.image-context-menu button')[0]!
+        .click();
+      await until(() => copiedBlobs.length === 2, 'copied full image');
+      const fullBitmap = await createImageBitmap(copiedBlobs[1]!);
+      check(
+        fullBitmap.width === 48 && fullBitmap.height === 32,
+        'Copy image writes the full image PNG to the clipboard',
+      );
+      fullBitmap.close();
+    } finally {
+      if (imageClipboardDescriptor)
+        Object.defineProperty(navigator, 'clipboard', imageClipboardDescriptor);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
     button('Inspector').click();
     await until(
       () => !!document.querySelector('.image-inspector .image-history-row'),

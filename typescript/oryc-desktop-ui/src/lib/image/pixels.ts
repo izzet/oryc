@@ -1,5 +1,5 @@
 import type { DocumentFormat } from '../types';
-import type { Point, Size } from './viewport';
+import type { Point, Rectangle, Size } from './viewport';
 
 export type ImageFormat = Exclude<DocumentFormat, 'pdf' | 'markdown'>;
 
@@ -109,6 +109,34 @@ export function imageSize(buffer: ArrayBuffer, format: ImageFormat): Size {
 export async function decodeImage(buffer: ArrayBuffer, format: ImageFormat) {
   imageSize(buffer, format);
   return createImageBitmap(new Blob([buffer], { type: `image/${format}` }));
+}
+
+export async function bitmapToPngBlob(
+  bitmap: ImageBitmap,
+  region?: Rectangle,
+): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  canvas.width = region?.width ?? bitmap.width;
+  canvas.height = region?.height ?? bitmap.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not initialize image canvas');
+  context.drawImage(
+    bitmap,
+    region?.x ?? 0,
+    region?.y ?? 0,
+    canvas.width,
+    canvas.height,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Could not encode PNG image'));
+    }, 'image/png');
+  });
 }
 
 export class PixelSampler {

@@ -397,6 +397,19 @@ try {
       );
     }
     cli('bridge', 'remove', 'wsl-sample');
+    cli('bridge', 'add', 'wsl-missing', '--wsl', 'NoSuchDistro');
+    let missingDistroErr = '';
+    try {
+      cli('bridge', 'auth', 'wsl-missing');
+    } catch (error) {
+      missingDistroErr = String(error);
+    }
+    if (!missingDistroErr || missingDistroErr.includes('\u0000')) {
+      throw new Error(
+        `Expected readable error for missing WSL distro, got: ${missingDistroErr}`,
+      );
+    }
+    cli('bridge', 'remove', 'wsl-missing');
     console.log(
       'Inspected rendered revisions and verified the readiness timeout.',
     );

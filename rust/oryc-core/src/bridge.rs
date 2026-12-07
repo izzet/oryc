@@ -244,9 +244,84 @@ pub enum SshFailureKind {
     Transient,
     AuthFailed,
     HostKeyFailed,
+    Unavailable,
+}
+
+pub fn decode_wsl_output(bytes: &[u8]) -> String {
+    let utf16_like = bytes.len() >= 2
+        && bytes.len().is_multiple_of(2)
+        && bytes.iter().skip(1).step_by(2).any(|&b| b == 0);
+    if utf16_like {
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
+            .collect();
+        if let Ok(decoded) = String::from_utf16(&units) {
+            return decoded.trim_matches(['\0', '\r', '\n', ' ']).to_owned();
+        }
+    }
+    String::from_utf8_lossy(bytes)
+        .trim_matches(['\0', '\r', '\n', ' '])
+        .to_owned()
+}
+
+pub fn classify_wsl_unavailable(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("wsl_e_")
+        || lower.contains("no installed distributions")
+        || lower.contains("no distribution with the supplied name")
+        || lower.contains("wsl (wsl.exe) is not")
+        || lower.contains("openssh client (ssh) is not installed inside wsl")
+        || lower.contains("failed to launch wsl.exe")
+        || lower.contains("command not found")
+        || lower.contains("ssh: not found")
+}
+
+#[cfg(windows)]
+pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let mut command = Command::new("wsl.exe");
+    command.env("WSL_UTF8", "1");
+    command.args(wsl_exec_prefix(distro));
+    command.args([
+        "sh",
+        "-c",
+        "umask 077 && mkdir -p ~/.oryc && command -v ssh >/dev/null 2>&1 || { echo 'OpenSSH client (ssh) is not installed inside WSL' >&2; exit 1; }",
+    ]);
+    let output = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .creation_flags(0x08000000)
+        .output()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("WSL (wsl.exe) is not installed or available on PATH")
+            } else {
+                anyhow::anyhow!("Failed to launch wsl.exe: {error}")
+            }
+        })?;
+    if !output.status.success() {
+        let stderr = decode_wsl_output(&output.stderr);
+        if stderr.is_empty() {
+            bail!(
+                "WSL exited with status {} while preparing ~/.oryc",
+                output.status.code().unwrap_or(1)
+            );
+        }
+        bail!("{stderr}");
+    }
+    Ok(())
 }
 
 pub fn classify_ssh_failure(stderr: &str) -> SshFailureKind {
+    if classify_wsl_unavailable(stderr) {
+        return SshFailureKind::Unavailable;
+    }
     let lower = stderr.to_ascii_lowercase();
     if lower.contains("host key verification failed")
         || lower.contains("remote host identification has changed")
@@ -882,6 +957,23 @@ mod tests {
             classify_ssh_failure("ssh: connect to host devbox: Connection timed out"),
             SshFailureKind::Transient
         );
+        assert_eq!(
+            classify_ssh_failure(
+                "There is no distribution with the supplied name. Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND"
+            ),
+            SshFailureKind::Unavailable
+        );
+        assert_eq!(
+            classify_ssh_failure("OpenSSH client (ssh) is not installed inside WSL"),
+            SshFailureKind::Unavailable
+        );
+
+        let utf16: Vec<u8> = "WSL_E_DISTRO_NOT_FOUND"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(decode_wsl_output(&utf16), "WSL_E_DISTRO_NOT_FOUND");
+        assert_eq!(decode_wsl_output(b"plain utf8\r\n"), "plain utf8");
 
         assert!(validate_wsl_distro("Ubuntu-24.04").is_ok());
         assert!(validate_wsl_distro("-Ubuntu").is_err());

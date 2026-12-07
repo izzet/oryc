@@ -468,25 +468,19 @@ impl Session {
             );
         }
 
-        let mut prep = tokio::process::Command::new("wsl.exe");
-        prep.args(crate::bridge::wsl_exec_prefix(distro))
-            .args(["sh", "-c", "umask 077 && mkdir -p ~/.oryc"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .creation_flags(0x08000000);
-        let prep_out = tokio::select! {
+        let distro_owned = distro.map(str::to_owned);
+        tokio::select! {
             _ = cancel.cancelled() => bail!("Connection cancelled"),
-            result = prep.output() => result.context("Failed to launch wsl.exe")?,
-        };
-        ensure!(
-            prep_out.status.success(),
-            "Failed to prepare WSL SSH control directory: {}",
-            String::from_utf8_lossy(&prep_out.stderr).trim()
-        );
+            result = tokio::task::spawn_blocking(move || {
+                crate::bridge::ensure_wsl_ssh_ready(distro_owned.as_deref())
+            }) => {
+                result.context("WSL readiness task failed")??;
+            }
+        }
 
         let mut cmd = tokio::process::Command::new("wsl.exe");
-        cmd.args(crate::bridge::wsl_exec_prefix(distro))
+        cmd.env("WSL_UTF8", "1")
+            .args(crate::bridge::wsl_exec_prefix(distro))
             .arg("ssh")
             .args([
                 "-T",
@@ -511,14 +505,20 @@ impl Session {
             .kill_on_drop(true)
             .creation_flags(0x08000000);
 
-        let mut child = cmd.spawn().context("Failed to launch WSL SSH SFTP")?;
+        let mut child = cmd.spawn().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("WSL (wsl.exe) is not installed or available on PATH")
+            } else {
+                anyhow::anyhow!("Failed to launch wsl.exe for SFTP: {error}")
+            }
+        })?;
         let stdin = child.stdin.take().context("Missing WSL SSH stdin")?;
         let stdout = child.stdout.take().context("Missing WSL SSH stdout")?;
         let mut stderr = child.stderr.take().context("Missing WSL SSH stderr")?;
         let stderr_task = tokio::spawn(async move {
             let mut buf = Vec::new();
             let _ = (&mut stderr).take(16 * 1024).read_to_end(&mut buf).await;
-            String::from_utf8_lossy(&buf).trim().to_owned()
+            crate::bridge::decode_wsl_output(&buf)
         });
 
         let sftp_init = tokio::select! {

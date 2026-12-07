@@ -396,31 +396,13 @@ mod windows_daemon {
             HostTransport::Ssh => Command::new("ssh.exe"),
             HostTransport::Wsl { distro } => {
                 let mut command = Command::new("wsl.exe");
+                command.env("WSL_UTF8", "1");
                 command.args(bridge::wsl_exec_prefix(distro.as_deref()));
                 command.arg("ssh");
                 command.args(bridge::wsl_ssh_control_args());
                 command
             }
         }
-    }
-
-    fn ensure_wsl_control_dir(distro: Option<&str>) -> Result<()> {
-        let mut command = Command::new("wsl.exe");
-        command.args(bridge::wsl_exec_prefix(distro));
-        command.args(["sh", "-c", "umask 077 && mkdir -p ~/.oryc"]);
-        let output = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .context("Failed to launch wsl.exe")?;
-        ensure!(
-            output.status.success(),
-            "Failed to initialize WSL control directory: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        Ok(())
     }
 
     fn ssh_pipe_write(spec: &TargetSpec, remote_cmd: &str, input: &[u8]) -> Result<()> {
@@ -496,8 +478,10 @@ mod windows_daemon {
             guard.detail.clear();
         }
         if let HostTransport::Wsl { distro } = &spec.transport {
-            ensure_wsl_control_dir(distro.as_deref())
-                .map_err(|error| (SshFailureKind::Transient, format!("{error:#}")))?;
+            bridge::ensure_wsl_ssh_ready(distro.as_deref()).map_err(|error| {
+                let detail = format!("{error:#}");
+                (bridge::classify_ssh_failure(&detail), detail)
+            })?;
         }
         let forward = format!("127.0.0.1:0:127.0.0.1:{local_port}");
         let mut command = build_ssh_command(&spec.transport);
@@ -693,7 +677,9 @@ mod windows_daemon {
                         log_line(&format!("[oryc-bridge] {}: {detail}", worker_spec.alias));
                         let paused = matches!(
                             kind,
-                            SshFailureKind::AuthFailed | SshFailureKind::HostKeyFailed
+                            SshFailureKind::AuthFailed
+                                | SshFailureKind::HostKeyFailed
+                                | SshFailureKind::Unavailable
                         );
                         {
                             let mut guard = worker_state.lock().unwrap();
@@ -701,6 +687,7 @@ mod windows_daemon {
                             guard.state = match kind {
                                 SshFailureKind::AuthFailed => "auth_needed",
                                 SshFailureKind::HostKeyFailed => "host_key_failed",
+                                SshFailureKind::Unavailable => "wsl_unavailable",
                                 SshFailureKind::Transient => "reconnecting",
                             }
                             .into();

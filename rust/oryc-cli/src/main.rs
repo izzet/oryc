@@ -325,20 +325,10 @@ fn parse_bridge_host_args(args: &[String]) -> Result<(String, bridge::HostTransp
 
 #[cfg(windows)]
 fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
-    let prep_status = Command::new("wsl.exe")
-        .args(bridge::wsl_exec_prefix(distro))
-        .args(["sh", "-c", "umask 077 && mkdir -p ~/.oryc"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .status()
-        .context("Failed to launch wsl.exe")?;
-    ensure!(
-        prep_status.success(),
-        "Could not prepare ~/.oryc inside WSL for '{host}'"
-    );
+    bridge::ensure_wsl_ssh_ready(distro)?;
 
     let check_status = Command::new("wsl.exe")
+        .env("WSL_UTF8", "1")
         .args(bridge::wsl_exec_prefix(distro))
         .args([
             "ssh",
@@ -359,6 +349,7 @@ fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
     }
 
     let mut command = Command::new("wsl.exe");
+    command.env("WSL_UTF8", "1");
     command.args(bridge::wsl_exec_prefix(distro));
     command.arg("ssh");
     command.args(["-M", "-N", "-f"]);
@@ -472,6 +463,13 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 println!("Added '{host}' ({label}) and reloaded Oryc bridge.");
             } else {
                 println!("Added '{host}' ({label}). Run `oryc bridge start` to connect.");
+            }
+            if let bridge::HostTransport::Wsl { distro } = &transport
+                && let Err(error) = bridge::ensure_wsl_ssh_ready(distro.as_deref())
+            {
+                eprintln!(
+                    "Warning: {error:#}. Host saved; check WSL and run `oryc bridge reload` once available."
+                );
             }
         }
         [sub, rest @ ..] if sub == "auth" => {

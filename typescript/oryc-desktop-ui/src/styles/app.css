@@ -325,7 +325,7 @@ button {
   position: absolute;
   z-index: 1;
   display: grid;
-  width: 168px;
+  min-width: 196px;
   gap: 2px;
   padding: 5px;
   background: var(--raised);
@@ -335,11 +335,17 @@ button {
 }
 .image-context-menu button {
   text-align: left;
+  white-space: nowrap;
   background: none;
   border-color: transparent;
 }
 .image-context-menu button:hover:not(:disabled) {
   background: var(--hover);
+}
+.image-context-divider {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--line);
 }
 .home {
   width: min(940px, 100%);

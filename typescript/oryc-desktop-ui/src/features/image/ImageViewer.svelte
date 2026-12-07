@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import type { DocumentInfo, ImageView, ImageZoomMode } from '../../lib/types';
   import {
+    bitmapToPngBlob,
     colorText,
     decodeImage,
     PixelSampler,
@@ -77,6 +78,7 @@
     | undefined;
   let dragged = false;
   let menu = $state<Point>();
+  let menuEl = $state<HTMLDivElement>();
   let transform = $derived(
     bitmap && view && viewport.width && viewport.height
       ? transformFor(bitmap, viewport, view, dpr)
@@ -379,15 +381,23 @@
     panning = false;
   }
 
-  function contextMenu(event: MouseEvent) {
+  async function contextMenu(event: MouseEvent) {
     event.preventDefault();
     if (dragged || !bitmap) return;
     const at = point(event);
     queueSample(at);
     menu = {
-      x: Math.max(0, Math.min(viewport.width - 172, at.x)),
-      y: Math.max(0, Math.min(viewport.height - 110, at.y)),
+      x: Math.max(0, Math.min(viewport.width - 208, at.x)),
+      y: Math.max(0, Math.min(viewport.height - (selection ? 184 : 84), at.y)),
     };
+    await tick();
+    if (menu && menuEl) {
+      const bounds = menuEl.getBoundingClientRect();
+      menu = {
+        x: Math.max(0, Math.min(viewport.width - bounds.width - 4, at.x)),
+        y: Math.max(0, Math.min(viewport.height - bounds.height - 4, at.y)),
+      };
+    }
   }
 
   function blur() {
@@ -433,16 +443,36 @@
     }
   }
 
+  function showCopied() {
+    copied = true;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copied = false;
+    }, 1400);
+  }
+
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      copied = true;
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copied = false;
-      }, 1400);
+      showCopied();
     } catch (error) {
       onerror(doc.id, `Could not copy to the clipboard: ${String(error)}`);
+    }
+  }
+
+  async function copyImage(region?: Rectangle) {
+    if (!bitmap) return;
+    try {
+      const blob = await bitmapToPngBlob(bitmap, region);
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'image/png': blob }),
+      ]);
+      showCopied();
+    } catch (error) {
+      onerror(
+        doc.id,
+        `Could not copy image to the clipboard: ${String(error)}`,
+      );
     }
   }
 
@@ -587,30 +617,51 @@
       {/if}
       {#if menu}
         <div
+          bind:this={menuEl}
           class="image-context-menu"
+          role="menu"
           style:left={`${menu.x}px`}
           style:top={`${menu.y}px`}
         >
+          {#if selection}
+            {@const region = selection}
+            <button
+              role="menuitem"
+              onclick={() => {
+                menu = undefined;
+                void copyImage(region);
+              }}>Copy selection as image</button
+            >
+            <button
+              role="menuitem"
+              onclick={() => {
+                void copy(selectionText(region));
+                menu = undefined;
+              }}>Copy selection coordinates</button
+            >
+            <button
+              role="menuitem"
+              onclick={() => {
+                selection = undefined;
+                menu = undefined;
+              }}>Clear selection</button
+            >
+            <div class="image-context-divider" role="separator"></div>
+          {/if}
           <button
+            role="menuitem"
+            onclick={() => {
+              menu = undefined;
+              void copyImage();
+            }}>Copy image</button
+          >
+          <button
+            role="menuitem"
             disabled={!hover}
             onclick={() => {
               if (hover) void copy(colorText(hover, colorFormat));
               menu = undefined;
-            }}>Copy color</button
-          >
-          <button
-            disabled={!selection}
-            onclick={() => {
-              if (selection) void copy(selectionText(selection));
-              menu = undefined;
-            }}>Copy selection</button
-          >
-          <button
-            disabled={!selection}
-            onclick={() => {
-              selection = undefined;
-              menu = undefined;
-            }}>Clear selection</button
+            }}>Copy pixel color</button
           >
         </div>
       {/if}

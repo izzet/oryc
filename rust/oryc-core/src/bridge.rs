@@ -324,10 +324,7 @@ pub fn rewrite_remote_args(
         prefix.push("open".to_owned());
         rest = &args[1..];
         while let Some(flag) = rest.first().map(String::as_str) {
-            if flag == launch::NEW_WINDOW {
-                prefix.push(flag.to_owned());
-                rest = &rest[1..];
-            } else if flag == "--id" {
+            if flag == "--id" {
                 let id = rest.get(1).context("Expected an ID after '--id'")?;
                 prefix.push(flag.to_owned());
                 prefix.push(id.clone());
@@ -465,7 +462,7 @@ mod tests {
 
     #[test]
     fn rewrites_remote_open_targets_and_blocks_cross_host_pivots() {
-        let args: Vec<String> = vec!["open", "--new-window", "--id", "fig", "./chart.png"]
+        let args: Vec<String> = vec!["open", "--id", "fig", "./chart.png"]
             .into_iter()
             .map(String::from)
             .collect();
@@ -473,7 +470,6 @@ mod tests {
             rewrite_remote_args(&args, Some("/work/out"), "devbox").unwrap(),
             vec![
                 "open",
-                "--new-window",
                 "--id",
                 "fig",
                 "--remote",

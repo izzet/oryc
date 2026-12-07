@@ -13,7 +13,7 @@ oryc open --remote devbox '/work/output/paper.pdf'
 oryc open --remote devbox '/work/docs/report.md' --root '/work'
 ```
 
-Named opens with `--id ID` get their own dedicated window (or replace that `--id`'s existing window if it is already open). Unnamed `oryc open <path>` reuses the main window unless `--new-window` is passed. If an older launcher does not list `open` in `oryc --help`, it accepts a path directly for regular opens.
+Named opens with `--id ID` get their own dedicated window (or replace that `--id`'s existing window if it is already open). Unnamed `oryc open <path>` also opens each file path in its own deterministic hash-ID window and focuses/reuses that window if the same path is opened again. If an older launcher does not list `open` in `oryc --help`, it accepts a path directly for regular opens.
 
 To point out part of an image, choose a unique Oryc ID when opening it or get its existing ID with `oryc list --json`. Use source-pixel coordinates measured from the top-left corner of the image.
 

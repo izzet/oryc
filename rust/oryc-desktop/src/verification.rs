@@ -29,16 +29,15 @@ pub struct Plan {
 
 #[cfg(feature = "e2e")]
 fn is_child() -> bool {
-    #[cfg(windows)]
-    return std::env::args().nth(1).as_deref() == Some(crate::NEW_WINDOW);
-    #[cfg(not(windows))]
-    false
+    std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1")
 }
 
 #[tauri::command]
 pub fn test_plan() -> Option<Plan> {
     #[cfg(feature = "e2e")]
-    if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+    if (std::env::args().len() <= 1 || is_child())
+        && let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR")
+    {
         return Some(Plan {
             directory: directory.to_string_lossy().into(),
             remote: std::env::var("ORYC_E2E_REMOTE").as_deref() == Ok("1"),
@@ -101,7 +100,8 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
             #[cfg(windows)]
             "launch" => {
                 cli(launcher()?
-                    .args(["open", crate::NEW_WINDOW, "--id", "screenshot"])
+                    .env("ORYC_E2E_CHILD", "1")
+                    .args(["open", "--id", "screenshot"])
                     .arg(directory.join("launch screenshot.png")))?;
                 cli(launcher()?.args([
                     "annotate",
@@ -119,12 +119,6 @@ pub async fn test_step(action: String, report: Option<String>) -> Result<(), Str
                     return Err(format!(
                         "Expected both windows in the CLI list: {documents:?}"
                     ));
-                }
-                let conflict = cli(launcher()?
-                    .args(["open", crate::NEW_WINDOW, "--id", "screenshot"])
-                    .arg(directory.join("second.pdf")));
-                if !conflict.is_err_and(|error| error.contains("already in use")) {
-                    return Err("Expected the CLI to reject a duplicate ID".into());
                 }
                 let outside = cli(launcher()?.args([
                     "annotate",

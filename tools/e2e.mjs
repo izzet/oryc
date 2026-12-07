@@ -219,6 +219,31 @@ try {
         'Expected reopening with the same --id to replace its existing window document',
       );
     }
+    cli('open', `${directory}/second.pdf`);
+    const withUnnamed = JSON.parse(cli('list', '--json'));
+    const unnamedRow = withUnnamed.find((row) =>
+      row.target.path.endsWith('second.pdf'),
+    );
+    if (
+      withUnnamed.length !== 4 ||
+      !unnamedRow ||
+      !/^[0-9a-f]{10}$/.test(unnamedRow.id)
+    ) {
+      throw new Error(
+        'Expected unnamed open to create a deterministic hash-ID window',
+      );
+    }
+    cli('open', `${directory}/second.pdf`);
+    const afterRepeatUnnamed = JSON.parse(cli('list', '--json'));
+    if (
+      afterRepeatUnnamed.length !== 4 ||
+      !afterRepeatUnnamed.some((row) => row.id === unnamedRow.id)
+    ) {
+      throw new Error(
+        'Expected repeating an unnamed open to focus/reuse its deterministic hash-ID window',
+      );
+    }
+    cli('close', '--id', unnamedRow.id);
     const rendered = JSON.parse(
       cli('wait', '--id', 'replacement', '--ready', '--json'),
     );

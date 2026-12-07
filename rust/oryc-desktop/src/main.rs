@@ -1,6 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-#[cfg(windows)]
-use oryc_core::launch::NEW_WINDOW;
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
 use oryc_core::{control, paths};
 use std::{path::Path, sync::Arc};
@@ -13,6 +11,8 @@ mod jump_list;
 mod verification;
 
 type Service = Arc<Core>;
+#[cfg(windows)]
+pub(crate) const BLANK_WINDOW: &str = "--blank";
 const OPEN_RECENT: &str = "--open-recent";
 const AGENT_OPEN: &str = "--agent-open";
 #[cfg(windows)]
@@ -33,13 +33,30 @@ fn error(e: impl std::fmt::Display) -> String {
 fn state(service: tauri::State<Service>) -> State {
     service.state()
 }
+fn open_or_focus(app: &tauri::AppHandle, result: anyhow::Result<String>) -> Result<String, String> {
+    match result {
+        Ok(id) => Ok(id),
+        Err(err) => {
+            #[cfg(windows)]
+            if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
+                && let Some(control_dir) = app.try_state::<ControlDirectory>()
+            {
+                let _ = control::send(&control_dir.0, in_use.0.clone(), control::Action::Focus);
+                return Ok(String::new());
+            }
+            Err(error(err))
+        }
+    }
+}
+
 #[tauri::command]
 async fn open_document(
     target: Target,
     root: Option<String>,
+    app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    service.open_at(target, root).map_err(error)
+    open_or_focus(&app, service.open_at(target, root))
 }
 #[tauri::command]
 fn close_document(id: String, service: tauri::State<Service>) -> Result<(), String> {
@@ -77,12 +94,10 @@ async fn markdown_image(
 async fn open_markdown_link(
     id: String,
     relative: String,
+    app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    service
-        .open_markdown_link(&id, &relative)
-        .await
-        .map_err(error)
+    open_or_focus(&app, service.open_markdown_link(&id, &relative).await)
 }
 #[tauri::command]
 fn open_markdown_url(url: String) -> Result<(), String> {
@@ -161,9 +176,10 @@ async fn list_directory(
 async fn open_browsed(
     id: String,
     path: String,
+    app: tauri::AppHandle,
     service: tauri::State<'_, Service>,
 ) -> Result<String, String> {
-    service.open_browsed(&id, &path).await.map_err(error)
+    open_or_focus(&app, service.open_browsed(&id, &path).await)
 }
 #[tauri::command]
 async fn cancel_operation(id: String, service: tauri::State<'_, Service>) -> Result<(), String> {
@@ -300,7 +316,7 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
     #[cfg(windows)]
     if args
         .peek()
-        .is_some_and(|arg| matches!(arg.as_str(), NEW_WINDOW | document_windows::EXPLORER_OPEN))
+        .is_some_and(|arg| matches!(arg.as_str(), BLANK_WINDOW | document_windows::EXPLORER_OPEN))
     {
         args.next();
     }
@@ -347,10 +363,24 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
         Some("--root") => args.next(),
         _ => None,
     };
-    if let Err(error) =
-        target.and_then(|target| service.open_at(target, root).map_err(|e| e.to_string()))
-    {
-        service.launch_error(error);
+    match target {
+        Ok(target) => match service.open_at(target, root) {
+            Ok(_) => {}
+            Err(err) => {
+                #[cfg(windows)]
+                if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
+                    && let Some(control_dir) = app.try_state::<ControlDirectory>()
+                {
+                    let _ = control::send(&control_dir.0, in_use.0.clone(), control::Action::Focus);
+                    if startup {
+                        app.exit(0);
+                    }
+                    return;
+                }
+                service.launch_error(err.to_string());
+            }
+        },
+        Err(error) => service.launch_error(error),
     }
 }
 fn main() {
@@ -370,10 +400,7 @@ fn main() {
         if key.as_ref().is_some_and(document_windows::focus) {
             return;
         }
-        (
-            matches!(flag, Some(NEW_WINDOW | document_windows::EXPLORER_OPEN)),
-            lock,
-        )
+        (args.len() > 1, lock)
     };
     let builder = tauri::Builder::default();
     let context = tauri::generate_context!();

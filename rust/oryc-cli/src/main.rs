@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use oryc_core::{DocumentFormat, Target, bridge, control, launch::NEW_WINDOW, paths};
+use oryc_core::{DocumentFormat, Target, bridge, control, launch, paths};
 use std::path::PathBuf;
 #[cfg(windows)]
 use std::{
@@ -10,9 +10,9 @@ use std::{
 
 fn usage_text() -> &'static str {
     "Oryc — live previews of PDFs, images, and Markdown\n\n\
-     Usage: oryc open [--new-window] [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
-     \x20      oryc open [--new-window] [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
-     \x20      oryc open --new-window\n\
+     Usage: oryc open [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
+     \x20      oryc open [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+     \x20      oryc open\n\
      \x20      oryc list [--json]  (alias: ls)\n\
      \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
      \x20      oryc annotate --id ID --clear\n\
@@ -22,9 +22,10 @@ fn usage_text() -> &'static str {
      \x20      oryc inspect --id ID [--json]\n\
      \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
      \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)\n\
-     \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\\
-     \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
-     --new-window forces an independent window on Windows. Named --id opens also get their own window (or replace an existing window with that ID); unnamed opens reuse the main window.\n\
+     \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
+     \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
+     Every file opens in its own window identified by --id or a deterministic hash of its path.\n\
+     Reopening with the same --id or path focuses and updates that window; bare `oryc open` opens Home.\n\
      --id names an open document. List open documents to see their IDs.\n\
      --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
      --root sets the Markdown asset root on the same host.\n\
@@ -402,7 +403,6 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         return Ok(());
     }
     let mut args = args;
-    let mut new_window = false;
     let mut id = None;
     match args {
         [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
@@ -420,27 +420,17 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         }
         [action, rest @ ..] if action == "open" => {
             args = rest;
-            loop {
-                match args {
-                    [flag, rest @ ..] if flag == NEW_WINDOW && !new_window => {
-                        ensure!(cfg!(windows), "--new-window is only supported on Windows");
-                        new_window = true;
-                        args = rest;
-                    }
-                    [flag, value, rest @ ..] if flag == "--id" && id.is_none() => {
-                        control::validate_id(value)?;
-                        id = Some(value.clone());
-                        args = rest;
-                    }
-                    _ => break,
-                }
-            }
-            ensure!(
-                !args.is_empty() || (new_window && id.is_none()),
-                "Expected a file path. Run oryc open --help for usage."
-            );
         }
         _ => {}
+    }
+    while let [flag, value, rest @ ..] = args {
+        if flag == "--id" && id.is_none() {
+            control::validate_id(value)?;
+            id = Some(value.clone());
+            args = rest;
+        } else {
+            break;
+        }
     }
     let (args, root) = match args {
         [args @ .., flag, root] if flag == "--root" => (args, Some(root.as_str())),
@@ -494,21 +484,19 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     let desktop: PathBuf = std::env::var_os("ORYC_DESKTOP_PATH")
         .map(PathBuf::from)
         .unwrap_or(sibling);
-    ensure!(
-        desktop.is_file(),
-        "Desktop application not found at {}. Install Oryc or build the desktop app.",
-        desktop.display()
-    );
-    let (mut command, pending) = if let Some(id) = id {
-        let target = target.context("--id requires a file path")?;
+    let (mut command, pending) = if let Some(target) = target {
+        let id = id.unwrap_or_else(|| launch::target_id(&target));
         let directory = control_dir()?;
-        let id_in_use = control::list(&directory)?.iter().any(|row| row.id == id);
-        if !new_window && id_in_use {
+        if control::list(&directory)?.iter().any(|row| row.id == id) {
             control::send(&directory, id, control::Action::Open { target, root })?;
             let _ = out;
             return Ok(());
         }
-        ensure!(!id_in_use, "Oryc ID '{id}' is already in use");
+        ensure!(
+            desktop.is_file(),
+            "Desktop application not found at {}. Install Oryc or build the desktop app.",
+            desktop.display()
+        );
         let pending = control::begin_open(&directory)?;
         let request = control::OpenRequest {
             id,
@@ -518,23 +506,18 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         };
         let mut command = Command::new(desktop);
         command
-            .arg(NEW_WINDOW)
             .arg("--agent-open")
             .arg(serde_json::to_string(&request)?);
         (command, Some(pending))
     } else {
+        ensure!(id.is_none(), "--id requires a file path");
+        ensure!(
+            desktop.is_file(),
+            "Desktop application not found at {}. Install Oryc or build the desktop app.",
+            desktop.display()
+        );
         let mut command = Command::new(desktop);
-        if new_window {
-            command.arg(NEW_WINDOW);
-        }
-        if let Some(target) = target {
-            command
-                .arg("--open-json")
-                .arg(serde_json::to_string(&target)?);
-            if let Some(root) = root {
-                command.arg("--root").arg(root);
-            }
-        }
+        command.arg("--blank");
         (command, None)
     };
     command

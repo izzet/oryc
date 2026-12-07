@@ -33,6 +33,17 @@ pub struct OpenDocument {
     pub target: Target,
 }
 
+#[derive(Debug)]
+pub struct IdInUseError(pub String);
+
+impl std::fmt::Display for IdInUseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Oryc ID '{}' is already in use", self.0)
+    }
+}
+
+impl std::error::Error for IdInUseError {}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Inspection {
     pub id: String,
@@ -328,13 +339,12 @@ impl Window {
     pub fn publish(&self, document: OpenDocument, document_id: &str) -> Result<()> {
         let root = self.path.parent().context("Missing control directory")?;
         let _lock = scan_lock(root)?;
-        ensure!(
-            !windows(root)?
-                .iter()
-                .any(|(path, row)| *path != self.path && row.document.id == document.id),
-            "Oryc ID '{}' is already in use",
-            document.id
-        );
+        if windows(root)?
+            .iter()
+            .any(|(path, row)| *path != self.path && row.document.id == document.id)
+        {
+            return Err(IdInUseError(document.id).into());
+        }
         write(
             &self.path.join(DOCUMENT),
             &RegisteredDocument {

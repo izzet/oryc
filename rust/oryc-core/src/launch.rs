@@ -1,8 +1,52 @@
 use crate::Target;
 use anyhow::{Result, ensure};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub const NEW_WINDOW: &str = "--new-window";
+pub fn canonicalize_target(target: &mut Target) {
+    if let Target::Local { path } = target
+        && let Ok(canonical) = std::fs::canonicalize(&*path)
+    {
+        *path = canonical.to_string_lossy().into_owned();
+    }
+}
+
+/// Deterministic CLI/control ID for an unnamed open target (first 10 hex chars of SHA-256).
+pub fn target_id(target: &Target) -> String {
+    let mut normalized = target.clone();
+    canonicalize_target(&mut normalized);
+    let mut hasher = Sha256::new();
+    match &normalized {
+        Target::Local { path } => {
+            hasher.update(b"local\0");
+            hasher.update(path.as_bytes());
+        }
+        Target::Remote {
+            host,
+            path,
+            user,
+            port,
+        } => {
+            hasher.update(b"remote\0");
+            hasher.update(host.as_bytes());
+            hasher.update(b"\0");
+            if let Some(user) = user {
+                hasher.update(user.as_bytes());
+            }
+            hasher.update(b"\0");
+            if let Some(port) = port {
+                hasher.update(port.to_le_bytes());
+            }
+            hasher.update(b"\0");
+            hasher.update(path.as_bytes());
+        }
+    }
+    let digest = hasher.finalize();
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3], digest[4]
+    )
+}
 
 pub fn parse(value: &str, cwd: &Path) -> Result<Target> {
     ensure!(
@@ -61,5 +105,29 @@ mod tests {
         assert!(
             matches!(parse("notes.pdf", Path::new("C:/repo")).unwrap(), Target::Local{path} if path.contains("repo"))
         );
+    }
+
+    #[test]
+    fn target_id_is_deterministic_hex_and_distinct_per_target() {
+        let a = Target::Remote {
+            host: "devbox".into(),
+            path: "/work/a.pdf".into(),
+            user: None,
+            port: None,
+        };
+        let b = Target::Remote {
+            host: "devbox".into(),
+            path: "/work/b.pdf".into(),
+            user: None,
+            port: None,
+        };
+        let id_a = target_id(&a);
+        assert_eq!(id_a.len(), 10);
+        assert!(
+            id_a.bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        );
+        assert_eq!(id_a, target_id(&a));
+        assert_ne!(id_a, target_id(&b));
     }
 }

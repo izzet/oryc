@@ -127,14 +127,18 @@ fn load_bridge_config() -> Result<bridge::BridgeConfig> {
     if let Ok(home_dir) = paths::home_dir() {
         candidates.push(home_dir.join("bridge.json"));
     }
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        candidates.push(PathBuf::from(xdg).join("oryc").join("bridge.json"));
+    if let Some(xdg_config_dir) = std::env::var_os("XDG_CONFIG_HOME") {
+        candidates.push(
+            PathBuf::from(xdg_config_dir)
+                .join("oryc")
+                .join("bridge.json"),
+        );
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push(home.join(".config").join("oryc").join("bridge.json"));
+    if let Some(home_dir) = dirs::home_dir() {
+        candidates.push(home_dir.join(".config").join("oryc").join("bridge.json"));
     }
-    if let Some(config) = dirs::config_dir() {
-        candidates.push(config.join("oryc").join("bridge.json"));
+    if let Some(config_dir) = dirs::config_dir() {
+        candidates.push(config_dir.join("oryc").join("bridge.json"));
     }
     for path in &candidates {
         if path.is_file() {
@@ -178,14 +182,14 @@ fn resolve_bridge_exe() -> Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn start_bridge_daemon(root: &Path) -> Result<bridge::DaemonEndpoint> {
+fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
     use std::{
         os::windows::process::CommandExt,
         time::{Duration, Instant},
     };
     use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-    if let Some(endpoint) = bridge::load_endpoint(root)? {
+    if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
         return Ok(endpoint);
     }
     let exe = resolve_bridge_exe()?;
@@ -201,7 +205,7 @@ fn start_bridge_daemon(root: &Path) -> Result<bridge::DaemonEndpoint> {
         .with_context(|| format!("Could not launch {}", exe.display()))?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
-        if let Some(endpoint) = bridge::load_endpoint(root)? {
+        if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
             return Ok(endpoint);
         }
         if let Some(status) = child.try_wait()? {
@@ -260,11 +264,11 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
 
 #[cfg(windows)]
 fn run_bridge(args: &[String]) -> Result<()> {
-    let root = bridge_dir()?;
+    let bridge_dir = bridge_dir()?;
     let home_dir = paths::home_dir()?;
     match args {
         [sub] if sub == "start" => {
-            let endpoint = start_bridge_daemon(&root)?;
+            let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Status)?;
             if let Some(status) = resp.status {
                 print_bridge_status(&status, false)?;
@@ -273,7 +277,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub] if sub == "stop" => {
-            let Some(endpoint) = bridge::load_endpoint(&root)? else {
+            let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? else {
                 println!("Oryc bridge is not running.");
                 return Ok(());
             };
@@ -281,7 +285,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             ensure!(resp.ok, "{}", resp.error);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while std::time::Instant::now() < deadline {
-                if bridge::load_endpoint(&root)?.is_none() {
+                if bridge::load_endpoint(&bridge_dir)?.is_none() {
                     println!("Oryc bridge stopped.");
                     return Ok(());
                 }
@@ -295,7 +299,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 [flag] if flag == "--json" => true,
                 _ => bail!("Usage: oryc bridge status [--json]"),
             };
-            let Some(endpoint) = bridge::load_endpoint(&root)? else {
+            let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? else {
                 if json {
                     println!(r#"{{"running":false,"hosts":[]}}"#);
                 } else {
@@ -310,7 +314,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub] if sub == "reload" => {
-            let endpoint = start_bridge_daemon(&root)?;
+            let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
             ensure!(resp.ok, "{}", resp.error);
             if let Some(status) = resp.status {
@@ -344,7 +348,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 }
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
                 println!("Added '{host}' and reloaded Oryc bridge.");
             } else {
@@ -360,7 +364,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 removed = config.hosts.len() < before;
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
             }
             if removed {
@@ -375,7 +379,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 config.include_herdr_machines = enabled;
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&root)? {
+            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
             }
             println!("Herdr machine sync: {mode}.");

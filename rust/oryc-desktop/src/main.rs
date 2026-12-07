@@ -424,12 +424,18 @@ fn main() {
             let recents_changed = None;
             let home_dir = paths::home_dir()?;
             let runtime_dir = paths::runtime_dir()?;
-            let cache = runtime_dir.join("cache");
+            let cache_dir = runtime_dir.join("cache");
             #[cfg(windows)]
             let jump_list_lock = runtime_dir.join("jump-list.lock");
             #[cfg(windows)]
             let control_dir = control::directory(&runtime_dir);
-            let service = Core::new(home_dir, cache, notify, recents_changed, document_changed)?;
+            let service = Core::new(
+                home_dir,
+                cache_dir,
+                notify,
+                recents_changed,
+                document_changed,
+            )?;
             #[cfg(windows)]
             {
                 if let Ok(window) = control::Window::register(&control_dir) {

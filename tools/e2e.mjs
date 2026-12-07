@@ -389,6 +389,14 @@ try {
     for (const id of ['original', 'replacement', 'pending']) {
       cli('close', '--id', id);
     }
+    cli('bridge', 'add', 'wsl-sample', '--wsl', 'Ubuntu');
+    const bridgeListOut = cli('bridge', 'list');
+    if (!bridgeListOut.includes('wsl-sample [wsl:Ubuntu]')) {
+      throw new Error(
+        `Expected wsl:Ubuntu entry in bridge list, got: ${bridgeListOut}`,
+      );
+    }
+    cli('bridge', 'remove', 'wsl-sample');
     console.log(
       'Inspected rendered revisions and verified the readiness timeout.',
     );

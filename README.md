@@ -128,6 +128,12 @@ Windows desktop:
    logon, and starts it in the background. It automatically bridges enabled
    `herdr machine` entries and any SSH host aliases added with
    `oryc bridge add <alias>` (check state with `oryc bridge status`).
+   - For hosts that use password/MFA auth, ProxyJump, or need persistent Linux
+     `ControlMaster`/`ControlPersist` keepalives, register them with WSL
+     transport via `oryc bridge add <alias> --wsl` (or `--wsl <distro>`), and
+     when `oryc bridge status` reports `auth_needed`, run
+     `oryc bridge auth <alias>` once to establish a persistent WSL master socket
+     shared by both the bridge and Oryc's SFTP viewer.
 2. Install the Herdr plugin on the remote host as well if you want `prefix+o`
    and Ctrl-click `oryc://` links inside remote Herdr sessions:
 

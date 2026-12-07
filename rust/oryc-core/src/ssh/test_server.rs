@@ -202,7 +202,7 @@ pub(crate) async fn connect() -> (Session, Arc<Mutex<FileState>>, tokio::task::J
     (
         Session {
             sftp,
-            handle,
+            transport: super::SessionTransport::Direct(handle),
             config,
         },
         state,

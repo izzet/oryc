@@ -20,7 +20,7 @@ mod windows_daemon {
     use oryc_core::{
         bridge::{
             self, BridgeRequest, BridgeResponse, ControlCommand, ControlRequest, ControlResponse,
-            DaemonEndpoint, DaemonStatus, HostStatus, SshFailureKind,
+            DaemonEndpoint, DaemonStatus, HostStatus, HostTransport, SshFailureKind,
         },
         launch, paths,
     };
@@ -61,6 +61,7 @@ mod windows_daemon {
         pub alias: String,
         pub ssh_target: String,
         pub source: String,
+        pub transport: HostTransport,
     }
 
     #[derive(Clone, Debug)]
@@ -68,6 +69,7 @@ mod windows_daemon {
         alias: String,
         ssh_target: String,
         source: String,
+        transport: String,
         state: String,
         local_port: Option<u16>,
         remote_port: Option<u16>,
@@ -80,6 +82,7 @@ mod windows_daemon {
                 alias: spec.alias.clone(),
                 ssh_target: spec.ssh_target.clone(),
                 source: spec.source.clone(),
+                transport: spec.transport.label(),
                 state: "starting".into(),
                 local_port: None,
                 remote_port: None,
@@ -92,6 +95,7 @@ mod windows_daemon {
                 alias: self.alias.clone(),
                 ssh_target: self.ssh_target.clone(),
                 source: self.source.clone(),
+                transport: self.transport.clone(),
                 state: self.state.clone(),
                 local_port: self.local_port,
                 remote_port: self.remote_port,
@@ -267,6 +271,7 @@ mod windows_daemon {
                 alias: alias.to_owned(),
                 ssh_target: ssh_target.to_owned(),
                 source: "herdr".to_owned(),
+                transport: HostTransport::Ssh,
             });
         }
         specs
@@ -275,8 +280,8 @@ mod windows_daemon {
     fn collect_targets() -> Result<(bool, Vec<TargetSpec>)> {
         let config = bridge::load_hosts(&paths::home_dir()?)?;
         let mut by_alias: BTreeMap<String, TargetSpec> = BTreeMap::new();
-        for host in &config.hosts {
-            let trimmed = host.trim();
+        for entry in &config.hosts {
+            let trimmed = entry.host().trim();
             if launch::validate_host(trimmed).is_ok() {
                 by_alias.insert(
                     trimmed.to_owned(),
@@ -284,6 +289,7 @@ mod windows_daemon {
                         alias: trimmed.to_owned(),
                         ssh_target: trimmed.to_owned(),
                         source: "oryc".to_owned(),
+                        transport: entry.transport().clone(),
                     },
                 );
             }
@@ -385,15 +391,47 @@ mod windows_daemon {
         }
     }
 
-    fn ssh_pipe_write(ssh_target: &str, remote_cmd: &str, input: &[u8]) -> Result<()> {
-        let mut child = Command::new("ssh.exe")
+    fn build_ssh_command(transport: &HostTransport) -> Command {
+        match transport {
+            HostTransport::Ssh => Command::new("ssh.exe"),
+            HostTransport::Wsl { distro } => {
+                let mut command = Command::new("wsl.exe");
+                command.args(bridge::wsl_exec_prefix(distro.as_deref()));
+                command.arg("ssh");
+                command.args(bridge::wsl_ssh_control_args());
+                command
+            }
+        }
+    }
+
+    fn ensure_wsl_control_dir(distro: Option<&str>) -> Result<()> {
+        let mut command = Command::new("wsl.exe");
+        command.args(bridge::wsl_exec_prefix(distro));
+        command.args(["sh", "-c", "umask 077 && mkdir -p ~/.oryc"]);
+        let output = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .context("Failed to launch wsl.exe")?;
+        ensure!(
+            output.status.success(),
+            "Failed to initialize WSL control directory: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        Ok(())
+    }
+
+    fn ssh_pipe_write(spec: &TargetSpec, remote_cmd: &str, input: &[u8]) -> Result<()> {
+        let mut child = build_ssh_command(&spec.transport)
             .args([
                 "-T",
                 "-o",
                 "BatchMode=yes",
                 "-o",
                 "ConnectTimeout=10",
-                ssh_target,
+                &spec.ssh_target,
                 remote_cmd,
             ])
             .stdin(Stdio::piped())
@@ -401,7 +439,13 @@ mod windows_daemon {
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .context("Failed to launch ssh.exe")?;
+            .with_context(|| {
+                format!(
+                    "Failed to launch {} for {}",
+                    spec.transport.label(),
+                    spec.ssh_target
+                )
+            })?;
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(input)?;
         }
@@ -414,7 +458,7 @@ mod windows_daemon {
         Ok(())
     }
 
-    fn install_remote_bridge_files(ssh_target: &str, remote_port: u16, token: &str) -> Result<()> {
+    fn install_remote_bridge_files(spec: &TargetSpec, remote_port: u16, token: &str) -> Result<()> {
         let bridge_json = format!(
             "{}\n",
             serde_json::to_string(&bridge::BridgeConfig {
@@ -423,15 +467,15 @@ mod windows_daemon {
             })?
         );
         ssh_pipe_write(
-            ssh_target,
+            spec,
             "umask 077 && mkdir -p ~/.oryc && cat > ~/.oryc/bridge.json",
             bridge_json.as_bytes(),
         )
-        .with_context(|| format!("Could not write remote bridge.json on {ssh_target}"))?;
+        .with_context(|| format!("Could not write remote bridge.json on {}", spec.ssh_target))?;
 
         let script = REMOTE_CLIENT_SCRIPT.replace("\r\n", "\n");
         let _ = ssh_pipe_write(
-            ssh_target,
+            spec,
             "umask 077 && mkdir -p ~/.local/bin && if [ ! -e ~/.local/bin/oryc ] || grep -q 'loopback JSON bridge' ~/.local/bin/oryc 2>/dev/null; then cat > ~/.local/bin/oryc && chmod 700 ~/.local/bin/oryc; else cat >/dev/null; fi",
             script.as_bytes(),
         );
@@ -451,31 +495,43 @@ mod windows_daemon {
             guard.remote_port = None;
             guard.detail.clear();
         }
+        if let HostTransport::Wsl { distro } = &spec.transport {
+            ensure_wsl_control_dir(distro.as_deref())
+                .map_err(|error| (SshFailureKind::Transient, format!("{error:#}")))?;
+        }
         let forward = format!("127.0.0.1:0:127.0.0.1:{local_port}");
-        let mut child = Command::new("ssh.exe")
-            .args([
-                "-N",
-                "-T",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ExitOnForwardFailure=yes",
-                "-o",
-                "LogLevel=INFO",
+        let mut command = build_ssh_command(&spec.transport);
+        command.args([
+            "-N",
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "LogLevel=INFO",
+        ]);
+        if !spec.transport.is_wsl() {
+            command.args([
                 "-o",
                 "ServerAliveInterval=30",
                 "-o",
                 "ServerAliveCountMax=3",
-                "-R",
-                &forward,
-                &spec.ssh_target,
-            ])
+            ]);
+        }
+        let mut child = command
+            .args(["-R", &forward, &spec.ssh_target])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| (SshFailureKind::Transient, format!("ssh.exe failed: {e}")))?;
+            .map_err(|e| {
+                (
+                    SshFailureKind::Transient,
+                    format!("{} failed: {e}", spec.transport.label()),
+                )
+            })?;
 
         let stderr = child.stderr.take().ok_or_else(|| {
             let _ = child.kill();
@@ -520,9 +576,7 @@ mod windows_daemon {
         while !stop.load(Ordering::SeqCst) {
             while let Ok(line) = rx.try_recv() {
                 if !connected && let Some(remote_port) = parse_allocated_port(&line) {
-                    if let Err(error) =
-                        install_remote_bridge_files(&spec.ssh_target, remote_port, token)
-                    {
+                    if let Err(error) = install_remote_bridge_files(spec, remote_port, token) {
                         return Err((SshFailureKind::Transient, format!("{error:#}")));
                     }
                     connected = true;
@@ -645,7 +699,7 @@ mod windows_daemon {
                             let mut guard = worker_state.lock().unwrap();
                             guard.remote_port = None;
                             guard.state = match kind {
-                                SshFailureKind::AuthFailed => "auth_failed",
+                                SshFailureKind::AuthFailed => "auth_needed",
                                 SshFailureKind::HostKeyFailed => "host_key_failed",
                                 SshFailureKind::Transient => "reconnecting",
                             }
@@ -899,11 +953,13 @@ mod windows_daemon {
                         alias: "hetzner-basintaraf".into(),
                         ssh_target: "hetzner-basintaraf".into(),
                         source: "herdr".into(),
+                        transport: HostTransport::Ssh,
                     },
                     TargetSpec {
                         alias: "devbox".into(),
                         ssh_target: "ssh://izzet@devbox:2222".into(),
                         source: "herdr".into(),
+                        transport: HostTransport::Ssh,
                     },
                 ]
             );
@@ -914,6 +970,12 @@ mod windows_daemon {
             assert_eq!(
                 parse_allocated_port("Allocated port 38251 for remote forward to 127.0.0.1:57696"),
                 Some(38251)
+            );
+            assert_eq!(
+                parse_allocated_port(
+                    "Allocated port 41234 for mux remote forward to 127.0.0.1:50000"
+                ),
+                Some(41234)
             );
             assert_eq!(parse_allocated_port("Permission denied"), None);
         }

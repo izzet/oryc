@@ -90,6 +90,16 @@ pub fn aliases() -> Vec<String> {
         &mut BTreeSet::new(),
         &mut names,
     );
+    if let Ok(home_dir) = crate::paths::home_dir()
+        && let Ok(bridge_cfg) = crate::bridge::load_hosts(&home_dir)
+    {
+        for entry in &bridge_cfg.hosts {
+            let trimmed = entry.host().trim();
+            if validate_host(trimmed).is_ok() {
+                names.insert(trimmed.to_owned());
+            }
+        }
+    }
     names.into_iter().collect()
 }
 
@@ -327,9 +337,57 @@ impl client::Handler for Handler {
     }
 }
 
+#[cfg(windows)]
+struct ChildStdio {
+    stdout: tokio::process::ChildStdout,
+    stdin: tokio::process::ChildStdin,
+}
+
+#[cfg(windows)]
+impl tokio::io::AsyncRead for ChildStdio {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stdout).poll_read(cx, buf)
+    }
+}
+
+#[cfg(windows)]
+impl tokio::io::AsyncWrite for ChildStdio {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.stdin).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stdin).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stdin).poll_shutdown(cx)
+    }
+}
+
+enum SessionTransport {
+    Direct(client::Handle<Handler>),
+    #[cfg(windows)]
+    Wsl(Box<tokio::sync::Mutex<tokio::process::Child>>),
+}
+
 pub struct Session {
     pub sftp: SftpSession,
-    handle: client::Handle<Handler>,
+    transport: SessionTransport,
     pub config: Config,
 }
 
@@ -365,7 +423,158 @@ fn transport_failure(error: &anyhow::Error) -> bool {
 
 impl Session {
     pub fn needs_reconnect(&self, error: &anyhow::Error) -> bool {
-        self.handle.is_closed() || transport_failure(error)
+        let disconnected = match &self.transport {
+            SessionTransport::Direct(handle) => handle.is_closed(),
+            #[cfg(windows)]
+            SessionTransport::Wsl(child) => child
+                .try_lock()
+                .is_ok_and(|mut proc_guard| matches!(proc_guard.try_wait(), Ok(Some(_)))),
+        };
+        disconnected || transport_failure(error)
+    }
+
+    #[cfg(windows)]
+    fn configured_wsl_distro(host: &str) -> Option<Option<String>> {
+        let dir = crate::paths::home_dir().ok()?;
+        let config = crate::bridge::load_hosts(&dir).ok()?;
+        config
+            .wsl_distro(host)
+            .map(|distro| distro.map(str::to_owned))
+    }
+
+    #[cfg(windows)]
+    async fn connect_wsl(
+        target: &Target,
+        distro: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let Target::Remote {
+            host: alias,
+            user,
+            port,
+            ..
+        } = target
+        else {
+            bail!("Not a remote document");
+        };
+        validate_host(alias)?;
+        if let Some(port) = port {
+            ensure!(*port > 0, "Port must be between 1 and 65535");
+        }
+        if let Some(user) = user {
+            ensure!(
+                !user.is_empty() && !user.contains(['\0', '\n', '\r']),
+                "Invalid SSH username"
+            );
+        }
+
+        let mut prep = tokio::process::Command::new("wsl.exe");
+        prep.args(crate::bridge::wsl_exec_prefix(distro))
+            .args(["sh", "-c", "umask 077 && mkdir -p ~/.oryc"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .creation_flags(0x08000000);
+        let prep_out = tokio::select! {
+            _ = cancel.cancelled() => bail!("Connection cancelled"),
+            result = prep.output() => result.context("Failed to launch wsl.exe")?,
+        };
+        ensure!(
+            prep_out.status.success(),
+            "Failed to prepare WSL SSH control directory: {}",
+            String::from_utf8_lossy(&prep_out.stderr).trim()
+        );
+
+        let mut cmd = tokio::process::Command::new("wsl.exe");
+        cmd.args(crate::bridge::wsl_exec_prefix(distro))
+            .arg("ssh")
+            .args([
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ClearAllForwardings=yes",
+                "-o",
+                "ConnectTimeout=15",
+            ])
+            .args(crate::bridge::wsl_ssh_control_args());
+        if let Some(port) = port {
+            cmd.args(["-p", &port.to_string()]);
+        }
+        if let Some(user) = user {
+            cmd.args(["-l", user]);
+        }
+        cmd.args([alias.as_str(), "-s", "sftp"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .creation_flags(0x08000000);
+
+        let mut child = cmd.spawn().context("Failed to launch WSL SSH SFTP")?;
+        let stdin = child.stdin.take().context("Missing WSL SSH stdin")?;
+        let stdout = child.stdout.take().context("Missing WSL SSH stdout")?;
+        let mut stderr = child.stderr.take().context("Missing WSL SSH stderr")?;
+        let stderr_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = (&mut stderr).take(16 * 1024).read_to_end(&mut buf).await;
+            String::from_utf8_lossy(&buf).trim().to_owned()
+        });
+
+        let sftp_init = tokio::select! {
+            _ = cancel.cancelled() => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                bail!("Connection cancelled");
+            }
+            result = SftpSession::new(ChildStdio { stdout, stdin }) => result,
+        };
+        let sftp = match sftp_init {
+            Ok(sftp) => {
+                stderr_task.abort();
+                sftp
+            }
+            Err(error) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                let detail = tokio::time::timeout(Duration::from_secs(2), stderr_task)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
+                if matches!(
+                    crate::bridge::classify_ssh_failure(&detail),
+                    crate::bridge::SshFailureKind::AuthFailed
+                ) {
+                    bail!(
+                        "Authentication required for WSL host '{alias}'. Run `oryc bridge auth {alias}` in a terminal, then Retry."
+                    );
+                }
+                if !detail.is_empty() {
+                    bail!("WSL SSH connection to '{alias}' failed: {detail}");
+                }
+                return Err(error).context("Server did not provide SFTP over WSL");
+            }
+        };
+        sftp.set_timeout(30);
+        let config = Config {
+            alias: alias.clone(),
+            host: alias.clone(),
+            user: user.clone().unwrap_or_default(),
+            port: port.unwrap_or(22),
+            identities: Vec::new(),
+            trust_files: Vec::new(),
+            agent: None,
+            identities_only: false,
+            password: false,
+            interactive: false,
+            kex: Vec::new(),
+        };
+        Ok(Self {
+            sftp,
+            transport: SessionTransport::Wsl(Box::new(tokio::sync::Mutex::new(child))),
+            config,
+        })
     }
 
     pub async fn connect(
@@ -375,6 +584,12 @@ impl Session {
         trust: PathBuf,
         cancel: &CancellationToken,
     ) -> Result<Self> {
+        #[cfg(windows)]
+        if let Target::Remote { host, .. } = target
+            && let Some(distro) = Self::configured_wsl_distro(host)
+        {
+            return Self::connect_wsl(target, distro.as_deref(), cancel).await;
+        }
         let config = resolve(target).await?;
         let handler = Handler {
             config: config.clone(),
@@ -587,7 +802,7 @@ impl Session {
         sftp.set_timeout(30);
         Ok(Self {
             sftp,
-            handle,
+            transport: SessionTransport::Direct(handle),
             config,
         })
     }
@@ -655,10 +870,19 @@ impl Session {
     }
     pub async fn close(&self) {
         let _ = self.sftp.close().await;
-        let _ = self
-            .handle
-            .disconnect(russh::Disconnect::ByApplication, "Closed", "en")
-            .await;
+        match &self.transport {
+            SessionTransport::Direct(handle) => {
+                let _ = handle
+                    .disconnect(russh::Disconnect::ByApplication, "Closed", "en")
+                    .await;
+            }
+            #[cfg(windows)]
+            SessionTransport::Wsl(child) => {
+                let mut guard = child.lock().await;
+                let _ = guard.kill().await;
+                let _ = guard.wait().await;
+            }
+        }
     }
 }
 

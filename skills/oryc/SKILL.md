@@ -38,7 +38,7 @@ oryc comment resolve --id chart --comment c1
 
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 
-If the agent is running remotely with an active Oryc bridge (`~/.oryc/bridge.json` or `ORYC_BRIDGE_ADDR`), call `oryc` (or `~/.local/bin/oryc` if `~/.local/bin` is not in `PATH`) directly with local paths on that machine (relative or absolute)—the bridge maps them to the remote SSH alias on Windows:
+If the agent is running remotely with an active Oryc bridge (`~/.oryc/bridge.json` or `ORYC_BRIDGE_ADDR`), call `oryc` (or `~/.local/bin/oryc` if `~/.local/bin` is not in `PATH`) directly with local paths on that machine (relative or absolute)—the bridge maps them to the remote SSH alias on Windows (for `--wsl` hosts needing password/MFA auth on Windows, `oryc bridge status` reports `auth_needed` until the user runs `oryc bridge auth HOST` once):
 
 ```sh
 oryc open --id chart /work/output/chart.png

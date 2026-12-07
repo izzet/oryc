@@ -21,11 +21,160 @@ const IO_TIMEOUT: Duration = Duration::from_secs(330);
 const CONTROL_FILE: &str = "control.json";
 const HOSTS_FILE: &str = "hosts.json";
 
+pub const CONTROL_SOCKET_PATH: &str = "~/.oryc/cm-%C";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HostTransport {
+    #[default]
+    Ssh,
+    Wsl {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distro: Option<String>,
+    },
+}
+
+impl HostTransport {
+    pub fn is_wsl(&self) -> bool {
+        matches!(self, Self::Wsl { .. })
+    }
+
+    pub fn distro(&self) -> Option<&str> {
+        match self {
+            Self::Ssh => None,
+            Self::Wsl { distro } => distro.as_deref(),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Ssh => "ssh".into(),
+            Self::Wsl { distro: None } => "wsl".into(),
+            Self::Wsl {
+                distro: Some(distro),
+            } => format!("wsl:{distro}"),
+        }
+    }
+}
+
+pub fn validate_wsl_distro(distro: &str) -> Result<()> {
+    ensure!(
+        !distro.is_empty()
+            && distro.len() <= 128
+            && !distro.starts_with('-')
+            && distro
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')),
+        "WSL distribution name must contain only ASCII letters, digits, '.', '_', or '-'"
+    );
+    Ok(())
+}
+
+pub fn wsl_exec_prefix(distro: Option<&str>) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(distro) = distro {
+        args.push("-d".into());
+        args.push(distro.to_owned());
+    }
+    args.push("--exec".into());
+    args
+}
+
+pub fn wsl_ssh_control_args() -> [&'static str; 12] {
+    [
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        "ControlPath=~/.oryc/cm-%C",
+        "-o",
+        "ControlPersist=yes",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "TCPKeepAlive=yes",
+    ]
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum HostEntry {
+    Name(String),
+    Configured {
+        host: String,
+        #[serde(default)]
+        transport: HostTransport,
+    },
+}
+
+impl HostEntry {
+    pub fn host(&self) -> &str {
+        match self {
+            Self::Name(host) => host,
+            Self::Configured { host, .. } => host,
+        }
+    }
+
+    pub fn transport(&self) -> &HostTransport {
+        match self {
+            Self::Name(_) => &HostTransport::Ssh,
+            Self::Configured { transport, .. } => transport,
+        }
+    }
+}
+
+impl From<&str> for HostEntry {
+    fn from(value: &str) -> Self {
+        Self::Name(value.to_owned())
+    }
+}
+
+impl From<String> for HostEntry {
+    fn from(value: String) -> Self {
+        Self::Name(value)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct HostConfig {
-    pub hosts: Vec<String>,
+    pub hosts: Vec<HostEntry>,
     pub include_herdr_machines: bool,
+}
+
+impl HostConfig {
+    pub fn upsert_host(&mut self, host: String, transport: HostTransport) {
+        let entry = match transport {
+            HostTransport::Ssh => HostEntry::Name(host.clone()),
+            HostTransport::Wsl { .. } => HostEntry::Configured {
+                host: host.clone(),
+                transport,
+            },
+        };
+        if let Some(existing) = self.hosts.iter_mut().find(|item| item.host() == host) {
+            *existing = entry;
+        } else {
+            self.hosts.push(entry);
+        }
+    }
+
+    pub fn remove_host(&mut self, host: &str) -> bool {
+        let before = self.hosts.len();
+        self.hosts.retain(|existing| existing.host() != host);
+        self.hosts.len() < before
+    }
+
+    pub fn entry(&self, host: &str) -> Option<&HostEntry> {
+        self.hosts.iter().find(|existing| existing.host() == host)
+    }
+
+    pub fn wsl_distro(&self, host: &str) -> Option<Option<&str>> {
+        match self.entry(host)?.transport() {
+            HostTransport::Wsl { distro } => Some(distro.as_deref()),
+            HostTransport::Ssh => None,
+        }
+    }
 }
 
 impl Default for HostConfig {
@@ -63,6 +212,8 @@ pub struct HostStatus {
     pub alias: String,
     pub ssh_target: String,
     pub source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transport: String,
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_port: Option<u16>,
@@ -692,14 +843,32 @@ mod tests {
     fn host_config_updates_and_ssh_failure_classification() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = update_hosts(dir.path(), |hosts| {
-            hosts.hosts.push("devbox".into());
+            hosts.upsert_host("devbox".into(), HostTransport::Ssh);
+            hosts.upsert_host(
+                "cluster".into(),
+                HostTransport::Wsl {
+                    distro: Some("Ubuntu".into()),
+                },
+            );
             hosts.include_herdr_machines = false;
             Ok(())
         })
         .unwrap();
-        assert_eq!(cfg.hosts, vec!["devbox"]);
+        assert_eq!(cfg.hosts.len(), 2);
+        assert_eq!(cfg.wsl_distro("devbox"), None);
+        assert_eq!(cfg.wsl_distro("cluster"), Some(Some("Ubuntu")));
         assert!(!cfg.include_herdr_machines);
         assert_eq!(load_hosts(dir.path()).unwrap(), cfg);
+
+        // Existing bare-string hosts.json format remains readable.
+        fs::write(
+            dir.path().join(HOSTS_FILE),
+            r#"{"hosts":["legacy-box"],"include_herdr_machines":true}"#,
+        )
+        .unwrap();
+        let legacy = load_hosts(dir.path()).unwrap();
+        assert_eq!(legacy.hosts, vec![HostEntry::from("legacy-box")]);
+        assert_eq!(legacy.wsl_distro("legacy-box"), None);
 
         assert_eq!(
             classify_ssh_failure("Permission denied (publickey)."),
@@ -713,5 +882,9 @@ mod tests {
             classify_ssh_failure("ssh: connect to host devbox: Connection timed out"),
             SshFailureKind::Transient
         );
+
+        assert!(validate_wsl_distro("Ubuntu-24.04").is_ok());
+        assert!(validate_wsl_distro("-Ubuntu").is_err());
+        assert!(validate_wsl_distro("").is_err());
     }
 }

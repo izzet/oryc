@@ -13,12 +13,12 @@ oryc open --remote devbox '/work/output/paper.pdf'
 oryc open --remote devbox '/work/docs/report.md' --root '/work'
 ```
 
-When the user wants separate windows, run `oryc open --new-window <path>` once per file. A regular open reuses the main window. If an older launcher does not list `open` in `oryc --help`, it accepts a path directly for regular opens.
+Named opens with `--id ID` get their own dedicated window (or replace that `--id`'s existing window if it is already open). Unnamed `oryc open <path>` reuses the main window unless `--new-window` is passed. If an older launcher does not list `open` in `oryc --help`, it accepts a path directly for regular opens.
 
 To point out part of an image, choose a unique Oryc ID when opening it or get its existing ID with `oryc list --json`. Use source-pixel coordinates measured from the top-left corner of the image.
 
 ```powershell
-oryc open --new-window --id chart 'C:\scratch\chart.png'
+oryc open --id chart 'C:\scratch\chart.png'
 oryc annotate --id chart --rect '120,80,300,160' --message 'The legend overlaps the plot'
 ```
 
@@ -31,7 +31,7 @@ Use the user's SSH alias and an absolute remote path. For Markdown with assets o
 If the agent is running remotely with an active Oryc bridge (`~/.oryc/bridge.json` or `ORYC_BRIDGE_ADDR`), call `oryc` (or `~/.local/bin/oryc` if `~/.local/bin` is not in `PATH`) directly with local paths on that machine (relative or absolute)—the bridge maps them to the remote SSH alias on Windows:
 
 ```sh
-oryc open --new-window --id chart /work/output/chart.png
+oryc open --id chart /work/output/chart.png
 oryc wait --id chart --ready
 oryc annotate --id chart --rect '120,80,300,160' --message 'Legend overlaps'
 ```

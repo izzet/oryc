@@ -243,6 +243,12 @@ fn control_request(
         action,
     } = request;
     match action {
+        Action::Open { target, root } => {
+            service.with_open_document(&id, &document_id, || ())?;
+            service.open_named(target, root, id)?;
+            focus_main(app);
+            Ok(Delivery::Done)
+        }
         Action::Annotate { annotation } => {
             Ok(if service.annotate(&id, &document_id, annotation)? {
                 Delivery::Done

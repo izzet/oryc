@@ -189,11 +189,21 @@ pub struct Request {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    Annotate { annotation: Annotation },
+    Open {
+        target: Target,
+        root: Option<String>,
+    },
+    Annotate {
+        annotation: Annotation,
+    },
     ClearAnnotation,
-    Show { anchor: Anchor },
+    Show {
+        anchor: Anchor,
+    },
     Inspect,
-    Wait { timeout_seconds: u64 },
+    Wait {
+        timeout_seconds: u64,
+    },
     Focus,
     Close,
 }
@@ -321,7 +331,7 @@ impl Window {
         ensure!(
             !windows(root)?
                 .iter()
-                .any(|(_, row)| row.document.id == document.id),
+                .any(|(path, row)| *path != self.path && row.document.id == document.id),
             "Oryc ID '{}' is already in use",
             document.id
         );
@@ -503,6 +513,7 @@ pub fn respond_to_open(
 
 pub fn send(root: &Path, id: String, action: Action) -> Result<Option<Inspection>> {
     let (seconds, timeout) = match action {
+        Action::Open { .. } => (10, "Timed out waiting for Oryc to open the document"),
         Action::Annotate { .. } => (
             10,
             "Timed out waiting to annotate. Check that the document has finished loading in Oryc.",
@@ -563,5 +574,51 @@ mod tests {
         assert_eq!(list(root.path()).unwrap().len(), 1);
         drop((first, second));
         assert!(list(root.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn same_window_can_replace_document_keeping_its_id() {
+        let root = tempfile::tempdir().unwrap();
+        let first = Window::register(root.path()).unwrap();
+        let second = Window::register(root.path()).unwrap();
+        first
+            .publish(
+                OpenDocument {
+                    id: "notes".into(),
+                    target: Target::Local {
+                        path: "one.md".into(),
+                    },
+                },
+                "doc-1",
+            )
+            .unwrap();
+        first
+            .publish(
+                OpenDocument {
+                    id: "notes".into(),
+                    target: Target::Local {
+                        path: "two.md".into(),
+                    },
+                },
+                "doc-2",
+            )
+            .unwrap();
+        assert!(
+            second
+                .publish(
+                    OpenDocument {
+                        id: "notes".into(),
+                        target: Target::Local {
+                            path: "three.md".into(),
+                        },
+                    },
+                    "doc-3",
+                )
+                .is_err()
+        );
+        let rows = list(root.path()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "notes");
+        assert_eq!(rows[0].target.path(), "two.md");
     }
 }

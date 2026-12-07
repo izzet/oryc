@@ -24,7 +24,7 @@ fn usage_text() -> &'static str {
      \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)\n\
      \x20      oryc [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\\
      \x20      oryc --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
-     --new-window starts an independent window on Windows. Otherwise Oryc reuses the main window when available.\n\
+     --new-window forces an independent window on Windows. Named --id opens also get their own window (or replace an existing window with that ID); unnamed opens reuse the main window.\n\
      --id names an open document. List open documents to see their IDs.\n\
      --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
      --root sets the Markdown asset root on the same host.\n\
@@ -499,21 +499,16 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         "Desktop application not found at {}. Install Oryc or build the desktop app.",
         desktop.display()
     );
-    let mut command = Command::new(desktop);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    if new_window {
-        command.arg(NEW_WINDOW);
-    }
-    let pending = if let Some(id) = id {
+    let (mut command, pending) = if let Some(id) = id {
         let target = target.context("--id requires a file path")?;
         let directory = control_dir()?;
-        ensure!(
-            !control::list(&directory)?.iter().any(|row| row.id == id),
-            "Oryc ID '{id}' is already in use"
-        );
+        let id_in_use = control::list(&directory)?.iter().any(|row| row.id == id);
+        if !new_window && id_in_use {
+            control::send(&directory, id, control::Action::Open { target, root })?;
+            let _ = out;
+            return Ok(());
+        }
+        ensure!(!id_in_use, "Oryc ID '{id}' is already in use");
         let pending = control::begin_open(&directory)?;
         let request = control::OpenRequest {
             id,
@@ -521,11 +516,17 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
             root,
             reply: pending.name()?,
         };
+        let mut command = Command::new(desktop);
         command
+            .arg(NEW_WINDOW)
             .arg("--agent-open")
             .arg(serde_json::to_string(&request)?);
-        Some(pending)
+        (command, Some(pending))
     } else {
+        let mut command = Command::new(desktop);
+        if new_window {
+            command.arg(NEW_WINDOW);
+        }
         if let Some(target) = target {
             command
                 .arg("--open-json")
@@ -534,8 +535,12 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
                 command.arg("--root").arg(root);
             }
         }
-        None
+        (command, None)
     };
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     {
         use std::os::windows::process::CommandExt;
         use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;

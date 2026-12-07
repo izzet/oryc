@@ -49,6 +49,7 @@ pub struct App {
     warning: Mutex<Option<String>>,
     writable: bool,
     config_file: PathBuf,
+    comments_dir: PathBuf,
     cache_dir: PathBuf,
     _cache: crate::cache::Cache,
     trust_file: PathBuf,
@@ -91,6 +92,7 @@ impl App {
             warning: Mutex::new(warning),
             writable,
             config_file,
+            comments_dir: crate::comments::directory(&config_dir),
             cache_dir,
             _cache: cache,
             trust_file: config_dir.join("known_hosts"),
@@ -301,6 +303,8 @@ impl App {
         let oryc_id = name_id.unwrap_or_else(|| launch::target_id(target));
         let cache = tempfile::tempdir_in(&self.cache_dir)?;
         self.publish(&oryc_id, &id, target)?;
+        let initial_comments =
+            crate::comments::load(&self.comments_dir, target).unwrap_or_default();
         let document = Arc::new(Document {
             info: Mutex::new(DocumentInfo {
                 id: id.clone(),
@@ -318,6 +322,7 @@ impl App {
                 rendered: None,
                 annotation: None,
                 navigation: None,
+                comments: initial_comments,
                 view,
                 asset_root: root.or_else(|| recent.and_then(|recent| recent.asset_root)),
             }),
@@ -416,6 +421,97 @@ impl App {
             Ok(())
         })?
     }
+    fn update_comments<T>(
+        &self,
+        document_id: &str,
+        mutate: impl FnOnce(&Target) -> Result<(T, Vec<crate::comments::Comment>)>,
+    ) -> Result<T> {
+        let doc = self.document(document_id)?;
+        let target = doc.info.lock().unwrap().target.clone();
+        let (value, updated) = mutate(&target)?;
+        doc.info.lock().unwrap().comments = updated;
+        (self.changed)();
+        Ok(value)
+    }
+    pub fn add_comment(
+        &self,
+        document_id: &str,
+        anchor: crate::comments::CommentAnchor,
+        body: String,
+    ) -> Result<crate::comments::Comment> {
+        self.update_comments(document_id, |target| {
+            crate::comments::add(
+                &self.comments_dir,
+                target,
+                crate::comments::CommentAuthor::User,
+                anchor,
+                body,
+            )
+        })
+    }
+    pub fn reply_comment(
+        &self,
+        document_id: &str,
+        comment_id: &str,
+        body: String,
+    ) -> Result<crate::comments::Comment> {
+        self.update_comments(document_id, |target| {
+            crate::comments::reply(
+                &self.comments_dir,
+                target,
+                comment_id,
+                crate::comments::CommentAuthor::User,
+                body,
+            )
+        })
+    }
+    pub fn set_comment_status(
+        &self,
+        document_id: &str,
+        comment_id: &str,
+        status: crate::comments::CommentStatus,
+    ) -> Result<crate::comments::Comment> {
+        self.update_comments(document_id, |target| {
+            crate::comments::set_status(&self.comments_dir, target, comment_id, status)
+        })
+    }
+    pub fn delete_comment(&self, document_id: &str, comment_id: &str) -> Result<()> {
+        self.update_comments(document_id, |target| {
+            crate::comments::delete(&self.comments_dir, target, comment_id)
+        })
+    }
+    pub fn focus_comment(&self, document_id: &str, comment_id: &str) -> Result<()> {
+        let doc = self.document(document_id)?;
+        let mut info = doc.info.lock().unwrap();
+        let comment = info
+            .comments
+            .iter()
+            .find(|comment| comment.id == comment_id)
+            .context("Comment not found")?
+            .clone();
+        if let Some(anchor) = comment.anchor.to_navigation_anchor()
+            && let Some(rendered) = &info.rendered
+            && anchor.validate_rendered(rendered).is_ok()
+        {
+            info.navigation = Some(control::Navigation {
+                token: uuid::Uuid::new_v4().to_string(),
+                anchor,
+            });
+            drop(info);
+            (self.changed)();
+        }
+        Ok(())
+    }
+    pub fn refresh_comments(&self, id: &str, document_id: &str) -> Result<()> {
+        self.with_open_document(id, document_id, || {
+            let doc = self.document(document_id)?;
+            let target = doc.info.lock().unwrap().target.clone();
+            let comments = crate::comments::load(&self.comments_dir, &target)?;
+            doc.info.lock().unwrap().comments = comments;
+            (self.changed)();
+            Ok(())
+        })?
+    }
     pub fn inspect(&self, id: &str, document_id: &str) -> Result<control::Inspection> {
         self.with_open_document(id, document_id, || {
             let doc = self.document(document_id)?;
@@ -429,6 +525,11 @@ impl App {
                 ready: info.rendered_revision.is_some(),
                 rendered_revision: info.rendered_revision,
                 rendered: info.rendered.clone(),
+                open_comments: info
+                    .comments
+                    .iter()
+                    .filter(|comment| comment.status == crate::comments::CommentStatus::Open)
+                    .count(),
             })
         })?
     }

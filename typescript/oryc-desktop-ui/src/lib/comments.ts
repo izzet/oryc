@@ -1,0 +1,84 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { Comment, CommentAnchor, CommentStatus } from './types';
+
+export interface CommentDraft {
+  anchor: CommentAnchor;
+  summary: string;
+  preview?: string | null;
+}
+
+function truncateText(value: string, maxLength: number): string {
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength - 1)}…`;
+}
+
+export function commentAnchorSummary(anchor: CommentAnchor): string {
+  switch (anchor.kind) {
+    case 'image':
+      return `${anchor.rect.width} × ${anchor.rect.height} px at (${anchor.rect.x}, ${anchor.rect.y})`;
+    case 'pdf':
+      if (anchor.quote) {
+        return `Page ${anchor.page} · “${truncateText(anchor.quote, 44)}”`;
+      }
+      return `Page ${anchor.page} region`;
+    case 'markdown':
+      if (anchor.heading && anchor.quote) {
+        return `${truncateText(anchor.heading, 28)} · “${truncateText(anchor.quote, 36)}”`;
+      }
+      if (anchor.heading) return truncateText(anchor.heading, 52);
+      if (anchor.quote) return `“${truncateText(anchor.quote, 48)}”`;
+      return 'Document';
+  }
+}
+
+export function commentDraftPreview(anchor: CommentAnchor): string | null {
+  if ((anchor.kind === 'pdf' || anchor.kind === 'markdown') && anchor.quote) {
+    return truncateText(anchor.quote, 140);
+  }
+  return null;
+}
+
+export function formatCommentTime(timestamp: number): string {
+  const timestampMs = timestamp > 1e12 ? timestamp : timestamp * 1000;
+  const deltaSeconds = Math.max(
+    0,
+    Math.floor((Date.now() - timestampMs) / 1000),
+  );
+  if (deltaSeconds < 60) return 'just now';
+  if (deltaSeconds < 3600) return `${Math.floor(deltaSeconds / 60)}m ago`;
+  if (deltaSeconds < 86400) return `${Math.floor(deltaSeconds / 3600)}h ago`;
+  return new Date(timestampMs).toLocaleDateString();
+}
+
+export function addComment(
+  id: string,
+  anchor: CommentAnchor,
+  body: string,
+): Promise<Comment> {
+  return invoke<Comment>('add_comment', { id, anchor, body });
+}
+
+export function replyComment(
+  id: string,
+  commentId: string,
+  body: string,
+): Promise<Comment> {
+  return invoke<Comment>('reply_comment', { id, commentId, body });
+}
+
+export function setCommentStatus(
+  id: string,
+  commentId: string,
+  status: CommentStatus,
+): Promise<Comment> {
+  return invoke<Comment>('set_comment_status', { id, commentId, status });
+}
+
+export function deleteComment(id: string, commentId: string): Promise<void> {
+  return invoke<void>('delete_comment', { id, commentId });
+}
+
+export function focusComment(id: string, commentId: string): Promise<void> {
+  return invoke<void>('focus_comment', { id, commentId });
+}

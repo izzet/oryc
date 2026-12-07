@@ -1,16 +1,36 @@
 <script lang="ts">
   import { onMount, onDestroy, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import type { CommentDraft } from '../../lib/comments';
+  import {
+    commentAnchorSummary,
+    commentDraftPreview,
+  } from '../../lib/comments';
+  import {
+    clientRectToUnrotatedPercentRect,
+    pdfTextSelectionFromDom,
+    type PdfSelectionDraft,
+  } from '../../lib/pdf/comments';
   import { Reader as Engine, type Outline } from '../../lib/pdf/reader';
   import type { DocumentInfo, View } from '../../lib/types';
   import CitationPreview from './CitationPreview.svelte';
   import type { CitationPreview as Preview } from '../../lib/pdf/citations';
   let {
     doc,
+    commentsOpen = false,
+    selectedCommentId = null,
+    ontogglecomments = () => {},
+    onstartcomment = () => {},
+    onselectcomment = () => {},
     onerror,
     onbusy,
   }: {
     doc: DocumentInfo;
+    commentsOpen?: boolean;
+    selectedCommentId?: string | null;
+    ontogglecomments?: () => void;
+    onstartcomment?: (draft: CommentDraft) => void;
+    onselectcomment?: (commentId: string) => void;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
@@ -36,6 +56,21 @@
   let rotation = $state(0);
   let revealed = '';
   let navigated = '';
+  let boxMode = $state(false);
+  let selectionDraft = $state<PdfSelectionDraft>();
+  let boxDrag = $state<{
+    pointerId: number;
+    page: number;
+    pageBounds: { left: number; top: number; width: number; height: number };
+    hostBounds: { left: number; top: number };
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  }>();
+  let openCommentsCount = $derived(
+    doc.comments.filter((comment) => comment.status === 'open').length,
+  );
   let timer: ReturnType<typeof setTimeout>;
   let lastView: View | undefined;
   function changed() {
@@ -167,6 +202,106 @@
     navigated = navigation.token;
     engine?.showPage(navigation.anchor);
   });
+  $effect(() => {
+    if (!sceneRevision) return;
+    engine?.setComments(doc.comments, selectedCommentId, onselectcomment);
+  });
+  function updateSelectionPill() {
+    if (!host || boxMode || boxDrag) {
+      selectionDraft = undefined;
+      return;
+    }
+    selectionDraft =
+      pdfTextSelectionFromDom(window.getSelection(), host, rotation) ??
+      undefined;
+  }
+  function triggerSelectionComment() {
+    if (!selectionDraft) return;
+    const anchor = selectionDraft.anchor;
+    onstartcomment({
+      anchor,
+      summary: commentAnchorSummary(anchor),
+      preview: commentDraftPreview(anchor),
+    });
+    selectionDraft = undefined;
+    window.getSelection()?.removeAllRanges();
+  }
+  function hostPointerDown(event: PointerEvent) {
+    if (!boxMode || event.button !== 0 || !host) return;
+    const target = event.target instanceof Element ? event.target : undefined;
+    const pageEl = target?.closest<HTMLElement>('.page[data-page-number]');
+    if (!pageEl) return;
+    const pageNumber = Number(pageEl.dataset.pageNumber);
+    if (!Number.isFinite(pageNumber) || pageNumber < 1) return;
+    event.preventDefault();
+    selectionDraft = undefined;
+    const pageBounds = pageEl.getBoundingClientRect();
+    const hostBounds = host.getBoundingClientRect();
+    host.setPointerCapture(event.pointerId);
+    boxDrag = {
+      pointerId: event.pointerId,
+      page: pageNumber,
+      pageBounds: {
+        left: pageBounds.left,
+        top: pageBounds.top,
+        width: pageBounds.width,
+        height: pageBounds.height,
+      },
+      hostBounds: {
+        left: hostBounds.left,
+        top: hostBounds.top,
+      },
+      startX: event.clientX,
+      startY: event.clientY,
+      currentX: event.clientX,
+      currentY: event.clientY,
+    };
+  }
+  function hostPointerMove(event: PointerEvent) {
+    if (!boxDrag || boxDrag.pointerId !== event.pointerId) return;
+    boxDrag = { ...boxDrag, currentX: event.clientX, currentY: event.clientY };
+  }
+  function hostPointerUp(event: PointerEvent) {
+    if (boxDrag && boxDrag.pointerId === event.pointerId) {
+      const current = boxDrag;
+      boxDrag = undefined;
+      if (host?.hasPointerCapture(event.pointerId)) {
+        host.releasePointerCapture(event.pointerId);
+      }
+      const left = Math.min(current.startX, event.clientX);
+      const top = Math.min(current.startY, event.clientY);
+      const right = Math.max(current.startX, event.clientX);
+      const bottom = Math.max(current.startY, event.clientY);
+      if (right - left >= 6 && bottom - top >= 6) {
+        const rect = clientRectToUnrotatedPercentRect(
+          { left, top, right, bottom },
+          current.pageBounds,
+          rotation,
+        );
+        if (rect) {
+          boxMode = false;
+          const anchor = {
+            kind: 'pdf' as const,
+            page: current.page,
+            rect,
+            rects: [],
+            quote: null,
+          };
+          onstartcomment({
+            anchor,
+            summary: commentAnchorSummary(anchor),
+          });
+        }
+      }
+      return;
+    }
+    requestAnimationFrame(() => updateSelectionPill());
+  }
+  function hostPointerCancel(event: PointerEvent) {
+    if (boxDrag && boxDrag.pointerId === event.pointerId) {
+      boxDrag = undefined;
+    }
+  }
   onMount(() => {
     engine = new Engine(host, changed, (value) => {
       preview = value;
@@ -227,7 +362,12 @@
       event.preventDefault();
       engine?.zoom(String(Math.max(0.25, scale / 1.1)));
     }
-    if (event.key === 'Escape') showFind = false;
+    if (event.key === 'Escape') {
+      showFind = false;
+      boxMode = false;
+      boxDrag = undefined;
+      selectionDraft = undefined;
+    }
   }
 </script>
 
@@ -295,6 +435,24 @@
     >
     <button onclick={() => engine?.rotate()} title="Rotate clockwise">↻</button>
     <div class="toolbar-spacer"></div>
+    <button
+      class:pressed={boxMode}
+      aria-pressed={boxMode}
+      disabled={!count}
+      onclick={() => {
+        boxMode = !boxMode;
+        selectionDraft = undefined;
+      }}
+      title="Draw a comment box on the page">Box comment</button
+    >
+    <button
+      class:pressed={commentsOpen}
+      aria-pressed={commentsOpen}
+      onclick={ontogglecomments}
+      >{openCommentsCount
+        ? `Comments (${openCommentsCount})`
+        : 'Comments'}</button
+    >
     {#if doc.target.kind === 'remote'}
       <button onclick={saveCopy} disabled={!displayedSnapshot || savingCopy}
         >Save a copy</button
@@ -349,12 +507,44 @@
             >{@render branches(item.items ?? [], depth + 1)}{/each}{/snippet}
         {@render branches(outline, 0)}
       </aside>{/if}
-    <div class="pdf-host" bind:this={host}>
+    <div
+      class="pdf-host"
+      class:pdf-comment-box-mode={boxMode}
+      role="region"
+      aria-label="PDF document"
+      bind:this={host}
+      onpointerdown={hostPointerDown}
+      onpointermove={hostPointerMove}
+      onpointerup={hostPointerUp}
+      onpointercancel={hostPointerCancel}
+      onscrollcapture={() => {
+        if (selectionDraft) selectionDraft = undefined;
+      }}
+    >
       {#if preview}<CitationPreview
           {preview}
           {host}
           onaction={(action, label) => engine?.citation(action, label)}
         />{/if}
+      {#if boxDrag}
+        <div
+          class="pdf-box-marquee"
+          style:left={`${Math.min(boxDrag.startX, boxDrag.currentX) - boxDrag.hostBounds.left}px`}
+          style:top={`${Math.min(boxDrag.startY, boxDrag.currentY) - boxDrag.hostBounds.top}px`}
+          style:width={`${Math.abs(boxDrag.currentX - boxDrag.startX)}px`}
+          style:height={`${Math.abs(boxDrag.currentY - boxDrag.startY)}px`}
+        ></div>
+      {/if}
+      {#if selectionDraft && !boxMode}
+        <button
+          type="button"
+          class="comment-selection-pill"
+          style:left={`${selectionDraft.pillX}px`}
+          style:top={`${selectionDraft.pillY}px`}
+          onpointerdown={(event) => event.stopPropagation()}
+          onclick={triggerSelectionComment}>Add comment</button
+        >
+      {/if}
       {#if !count}<div class="reader-empty">
           {#if ['opening', 'connecting', 'reading', 'downloading', 'ready'].includes(doc.status)}<div
               class="spinner"

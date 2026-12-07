@@ -12,7 +12,13 @@ import {
 } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import type { Anchor, View } from '../types';
+import type { Anchor, Comment, View } from '../types';
+import {
+  commentBoxes,
+  percentRectToScreenInsets,
+  primaryCommentBox,
+  type PdfComment,
+} from './comments';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
 
@@ -35,22 +41,10 @@ interface Scene {
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 type PdfAnchor = Extract<Anchor, { kind: 'pdf' }>;
 function pageRectangle(anchor: PdfAnchor, rotation: number) {
-  const { x, y, width, height } = anchor.rect ?? {
-    x: 0,
-    y: 0,
-    width: 100,
-    height: 100,
-  };
-  switch (rotation) {
-    case 90:
-      return [100 - y - height, x, height, width];
-    case 180:
-      return [100 - x - width, 100 - y - height, width, height];
-    case 270:
-      return [y, 100 - x - width, height, width];
-    default:
-      return [x, y, width, height];
-  }
+  return percentRectToScreenInsets(
+    anchor.rect ?? { x: 0, y: 0, width: 100, height: 100 },
+    rotation,
+  );
 }
 export class Reader {
   private scene?: Scene;
@@ -58,6 +52,11 @@ export class Reader {
   private ticket = 0;
   private color = 'original';
   private viewListener = () => {};
+  private commentState: {
+    comments: PdfComment[];
+    selectedId: string | null;
+    onselect: (id: string) => void;
+  } = { comments: [], selectedId: null, onselect: () => {} };
   constructor(
     private host: HTMLElement,
     private changed: () => void,
@@ -311,6 +310,10 @@ export class Reader {
       );
       bus.on('pagechanging', this.viewListener);
       bus.on('scalechanging', this.viewListener);
+      const refreshComments = () => this.renderCommentLayers();
+      bus.on('pagerendered', refreshComments);
+      bus.on('scalechanging', refreshComments);
+      bus.on('rotationchanging', refreshComments);
       // Fit modes follow the reading area's size, including outline and window changes.
       let resizeFrame = 0;
       const resize = new ResizeObserver(() => {
@@ -341,6 +344,7 @@ export class Reader {
       }
       this.host.dataset.stage = 'ready';
       this.changed();
+      this.renderCommentLayers();
       return true;
     } finally {
       if (!committed) {
@@ -395,6 +399,82 @@ export class Reader {
       page.classList.remove('oryc-marked-page');
       page.style.removeProperty('--annotation-box');
     };
+  }
+  setComments(
+    comments: Comment[],
+    selectedId: string | null,
+    onselect: (id: string) => void,
+  ) {
+    this.commentState = {
+      comments: comments.filter(
+        (c): c is PdfComment =>
+          c.anchor.kind === 'pdf' &&
+          (c.status === 'open' || c.id === selectedId),
+      ),
+      selectedId,
+      onselect,
+    };
+    this.renderCommentLayers();
+  }
+  private renderCommentLayers() {
+    const scene = this.scene;
+    if (!scene) return;
+    const { comments, selectedId, onselect } = this.commentState;
+    const rot = this.rotation;
+    const pages = scene.container.querySelectorAll<HTMLElement>(
+      '.page[data-page-number]',
+    );
+    for (const pageEl of pages) {
+      pageEl.querySelector('.oryc-comment-layer')?.remove();
+      const pageNumber = Number(pageEl.dataset.pageNumber);
+      const pageComments = comments.filter((c) => c.anchor.page === pageNumber);
+      if (!pageComments.length) continue;
+      const layer = document.createElement('div');
+      layer.className = 'oryc-comment-layer';
+      for (const comment of pageComments) {
+        const isSelected = comment.id === selectedId;
+        const isResolved = comment.status === 'resolved';
+        for (const box of commentBoxes(comment.anchor)) {
+          const [left, top, width, height] = percentRectToScreenInsets(
+            box,
+            rot,
+          );
+          const mark = document.createElement('div');
+          mark.className = 'pdf-comment-highlight';
+          if (isSelected) mark.classList.add('selected');
+          if (isResolved) mark.classList.add('resolved');
+          mark.dataset.commentId = comment.id;
+          mark.style.left = `${left}%`;
+          mark.style.top = `${top}%`;
+          mark.style.width = `${width}%`;
+          mark.style.height = `${height}%`;
+          layer.append(mark);
+        }
+        const badgeBox = primaryCommentBox(comment.anchor) ?? {
+          x: 2,
+          y: 2,
+          width: 4,
+          height: 4,
+        };
+        const [left, top] = percentRectToScreenInsets(badgeBox, rot);
+        const badge = document.createElement('button');
+        badge.type = 'button';
+        badge.className = 'pdf-comment-badge';
+        if (isSelected) badge.classList.add('selected');
+        if (isResolved) badge.classList.add('resolved');
+        badge.textContent = comment.id;
+        badge.title = `Comment ${comment.id}`;
+        badge.style.left = `${Math.min(96, Math.max(1, left))}%`;
+        badge.style.top = `${Math.min(96, Math.max(1, top))}%`;
+        badge.addEventListener('pointerdown', (e) => e.stopPropagation());
+        badge.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onselect(comment.id);
+        });
+        layer.append(badge);
+      }
+      pageEl.append(layer);
+    }
   }
   zoom(value: string) {
     if (this.scene) {

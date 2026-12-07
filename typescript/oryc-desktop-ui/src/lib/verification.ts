@@ -25,8 +25,29 @@ export async function verify(plan: Plan) {
         ...args,
       ]),
     });
+  const commentCommand = async (subcommand: string, ...args: string[]) =>
+    invoke('test_step', {
+      action: 'cli_comment',
+      report: JSON.stringify([
+        subcommand,
+        '--id',
+        (await state()).document!.oryc_id,
+        ...args,
+      ]),
+    });
   const annotate = (...args: string[]) => anchorCommand('annotate', ...args);
   const show = (...args: string[]) => anchorCommand('show', ...args);
+  async function submitCommentComposer(body: string) {
+    const field = document.querySelector<HTMLTextAreaElement>(
+      '.comment-composer textarea',
+    );
+    if (!field) throw new Error('Missing comment composer textarea');
+    field.value = body;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    (
+      document.querySelector('.comment-composer') as HTMLFormElement
+    ).requestSubmit();
+  }
   const check = (condition: boolean, message: string) => {
     if (!condition) throw new Error(message);
     results.push(message);
@@ -760,6 +781,81 @@ export async function verify(plan: Plan) {
       'CLI cleared the PDF highlight',
     );
     check(true, 'CLI annotated and cleared a PDF region');
+    const boxButton = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.reader .toolbar button'),
+    ).find((b) => b.textContent?.trim() === 'Box comment')!;
+    boxButton.click();
+    const pdfHost = document.querySelector<HTMLElement>('.pdf-host')!;
+    const pdfPage1 = document.querySelector<HTMLElement>(
+      '.pdf-scroller:not(.staged) .page[data-page-number="1"]',
+    )!;
+    const page1Bounds = pdfPage1.getBoundingClientRect();
+    const prevPdfCapture = pdfHost.setPointerCapture;
+    pdfHost.setPointerCapture = () => {};
+    try {
+      pdfPage1.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          clientX: page1Bounds.left + page1Bounds.width * 0.2,
+          clientY: page1Bounds.top + page1Bounds.height * 0.2,
+          bubbles: true,
+          cancelable: true,
+          pointerId: 9,
+          button: 0,
+        }),
+      );
+      pdfHost.dispatchEvent(
+        new PointerEvent('pointermove', {
+          clientX: page1Bounds.left + page1Bounds.width * 0.55,
+          clientY: page1Bounds.top + page1Bounds.height * 0.4,
+          bubbles: true,
+          cancelable: true,
+          pointerId: 9,
+          button: 0,
+        }),
+      );
+      pdfHost.dispatchEvent(
+        new PointerEvent('pointerup', {
+          clientX: page1Bounds.left + page1Bounds.width * 0.55,
+          clientY: page1Bounds.top + page1Bounds.height * 0.4,
+          bubbles: true,
+          cancelable: true,
+          pointerId: 9,
+          button: 0,
+        }),
+      );
+    } finally {
+      pdfHost.setPointerCapture = prevPdfCapture;
+    }
+    await until(
+      () => !!document.querySelector('.comment-composer'),
+      'PDF box comment composer',
+    );
+    await submitCommentComposer('Check PDF figure margin');
+    await until(
+      () =>
+        !!document.querySelector(
+          '.pdf-scroller:not(.staged) .page[data-page-number="1"] .pdf-comment-highlight',
+        ) &&
+        document.querySelector('.pdf-comment-badge')?.textContent?.trim() ===
+          'c1' &&
+        !!document.querySelector('.comments-panel [data-comment-card="c1"]'),
+      'PDF box comment highlight and card',
+    );
+    check(true, 'PDF box-drag creates an overlay highlight and thread card');
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '.comments-panel [data-comment-card="c1"] .comment-card-actions button',
+      ),
+    )
+      .find((b) => b.textContent?.trim() === 'Delete')!
+      .click();
+    await until(
+      () => !document.querySelector('[data-comment-card="c1"]'),
+      'deleted PDF comment',
+    );
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Close comments panel"]')!
+      .click();
     input('Page number', '5');
     await wait(900);
     await invoke('close_document', { id });
@@ -1552,6 +1648,7 @@ export async function verify(plan: Plan) {
           JSON.stringify([
             'Copy selection as image',
             'Copy selection coordinates',
+            'Add comment…',
             'Clear selection',
             'Copy image',
             'Copy pixel color',
@@ -1588,7 +1685,7 @@ export async function verify(plan: Plan) {
         'selection context menu for clear',
       );
       document
-        .querySelectorAll<HTMLButtonElement>('.image-context-menu button')[2]!
+        .querySelectorAll<HTMLButtonElement>('.image-context-menu button')[3]!
         .click();
       await until(
         () => !readout().includes('Selection'),
@@ -1644,6 +1741,36 @@ export async function verify(plan: Plan) {
       '1:1 uses one screen pixel per source pixel',
     );
     button('Fit width').click();
+    const captureCommentDrag = surface.setPointerCapture;
+    surface.setPointerCapture = () => {};
+    try {
+      pointer('pointerdown', 10, 12, 2);
+      pointer('pointermove', 20, 22, 2);
+      pointer('pointerup', 20, 22, 2);
+    } finally {
+      surface.setPointerCapture = captureCommentDrag;
+    }
+    await until(
+      () => !!document.querySelector('.comment-selection-pill'),
+      'image Add comment selection pill',
+    );
+    document
+      .querySelector<HTMLButtonElement>('.comment-selection-pill')!
+      .click();
+    await until(
+      () => !!document.querySelector('.comment-composer'),
+      'image comment composer',
+    );
+    await submitCommentComposer('Tighten this chart crop');
+    await until(
+      () =>
+        document.querySelector('.image-comment-badge')?.textContent?.trim() ===
+          'c1' &&
+        document
+          .querySelector('.image-toolbar')
+          ?.textContent?.includes('Comments (1)') === true,
+      'image comment created and overlay shown',
+    );
     const originalImage = (await state()).document!.confirmed;
     await invoke('test_step', { action: 'image_invalid', report: null });
     await until(
@@ -1680,6 +1807,57 @@ export async function verify(plan: Plan) {
       return readout().includes('#0000FF');
     }, 'updated source color');
     check(true, 'Live reload replaces the decoded image and updates sampling');
+    check(
+      document
+        .querySelector('[data-comment-card="c1"] .comment-body')
+        ?.textContent?.includes('Tighten this chart crop') === true,
+      'Open image comments persist across live file reloads',
+    );
+    await commentCommand(
+      'reply',
+      '--comment',
+      'c1',
+      '--message',
+      'Cropped margins',
+    );
+    await commentCommand('resolve', '--comment', 'c1');
+    await until(
+      () =>
+        document
+          .querySelector('.comments-tabs')
+          ?.textContent?.includes('Resolved (1)') === true,
+      'CLI reply and resolve updated live comments panel',
+    );
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.comments-tabs button'),
+    )
+      .find((b) => b.textContent?.includes('Resolved'))!
+      .click();
+    await until(
+      () =>
+        document
+          .querySelector('[data-comment-card="c1"] .comment-replies')
+          ?.textContent?.includes('Cropped margins') === true,
+      'agent reply visible inside resolved thread',
+    );
+    check(
+      true,
+      'Agent reply and resolve via oryc comment sync live into the desktop UI',
+    );
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '.comments-panel [data-comment-card="c1"] .comment-card-actions button',
+      ),
+    )
+      .find((b) => b.textContent?.trim() === 'Delete')!
+      .click();
+    await until(
+      () => !document.querySelector('[data-comment-card="c1"]'),
+      'deleted image comment',
+    );
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Close comments panel"]')!
+      .click();
     button('Fullscreen').click();
     await until(
       () => !!document.querySelector('.app.image-fullscreen'),
@@ -1818,6 +1996,64 @@ export async function verify(plan: Plan) {
       'CLI cleared the Markdown highlight',
     );
     check(true, 'CLI annotated and cleared a Markdown heading');
+    preview()!
+      .querySelector<HTMLButtonElement>('h1 .oryc-heading-comment-btn')!
+      .click();
+    await until(
+      () => !!document.querySelector('.comment-composer'),
+      'Markdown heading comment composer',
+    );
+    await submitCommentComposer('Expand summary heading');
+    await until(
+      () =>
+        !!preview()?.querySelector(
+          'h1.oryc-comment-heading [data-comment-badge="c1"]',
+        ) && preview()?.querySelector('h1')?.textContent === 'Local report',
+      'Markdown heading comment badge and preserved heading text',
+    );
+    const cellNode = preview()?.querySelector('td')?.firstChild;
+    if (!cellNode) throw new Error('Missing Markdown table cell text');
+    const textRange = document.createRange();
+    textRange.selectNodeContents(cellNode);
+    const mdSelection = window.getSelection();
+    mdSelection?.removeAllRanges();
+    mdSelection?.addRange(textRange);
+    preview()!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await until(
+      () => !!document.querySelector('.comment-selection-pill'),
+      'Markdown Add comment selection pill',
+    );
+    document
+      .querySelector<HTMLButtonElement>('.comment-selection-pill')!
+      .click();
+    await until(
+      () => !!document.querySelector('.comment-composer'),
+      'Markdown quote comment composer',
+    );
+    await submitCommentComposer('Verify PNG status');
+    await until(
+      () =>
+        preview()?.querySelector(
+          'mark.oryc-comment-quote[data-comment-id="c2"]',
+        )?.textContent === 'PNG',
+      'Markdown quote highlight mark',
+    );
+    check(
+      true,
+      'Markdown heading and quote comments highlight cleanly without altering heading text',
+    );
+    for (const commentId of ['c1', 'c2']) {
+      await commentCommand('delete', '--comment', commentId);
+    }
+    await until(
+      () =>
+        !preview()?.querySelector('mark.oryc-comment-quote') &&
+        !preview()?.querySelector('.oryc-comment-heading'),
+      'cleared Markdown comments',
+    );
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Close comments panel"]')!
+      .click();
     const same = await invoke<string>('open_document', {
       target: markdownTarget,
       root: plan.directory,

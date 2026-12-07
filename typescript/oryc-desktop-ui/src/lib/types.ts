@@ -60,6 +60,46 @@ export type Anchor =
   | { kind: 'pdf'; page: number; rect: Rectangle | null }
   | { kind: 'markdown'; heading: string };
 
+export interface PercentRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export type CommentStatus = 'open' | 'resolved';
+export type CommentAuthor = 'user' | 'agent';
+export type CommentAnchor =
+  | { kind: 'image'; rect: Rectangle }
+  | {
+      kind: 'pdf';
+      page: number;
+      rect?: PercentRect | null;
+      rects?: PercentRect[];
+      quote?: string | null;
+    }
+  | {
+      kind: 'markdown';
+      heading?: string | null;
+      quote?: string | null;
+      occurrence?: number | null;
+    };
+export interface CommentReply {
+  id: string;
+  author: CommentAuthor;
+  body: string;
+  created_at: number;
+}
+export interface Comment {
+  id: string;
+  status: CommentStatus;
+  author: CommentAuthor;
+  anchor: CommentAnchor;
+  body: string;
+  created_at: number;
+  updated_at: number;
+  replies?: CommentReply[];
+}
+
 export interface DocumentInfo {
   id: string;
   oryc_id: string;
@@ -78,6 +118,7 @@ export interface DocumentInfo {
     message: string | null;
   } | null;
   navigation: { token: string; anchor: Anchor } | null;
+  comments: Comment[];
   view: View;
   asset_root: string | null;
 }

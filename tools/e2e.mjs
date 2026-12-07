@@ -88,6 +88,7 @@ writeFileSync(
 );
 for (const name of ['report.json', 'progress.log', 'child-report.json'])
   rmSync(`${directory}/${name}`, { force: true });
+rmSync(`${directory}/home/comments`, { recursive: true, force: true });
 const remotePath = 'iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf';
 if (
   readFileSync(`${directory}/revision-1.pdf`).length !==
@@ -274,6 +275,71 @@ try {
     }
     console.log(
       'Distinct --id opened an isolated window, same --id replaced its existing window, and replacement accepted an annotation.',
+    );
+    const addedComment = JSON.parse(
+      cli(
+        'comment',
+        'add',
+        '--id',
+        'replacement',
+        '--rect',
+        '2,2,10,8',
+        '--message',
+        'Check CLI comment lifecycle',
+        '--json',
+      ),
+    );
+    if (addedComment.id !== 'c1' || addedComment.status !== 'open') {
+      throw new Error('Expected oryc comment add to return open comment c1');
+    }
+    const inspectWithComment = JSON.parse(
+      cli('inspect', '--id', 'replacement', '--json'),
+    );
+    if (inspectWithComment.open_comments !== 1) {
+      throw new Error(
+        `Expected inspect open_comments to equal 1, got ${inspectWithComment.open_comments}`,
+      );
+    }
+    cli(
+      'comment',
+      'reply',
+      '--id',
+      'replacement',
+      '--comment',
+      'c1',
+      '--message',
+      'Agent reply recorded',
+    );
+    cli('comment', 'resolve', '--id', 'replacement', '--comment', 'c1');
+    const resolvedComments = JSON.parse(
+      cli(
+        'comment',
+        'list',
+        '--id',
+        'replacement',
+        '--status',
+        'resolved',
+        '--json',
+      ),
+    );
+    if (
+      resolvedComments.length !== 1 ||
+      resolvedComments[0].replies.length !== 1
+    ) {
+      throw new Error('Expected resolved comment thread with 1 reply');
+    }
+    cli('comment', 'reopen', '--id', 'replacement', '--comment', 'c1');
+    cli('comment', 'delete', '--id', 'replacement', '--comment', 'c1');
+    const inspectAfterDelete = JSON.parse(
+      cli('inspect', '--id', 'replacement', '--json'),
+    );
+    if (inspectAfterDelete.open_comments !== 0) {
+      throw new Error(
+        `Expected inspect open_comments to return to 0, got ${inspectAfterDelete.open_comments}`,
+      );
+    }
+    console.log(
+      'Verified CLI comment add, inspect count, reply, resolve, reopen, and delete.',
     );
     cli('focus', '--id', 'screenshot');
     cli('close', '--id', 'screenshot');

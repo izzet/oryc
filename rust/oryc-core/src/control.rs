@@ -54,6 +54,8 @@ pub struct Inspection {
     pub ready: bool,
     pub rendered_revision: Option<u64>,
     pub rendered: Option<Rendered>,
+    #[serde(default)]
+    pub open_comments: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -69,7 +71,7 @@ pub struct Size {
     pub height: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rectangle {
     pub x: u32,
     pub y: u32,
@@ -212,6 +214,7 @@ pub enum Action {
         anchor: Anchor,
     },
     Inspect,
+    RefreshComments,
     Wait {
         timeout_seconds: u64,
     },
@@ -536,9 +539,11 @@ pub fn send(root: &Path, id: String, action: Action) -> Result<Option<Inspection
             timeout_seconds,
             "Timed out waiting for Oryc to render the document",
         ),
-        Action::ClearAnnotation | Action::Focus | Action::Close | Action::Inspect => {
-            (10, "Timed out waiting for the Oryc window to respond")
-        }
+        Action::ClearAnnotation
+        | Action::Focus
+        | Action::Close
+        | Action::Inspect
+        | Action::RefreshComments => (10, "Timed out waiting for the Oryc window to respond"),
     };
     let pending = {
         let _lock = scan_lock(root)?;

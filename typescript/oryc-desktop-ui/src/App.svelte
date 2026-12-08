@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -47,6 +47,25 @@
     } catch (error) {
       fail(String(error));
     }
+  }
+  $effect(() => {
+    const root = globalThis.document?.documentElement;
+    if (!root) return;
+    root.classList.toggle('light', workspace.settings.theme === 'light');
+    root.classList.toggle(
+      'follow-system',
+      workspace.settings.theme === 'system',
+    );
+  });
+  async function revealWindow() {
+    await tick();
+    await Promise.race([
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+      new Promise<void>((resolve) => setTimeout(resolve, 64)),
+    ]);
+    await invoke('reveal_window');
   }
   $effect(() => {
     if (
@@ -140,6 +159,16 @@
     return target.kind === 'local' ? 'Local' : target.host;
   }
   onMount(async () => {
+    let revealed = false;
+    const reveal = async () => {
+      if (revealed) return;
+      revealed = true;
+      try {
+        await revealWindow();
+      } catch {
+        // Rust falls back to showing the window if IPC fails.
+      }
+    };
     try {
       unlisten.push(await listen('state-changed', () => void refresh()));
       unlisten.push(
@@ -162,6 +191,7 @@
       );
       await refresh();
       ready = true;
+      await reveal();
       const plan = await invoke<import('./lib/verification').Plan | null>(
         'test_plan',
       );
@@ -171,6 +201,7 @@
       }
     } catch (e) {
       fail(String(e));
+      await reveal();
     }
   });
   onDestroy(() => {

@@ -1900,9 +1900,11 @@ export async function verify(plan: Plan) {
       } satisfies Target,
     });
     await until(
-      () =>
+      async () =>
         document.querySelector<HTMLElement>('.image-surface')?.dataset
-          .documentId === tallId && readout().includes('8192 px'),
+          .documentId === tallId &&
+        readout().includes('8192 px') &&
+        !!(await state()).document?.confirmed,
       'tall image displayed',
     );
     const tallSurface = document

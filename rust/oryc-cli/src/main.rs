@@ -22,7 +22,7 @@ fn usage_text() -> &'static str {
      \x20      oryc inspect --id ID [--json]\n\
      \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
      \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
-     \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)\n\
+     \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | auth HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)\n\
      \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
      \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
      Every file opens in its own window identified by --id or a deterministic hash of its path.\n\
@@ -251,17 +251,121 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
                 (_, Some(local)) => format!(" (local :{local})"),
                 _ => String::new(),
             };
-            let detail = if host.detail.is_empty() {
+            let origin = if host.transport.is_empty() || host.transport == "ssh" {
+                host.source.clone()
+            } else {
+                format!("{}, {}", host.source, host.transport)
+            };
+            let detail = if host.state == "auth_needed" {
+                if host.detail.is_empty() {
+                    format!(" — run `oryc bridge auth {}`", host.alias)
+                } else {
+                    format!(" — {}; run `oryc bridge auth {}`", host.detail, host.alias)
+                }
+            } else if host.detail.is_empty() {
                 String::new()
             } else {
                 format!(" — {}", host.detail)
             };
             println!(
                 "  {:<22} {:<15} [{}]{ports}{detail}",
-                host.alias, host.state, host.source
+                host.alias, host.state, origin
             );
         }
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn parse_bridge_host_args(args: &[String]) -> Result<(String, bridge::HostTransport, bool)> {
+    let mut host: Option<String> = None;
+    let mut use_wsl = false;
+    let mut distro: Option<String> = None;
+    let mut idx = 0;
+    while idx < args.len() {
+        let arg = &args[idx];
+        if arg == "--wsl" {
+            use_wsl = true;
+            if let Some(next) = args.get(idx + 1)
+                && !next.starts_with('-')
+                && host.is_some()
+            {
+                bridge::validate_wsl_distro(next)?;
+                distro = Some(next.clone());
+                idx += 2;
+                continue;
+            }
+        } else if let Some(value) = arg.strip_prefix("--wsl=") {
+            use_wsl = true;
+            if !value.is_empty() {
+                bridge::validate_wsl_distro(value)?;
+                distro = Some(value.to_owned());
+            }
+        } else if arg.starts_with('-') {
+            bail!("Unknown option '{arg}'");
+        } else if host.is_none() {
+            host = Some(arg.clone());
+        } else if use_wsl && distro.is_none() {
+            bridge::validate_wsl_distro(arg)?;
+            distro = Some(arg.clone());
+        } else {
+            bail!("Unexpected argument '{arg}'");
+        }
+        idx += 1;
+    }
+    let host = host.context("Usage: oryc bridge add HOST [--wsl [DISTRO]]")?;
+    oryc_core::launch::validate_host(&host)?;
+    let transport = if use_wsl {
+        bridge::HostTransport::Wsl { distro }
+    } else {
+        bridge::HostTransport::Ssh
+    };
+    Ok((host, transport, use_wsl))
+}
+
+#[cfg(windows)]
+fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
+    bridge::ensure_wsl_ssh_ready(distro)?;
+
+    let check_status = Command::new("wsl.exe")
+        .env("WSL_UTF8", "1")
+        .args(bridge::wsl_exec_prefix(distro))
+        .args([
+            "ssh",
+            "-O",
+            "check",
+            "-o",
+            &format!("ControlPath={}", bridge::CONTROL_SOCKET_PATH),
+            host,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("Failed to check WSL SSH ControlMaster status")?;
+    if check_status.success() {
+        println!("WSL session for '{host}' is already active.");
+        return Ok(());
+    }
+
+    let mut command = Command::new("wsl.exe");
+    command.env("WSL_UTF8", "1");
+    command.args(bridge::wsl_exec_prefix(distro));
+    command.arg("ssh");
+    command.args(["-M", "-N", "-f"]);
+    command.args(bridge::wsl_ssh_control_args());
+    command.args(["-o", "ControlMaster=yes", host]);
+    let status = command
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
+        .context("Failed to launch WSL interactive SSH authentication")?;
+    ensure!(
+        status.success(),
+        "SSH authentication for '{host}' failed inside WSL (exit {})",
+        status.code().unwrap_or(1)
+    );
     Ok(())
 }
 
@@ -338,33 +442,66 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 println!("Explicit hosts: (none)");
             } else {
                 println!("Explicit hosts:");
-                for host in config.hosts {
-                    println!("  {host}");
+                for entry in config.hosts {
+                    if entry.transport().is_wsl() {
+                        println!("  {} [{}]", entry.host(), entry.transport().label());
+                    } else {
+                        println!("  {}", entry.host());
+                    }
                 }
             }
         }
-        [sub, host] if sub == "add" => {
-            oryc_core::launch::validate_host(host)?;
+        [sub, rest @ ..] if sub == "add" => {
+            let (host, transport, _) = parse_bridge_host_args(rest)?;
+            let label = transport.label();
             bridge::update_hosts(&home_dir, |config| {
-                if !config.hosts.iter().any(|existing| existing == host) {
-                    config.hosts.push(host.clone());
-                }
+                config.upsert_host(host.clone(), transport.clone());
                 Ok(())
             })?;
             if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
                 let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
-                println!("Added '{host}' and reloaded Oryc bridge.");
+                println!("Added '{host}' ({label}) and reloaded Oryc bridge.");
             } else {
-                println!("Added '{host}'. Run `oryc bridge start` to connect.");
+                println!("Added '{host}' ({label}). Run `oryc bridge start` to connect.");
+            }
+            if let bridge::HostTransport::Wsl { distro } = &transport
+                && let Err(error) = bridge::ensure_wsl_ssh_ready(distro.as_deref())
+            {
+                eprintln!(
+                    "Warning: {error:#}. Host saved; check WSL and run `oryc bridge reload` once available."
+                );
+            }
+        }
+        [sub, rest @ ..] if sub == "auth" => {
+            let (host, parsed_transport, wsl_explicit) = parse_bridge_host_args(rest)
+                .map_err(|_| anyhow::anyhow!("Usage: oryc bridge auth HOST [--wsl [DISTRO]]"))?;
+            let config = bridge::load_hosts(&home_dir)?;
+            let distro = if wsl_explicit {
+                parsed_transport.distro().map(str::to_owned)
+            } else if let Some(configured) = config.wsl_distro(&host) {
+                configured.map(str::to_owned)
+            } else if config.entry(&host).is_some() {
+                bail!(
+                    "Host '{host}' uses standard ssh.exe transport. Re-add with `oryc bridge add {host} --wsl` to use persistent WSL ControlMaster authentication."
+                );
+            } else {
+                bail!(
+                    "Host '{host}' is not configured for WSL. Add it first with `oryc bridge add {host} --wsl`."
+                );
+            };
+            authenticate_wsl_host(&host, distro.as_deref())?;
+            let endpoint = start_bridge_daemon(&bridge_dir)?;
+            let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
+            ensure!(resp.ok, "{}", resp.error);
+            if let Some(status) = resp.status {
+                print_bridge_status(&status, false)?;
             }
         }
         [sub, host] if sub == "remove" => {
             oryc_core::launch::validate_host(host)?;
             let mut removed = false;
             bridge::update_hosts(&home_dir, |config| {
-                let before = config.hosts.len();
-                config.hosts.retain(|existing| existing != host);
-                removed = config.hosts.len() < before;
+                removed = config.remove_host(host);
                 Ok(())
             })?;
             if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
@@ -388,7 +525,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             println!("Herdr machine sync: {mode}.");
         }
         _ => bail!(
-            "Usage: oryc bridge (start | stop | status [--json] | reload | list | add HOST | remove HOST | herdr-sync on|off)"
+            "Usage: oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | auth HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)"
         ),
     }
     Ok(())
@@ -1361,5 +1498,43 @@ mod tests {
             }
         );
         assert!(parse_comment_action(&owned(&["resolve", "--id", "a", "file.png"]), cwd).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_bridge_host_and_wsl_flags() {
+        assert_eq!(
+            parse_bridge_host_args(&owned(&["devbox"])).unwrap(),
+            ("devbox".into(), bridge::HostTransport::Ssh, false)
+        );
+        assert_eq!(
+            parse_bridge_host_args(&owned(&["cluster", "--wsl"])).unwrap(),
+            (
+                "cluster".into(),
+                bridge::HostTransport::Wsl { distro: None },
+                true
+            )
+        );
+        assert_eq!(
+            parse_bridge_host_args(&owned(&["cluster", "--wsl", "Ubuntu-24.04"])).unwrap(),
+            (
+                "cluster".into(),
+                bridge::HostTransport::Wsl {
+                    distro: Some("Ubuntu-24.04".into())
+                },
+                true
+            )
+        );
+        assert_eq!(
+            parse_bridge_host_args(&owned(&["--wsl=Ubuntu", "cluster"])).unwrap(),
+            (
+                "cluster".into(),
+                bridge::HostTransport::Wsl {
+                    distro: Some("Ubuntu".into())
+                },
+                true
+            )
+        );
+        assert!(parse_bridge_host_args(&owned(&["cluster", "--wsl", "-bad"])).is_err());
     }
 }

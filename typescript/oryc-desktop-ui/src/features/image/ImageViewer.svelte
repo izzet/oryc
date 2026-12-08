@@ -182,6 +182,9 @@
       displayedSnapshot = snapshot;
       await tick();
       if (!isCurrent()) return;
+      measureViewport();
+      await tick();
+      if (!isCurrent()) return;
       await invoke('acknowledge', {
         ...args,
         generation: t.generation,
@@ -259,20 +262,22 @@
     }
   });
 
+  function measureViewport() {
+    if (!surface) return;
+    const { width, height } = surface.getBoundingClientRect();
+    viewport = { width, height };
+    dpr = window.devicePixelRatio;
+  }
+
   onMount(() => {
     sampler = new PixelSampler();
-    const resize = () => {
-      const { width, height } = surface.getBoundingClientRect();
-      viewport = { width, height };
-      dpr = window.devicePixelRatio;
-    };
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(measureViewport);
     observer.observe(surface);
-    window.addEventListener('resize', resize);
+    window.addEventListener('resize', measureViewport);
     surface.addEventListener('wheel', wheel, { passive: false });
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', measureViewport);
       surface.removeEventListener('wheel', wheel);
     };
   });

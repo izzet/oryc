@@ -21,7 +21,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(330);
 const CONTROL_FILE: &str = "control.json";
 const HOSTS_FILE: &str = "hosts.json";
 
-pub const CONTROL_SOCKET_PATH: &str = "~/.oryc/cm-%C";
+pub const CONTROL_SOCKET_PATH: &str = "~/.oryc/ssh-cm-%C";
+const CONTROL_PATH_OPT: &str = "ControlPath=~/.oryc/ssh-cm-%C";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -80,21 +81,65 @@ pub fn wsl_exec_prefix(distro: Option<&str>) -> Vec<String> {
     args
 }
 
-pub fn wsl_ssh_control_args() -> [&'static str; 12] {
-    [
-        "-o",
-        "ControlMaster=auto",
-        "-o",
-        "ControlPath=~/.oryc/cm-%C",
-        "-o",
-        "ControlPersist=yes",
-        "-o",
-        "ServerAliveInterval=30",
-        "-o",
-        "ServerAliveCountMax=3",
-        "-o",
-        "TCPKeepAlive=yes",
-    ]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WslControlOptions {
+    pub has_control_path: bool,
+    pub has_control_master: bool,
+    pub has_control_persist: bool,
+}
+
+impl WslControlOptions {
+    pub fn ssh_mux_args(&self, master_yes: bool) -> Vec<&'static str> {
+        let mut args = Vec::new();
+        if master_yes {
+            args.extend(["-o", "ControlMaster=yes"]);
+        } else if !self.has_control_master {
+            args.extend(["-o", "ControlMaster=auto"]);
+        }
+        if !self.has_control_path {
+            args.extend(["-o", CONTROL_PATH_OPT]);
+        }
+        if !self.has_control_persist {
+            args.extend(["-o", "ControlPersist=yes"]);
+        }
+        args.extend([
+            "-o",
+            "ServerAliveInterval=30",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-o",
+            "TCPKeepAlive=yes",
+        ]);
+        args
+    }
+
+    pub fn check_args(&self) -> Vec<&'static str> {
+        if self.has_control_path {
+            Vec::new()
+        } else {
+            vec!["-o", CONTROL_PATH_OPT]
+        }
+    }
+}
+
+pub fn parse_wsl_ssh_control_options(ssh_g_stdout: &str) -> WslControlOptions {
+    let mut options = WslControlOptions::default();
+    for line in ssh_g_stdout.lines() {
+        let trimmed = line.trim();
+        if let Some(value) = trimmed.strip_prefix("controlpath ") {
+            let value = value.trim();
+            options.has_control_path = !value.is_empty() && value != "none";
+        } else if let Some(value) = trimmed.strip_prefix("controlmaster ") {
+            let value = value.trim();
+            options.has_control_master =
+                !value.is_empty() && !matches!(value, "false" | "no" | "none");
+        } else if let Some(value) = trimmed.strip_prefix("controlpersist ") {
+            let value = value.trim();
+            options.has_control_persist =
+                !value.is_empty() && !matches!(value, "no" | "0" | "none");
+        }
+    }
+    options
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -280,7 +325,10 @@ pub fn classify_wsl_unavailable(detail: &str) -> bool {
 }
 
 #[cfg(windows)]
-pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
+fn ensure_wsl_ssh_ready_internal(
+    distro: Option<&str>,
+    host: Option<&str>,
+) -> Result<WslControlOptions> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
 
@@ -290,11 +338,13 @@ pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
     command.args([
         "sh",
         "-c",
-        "umask 077 && mkdir -p ~/.oryc && command -v ssh >/dev/null 2>&1 || { echo 'OpenSSH client (ssh) is not installed inside WSL' >&2; exit 1; }",
+        "set -e; umask 077; mkdir -p ~/.oryc; if [ ! -d ~/.ssh ]; then mkdir -m 700 ~/.ssh; fi; if ! command -v ssh >/dev/null 2>&1; then echo 'OpenSSH client (ssh) is not installed inside WSL' >&2; exit 1; fi; if [ -n \"$1\" ]; then exec ssh -G \"$1\"; fi",
+        "oryc",
+        host.unwrap_or(""),
     ]);
     let output = command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .creation_flags(0x08000000)
         .output()
@@ -315,7 +365,21 @@ pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
         }
         bail!("{stderr}");
     }
-    Ok(())
+    let stdout = decode_wsl_output(&output.stdout);
+    Ok(parse_wsl_ssh_control_options(&stdout))
+}
+
+#[cfg(windows)]
+pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
+    ensure_wsl_ssh_ready_internal(distro, None).map(|_| ())
+}
+
+#[cfg(windows)]
+pub fn ensure_wsl_ssh_ready_for_host(
+    distro: Option<&str>,
+    host: &str,
+) -> Result<WslControlOptions> {
+    ensure_wsl_ssh_ready_internal(distro, Some(host))
 }
 
 pub fn classify_ssh_failure(stderr: &str) -> SshFailureKind {
@@ -978,5 +1042,68 @@ mod tests {
         assert!(validate_wsl_distro("Ubuntu-24.04").is_ok());
         assert!(validate_wsl_distro("-Ubuntu").is_err());
         assert!(validate_wsl_distro("").is_err());
+
+        let existing = parse_wsl_ssh_control_options(
+            "hostname cluster.example.edu\ncontrolmaster auto\ncontrolpath /home/user/.ssh/cm-123\ncontrolpersist 28800\n",
+        );
+        assert_eq!(
+            existing,
+            WslControlOptions {
+                has_control_path: true,
+                has_control_master: true,
+                has_control_persist: true,
+            }
+        );
+        assert!(existing.check_args().is_empty());
+        assert_eq!(
+            existing.ssh_mux_args(false),
+            vec![
+                "-o",
+                "ServerAliveInterval=30",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-o",
+                "TCPKeepAlive=yes",
+            ]
+        );
+        assert_eq!(
+            existing.ssh_mux_args(true),
+            vec![
+                "-o",
+                "ControlMaster=yes",
+                "-o",
+                "ServerAliveInterval=30",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-o",
+                "TCPKeepAlive=yes",
+            ]
+        );
+
+        let unconfigured = parse_wsl_ssh_control_options(
+            "controlmaster false\ncontrolpath none\ncontrolpersist no\n",
+        );
+        assert_eq!(unconfigured, WslControlOptions::default());
+        assert_eq!(
+            unconfigured.check_args(),
+            vec!["-o", "ControlPath=~/.oryc/ssh-cm-%C"]
+        );
+        assert_eq!(
+            unconfigured.ssh_mux_args(false),
+            vec![
+                "-o",
+                "ControlMaster=auto",
+                "-o",
+                "ControlPath=~/.oryc/ssh-cm-%C",
+                "-o",
+                "ControlPersist=yes",
+                "-o",
+                "ServerAliveInterval=30",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-o",
+                "TCPKeepAlive=yes",
+            ]
+        );
     }
 }

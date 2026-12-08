@@ -68,7 +68,7 @@ pub fn focus(key: &HSTRING) -> bool {
 
     unsafe extern "system" fn find(hwnd: HWND, parameter: LPARAM) -> BOOL {
         let lookup = unsafe { &mut *(parameter.0 as *mut Lookup<'_>) };
-        if unsafe { IsWindowVisible(hwnd).as_bool() && !GetPropW(hwnd, lookup.key).is_invalid() } {
+        if unsafe { !GetPropW(hwnd, lookup.key).is_invalid() } {
             lookup.result = hwnd;
             return false.into();
         }
@@ -89,11 +89,13 @@ pub fn focus(key: &HSTRING) -> bool {
         if hwnd.is_invalid() {
             return false;
         }
-        if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-        }
-        if !SetForegroundWindow(hwnd).as_bool() {
-            let _ = FlashWindow(hwnd, true);
+        if IsWindowVisible(hwnd).as_bool() {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            }
+            if !SetForegroundWindow(hwnd).as_bool() {
+                let _ = FlashWindow(hwnd, true);
+            }
         }
     }
     true

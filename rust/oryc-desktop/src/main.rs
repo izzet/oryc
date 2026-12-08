@@ -1,8 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
 use oryc_core::{comments, control, paths};
-use std::{path::Path, sync::Arc};
-use tauri::{Emitter, Manager};
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use tauri::{Emitter, Manager, Theme, window::Color};
 use tauri_plugin_dialog::DialogExt;
 #[cfg(windows)]
 mod document_windows;
@@ -15,8 +21,52 @@ type Service = Arc<Core>;
 pub(crate) const BLANK_WINDOW: &str = "--blank";
 const OPEN_RECENT: &str = "--open-recent";
 const AGENT_OPEN: &str = "--agent-open";
+const DARK_BG: Color = Color(0x11, 0x15, 0x1c, 0xff);
+const LIGHT_BG: Color = Color(0xf3, 0xf5, 0xf8, 0xff);
+const REVEAL_FALLBACK_MS: u64 = 2_000;
+struct WindowReveal(AtomicBool);
 #[cfg(windows)]
 struct ControlDirectory(std::path::PathBuf);
+
+fn configured_theme(theme: &str) -> Option<Theme> {
+    match theme {
+        "dark" => Some(Theme::Dark),
+        "light" => Some(Theme::Light),
+        _ => None,
+    }
+}
+
+fn background_for_theme(theme: Option<Theme>) -> Color {
+    match theme {
+        Some(Theme::Light) => LIGHT_BG,
+        _ => DARK_BG,
+    }
+}
+
+fn apply_window_appearance(window: &tauri::WebviewWindow, theme: &str) {
+    let desired = configured_theme(theme);
+    let _ = window.set_theme(desired);
+    let resolved = desired.or_else(|| window.theme().ok());
+    let _ = window.set_background_color(Some(background_for_theme(resolved)));
+}
+
+fn reveal_main(app: &tauri::AppHandle) {
+    let should_show = app
+        .try_state::<WindowReveal>()
+        .is_none_or(|state| !state.0.swap(true, Ordering::SeqCst));
+    if !should_show {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+fn reveal_window(app: tauri::AppHandle) {
+    reveal_main(&app);
+}
 #[tauri::command]
 fn release_snapshot(
     id: String,
@@ -194,8 +244,17 @@ fn remove_recent(id: Option<String>, service: tauri::State<Service>) {
     service.remove_recent(id.as_deref());
 }
 #[tauri::command]
-fn update_settings(settings: Settings, service: tauri::State<Service>) -> Result<(), String> {
-    service.settings(settings).map_err(error)
+fn update_settings(
+    settings: Settings,
+    app: tauri::AppHandle,
+    service: tauri::State<Service>,
+) -> Result<(), String> {
+    let theme = settings.theme.clone();
+    service.settings(settings).map_err(error)?;
+    if let Some(window) = app.get_webview_window("main") {
+        apply_window_appearance(&window, &theme);
+    }
+    Ok(())
 }
 #[tauri::command]
 fn list_hosts() -> Vec<String> {
@@ -294,6 +353,7 @@ fn anyhow_error(message: &str) -> String {
 }
 #[cfg(windows)]
 fn focus_main(app: &tauri::AppHandle) {
+    reveal_main(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -352,6 +412,7 @@ fn control_request(
                 .context("The Oryc window was closed")?;
             if matches!(action, Action::Focus) {
                 service.with_open_document(&id, &document_id, || {
+                    reveal_main(app);
                     window.unminimize()?;
                     window.set_focus()
                 })??;
@@ -550,6 +611,8 @@ fn main() {
                 }
                 app.manage(ControlDirectory(control_dir));
             }
+            let initial_theme = service.state().settings.theme;
+            app.manage(WindowReveal(AtomicBool::new(false)));
             app.manage(service);
             #[cfg(windows)]
             app.manage(document_windows::Registration::default());
@@ -559,11 +622,23 @@ fn main() {
                 jump_list::schedule(app.handle());
             }
             if let Some(window_config) = app.config().app.windows.first().cloned() {
+                let desired_theme = configured_theme(&initial_theme);
                 let webview_builder =
-                    tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+                        .visible(false)
+                        .theme(desired_theme)
+                        .background_color(background_for_theme(desired_theme));
                 #[cfg(windows)]
                 let webview_builder = webview_builder.data_directory(runtime_dir);
-                webview_builder.build()?;
+                let window = webview_builder.build()?;
+                if desired_theme.is_none() {
+                    apply_window_appearance(&window, &initial_theme);
+                }
+                let fallback_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(REVEAL_FALLBACK_MS)).await;
+                    reveal_main(&fallback_handle);
+                });
             }
             let cwd = std::env::current_dir()?;
             // Core tasks run on Tauri's async runtime, including startup launches.
@@ -584,7 +659,10 @@ fn main() {
         })
         .on_window_event(|window, event| {
             #[cfg(windows)]
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
                 document_windows::clear(window);
             }
             #[cfg(not(windows))]
@@ -592,6 +670,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             state,
+            reveal_window,
             open_document,
             close_document,
             retry,

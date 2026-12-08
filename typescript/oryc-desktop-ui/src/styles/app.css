@@ -6,6 +6,22 @@ body,
 #app {
   height: 100%;
   margin: 0;
+  background: #11151c;
+  color-scheme: dark;
+}
+html.light,
+html.light body,
+html.light #app {
+  background: #f3f5f8;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  html.follow-system,
+  html.follow-system body,
+  html.follow-system #app {
+    background: #f3f5f8;
+    color-scheme: light;
+  }
 }
 body {
   font-family: Inter, 'Segoe UI', system-ui, sans-serif;

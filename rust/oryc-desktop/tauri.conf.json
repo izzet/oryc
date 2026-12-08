@@ -14,6 +14,8 @@
       {
         "label": "main",
         "create": false,
+        "visible": false,
+        "backgroundColor": "#11151c",
         "title": "Oryc",
         "width": 1240,
         "height": 900,

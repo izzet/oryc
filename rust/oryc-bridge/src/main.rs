@@ -21,6 +21,7 @@ mod windows_daemon {
         bridge::{
             self, BridgeRequest, BridgeResponse, ControlCommand, ControlRequest, ControlResponse,
             DaemonEndpoint, DaemonStatus, HostStatus, HostTransport, SshFailureKind,
+            WslControlOptions,
         },
         launch, paths,
     };
@@ -391,7 +392,10 @@ mod windows_daemon {
         }
     }
 
-    fn build_ssh_command(transport: &HostTransport) -> Command {
+    fn build_ssh_command(
+        transport: &HostTransport,
+        wsl_control: Option<&WslControlOptions>,
+    ) -> Command {
         match transport {
             HostTransport::Ssh => Command::new("ssh.exe"),
             HostTransport::Wsl { distro } => {
@@ -399,14 +403,21 @@ mod windows_daemon {
                 command.env("WSL_UTF8", "1");
                 command.args(bridge::wsl_exec_prefix(distro.as_deref()));
                 command.arg("ssh");
-                command.args(bridge::wsl_ssh_control_args());
+                let default_control = WslControlOptions::default();
+                let control = wsl_control.unwrap_or(&default_control);
+                command.args(control.ssh_mux_args(false));
                 command
             }
         }
     }
 
-    fn ssh_pipe_write(spec: &TargetSpec, remote_cmd: &str, input: &[u8]) -> Result<()> {
-        let mut child = build_ssh_command(&spec.transport)
+    fn ssh_pipe_write(
+        spec: &TargetSpec,
+        wsl_control: Option<&WslControlOptions>,
+        remote_cmd: &str,
+        input: &[u8],
+    ) -> Result<()> {
+        let mut child = build_ssh_command(&spec.transport, wsl_control)
             .args([
                 "-T",
                 "-o",
@@ -440,7 +451,12 @@ mod windows_daemon {
         Ok(())
     }
 
-    fn install_remote_bridge_files(spec: &TargetSpec, remote_port: u16, token: &str) -> Result<()> {
+    fn install_remote_bridge_files(
+        spec: &TargetSpec,
+        wsl_control: Option<&WslControlOptions>,
+        remote_port: u16,
+        token: &str,
+    ) -> Result<()> {
         let bridge_json = format!(
             "{}\n",
             serde_json::to_string(&bridge::BridgeConfig {
@@ -450,6 +466,7 @@ mod windows_daemon {
         );
         ssh_pipe_write(
             spec,
+            wsl_control,
             "umask 077 && mkdir -p ~/.oryc && cat > ~/.oryc/bridge.json",
             bridge_json.as_bytes(),
         )
@@ -458,6 +475,7 @@ mod windows_daemon {
         let script = REMOTE_CLIENT_SCRIPT.replace("\r\n", "\n");
         let _ = ssh_pipe_write(
             spec,
+            wsl_control,
             "umask 077 && mkdir -p ~/.local/bin && if [ ! -e ~/.local/bin/oryc ] || grep -q 'loopback JSON bridge' ~/.local/bin/oryc 2>/dev/null; then cat > ~/.local/bin/oryc && chmod 700 ~/.local/bin/oryc; else cat >/dev/null; fi",
             script.as_bytes(),
         );
@@ -477,14 +495,18 @@ mod windows_daemon {
             guard.remote_port = None;
             guard.detail.clear();
         }
-        if let HostTransport::Wsl { distro } = &spec.transport {
-            bridge::ensure_wsl_ssh_ready(distro.as_deref()).map_err(|error| {
-                let detail = format!("{error:#}");
-                (bridge::classify_ssh_failure(&detail), detail)
-            })?;
-        }
+        let wsl_control = match &spec.transport {
+            HostTransport::Wsl { distro } => Some(
+                bridge::ensure_wsl_ssh_ready_for_host(distro.as_deref(), &spec.ssh_target)
+                    .map_err(|error| {
+                        let detail = format!("{error:#}");
+                        (bridge::classify_ssh_failure(&detail), detail)
+                    })?,
+            ),
+            HostTransport::Ssh => None,
+        };
         let forward = format!("127.0.0.1:0:127.0.0.1:{local_port}");
-        let mut command = build_ssh_command(&spec.transport);
+        let mut command = build_ssh_command(&spec.transport, wsl_control.as_ref());
         command.args([
             "-N",
             "-T",
@@ -536,17 +558,28 @@ mod windows_daemon {
             }
         });
 
-        let result = monitor_tunnel(&mut child, &rx, spec, local_port, token, stop, state);
+        let result = monitor_tunnel(
+            &mut child,
+            &rx,
+            spec,
+            wsl_control.as_ref(),
+            local_port,
+            token,
+            stop,
+            state,
+        );
         let _ = child.kill();
         let _ = child.wait();
         let _ = reader_thread.join();
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn monitor_tunnel(
         child: &mut Child,
         rx: &mpsc::Receiver<String>,
         spec: &TargetSpec,
+        wsl_control: Option<&WslControlOptions>,
         local_port: u16,
         token: &str,
         stop: &AtomicBool,
@@ -560,7 +593,9 @@ mod windows_daemon {
         while !stop.load(Ordering::SeqCst) {
             while let Ok(line) = rx.try_recv() {
                 if !connected && let Some(remote_port) = parse_allocated_port(&line) {
-                    if let Err(error) = install_remote_bridge_files(spec, remote_port, token) {
+                    if let Err(error) =
+                        install_remote_bridge_files(spec, wsl_control, remote_port, token)
+                    {
                         return Err((SshFailureKind::Transient, format!("{error:#}")));
                     }
                     connected = true;

@@ -325,19 +325,14 @@ fn parse_bridge_host_args(args: &[String]) -> Result<(String, bridge::HostTransp
 
 #[cfg(windows)]
 fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
-    bridge::ensure_wsl_ssh_ready(distro)?;
+    let control = bridge::ensure_wsl_ssh_ready_for_host(distro, host)?;
 
     let check_status = Command::new("wsl.exe")
         .env("WSL_UTF8", "1")
         .args(bridge::wsl_exec_prefix(distro))
-        .args([
-            "ssh",
-            "-O",
-            "check",
-            "-o",
-            &format!("ControlPath={}", bridge::CONTROL_SOCKET_PATH),
-            host,
-        ])
+        .args(["ssh", "-O", "check"])
+        .args(control.check_args())
+        .arg(host)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -348,13 +343,16 @@ fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
         return Ok(());
     }
 
+    println!("Authenticating '{host}' via WSL (enter password/OTP below if prompted)...");
+    let _ = std::io::stdout().flush();
+
     let mut command = Command::new("wsl.exe");
     command.env("WSL_UTF8", "1");
     command.args(bridge::wsl_exec_prefix(distro));
     command.arg("ssh");
-    command.args(["-M", "-N", "-f"]);
-    command.args(bridge::wsl_ssh_control_args());
-    command.args(["-o", "ControlMaster=yes", host]);
+    command.args(["-M", "-N", "-f", "-o", "ConnectTimeout=10"]);
+    command.args(control.ssh_mux_args(true));
+    command.arg(host);
     let status = command
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())

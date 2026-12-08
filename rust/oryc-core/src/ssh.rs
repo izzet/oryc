@@ -469,14 +469,18 @@ impl Session {
         }
 
         let distro_owned = distro.map(str::to_owned);
-        tokio::select! {
+        let alias_owned = alias.clone();
+        let control = tokio::select! {
             _ = cancel.cancelled() => bail!("Connection cancelled"),
             result = tokio::task::spawn_blocking(move || {
-                crate::bridge::ensure_wsl_ssh_ready(distro_owned.as_deref())
+                crate::bridge::ensure_wsl_ssh_ready_for_host(
+                    distro_owned.as_deref(),
+                    &alias_owned,
+                )
             }) => {
-                result.context("WSL readiness task failed")??;
+                result.context("WSL readiness task failed")??
             }
-        }
+        };
 
         let mut cmd = tokio::process::Command::new("wsl.exe");
         cmd.env("WSL_UTF8", "1")
@@ -491,7 +495,7 @@ impl Session {
                 "-o",
                 "ConnectTimeout=15",
             ])
-            .args(crate::bridge::wsl_ssh_control_args());
+            .args(control.ssh_mux_args(false));
         if let Some(port) = port {
             cmd.args(["-p", &port.to_string()]);
         }

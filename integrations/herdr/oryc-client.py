@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """Remote Oryc CLI client speaking the loopback JSON bridge protocol."""
 
-from __future__ import annotations
-
 import ipaddress
 import json
 import os
 import socket
 import sys
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 MAX_LINE_BYTES = 64 * 1024
 
 
-def load_config() -> tuple[str, str]:
+def load_config() -> Tuple[str, str]:
     env_cfg = os.environ.get("ORYC_BRIDGE_CONFIG")
     if env_cfg:
         data = json.loads(Path(env_cfg).read_text(encoding="utf-8"))
@@ -25,7 +24,7 @@ def load_config() -> tuple[str, str]:
         return addr, token
 
     home_dir = Path.home()
-    candidates: list[Path] = [home_dir / ".oryc" / "bridge.json"]
+    candidates: List[Path] = [home_dir / ".oryc" / "bridge.json"]
     xdg_config_dir = os.environ.get("XDG_CONFIG_HOME")
     if xdg_config_dir:
         candidates.append(Path(xdg_config_dir) / "oryc" / "bridge.json")
@@ -63,7 +62,7 @@ def read_bounded_line(sock: socket.socket) -> str:
     return buf.decode("utf-8").rstrip("\r\n")
 
 
-def send_request(addr: str, token: str, args: list[str], cwd: str | None) -> dict:
+def send_request(addr: str, token: str, args: List[str], cwd: Optional[str]) -> Dict[str, Any]:
     payload = (json.dumps({"token": token, "args": args, "cwd": cwd}) + "\n").encode("utf-8")
     if len(payload) > MAX_LINE_BYTES:
         raise RuntimeError("Bridge request exceeds size cap")
@@ -92,7 +91,7 @@ def send_request(addr: str, token: str, args: list[str], cwd: str | None) -> dic
         return json.loads(read_bounded_line(sock))
 
 
-def main(argv: list[str]) -> int:
+def main(argv: List[str]) -> int:
     if argv and argv[0] == "bridge":
         sys.stderr.write("oryc: oryc bridge must run on the Windows host displaying Oryc\n")
         return 1
@@ -100,7 +99,7 @@ def main(argv: list[str]) -> int:
     try:
         addr, token = load_config()
         try:
-            cwd: str | None = os.getcwd()
+            cwd: Optional[str] = os.getcwd()
         except OSError:
             cwd = None
         resp = send_request(addr, token, argv, cwd)

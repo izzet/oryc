@@ -137,6 +137,17 @@
       fail(String(e));
     }
   }
+  async function openRecent(id: string) {
+    error = '';
+    try {
+      await reader?.save();
+      await invoke('open_recent', { id });
+      await refresh();
+    } catch (e) {
+      fail(String(e));
+      await refresh();
+    }
+  }
   async function local() {
     try {
       const path = await invoke<string | null>('choose_local');
@@ -336,7 +347,7 @@
               >
                 <button
                   class="recent-open"
-                  onclick={() => void open(recent.target)}
+                  onclick={() => void openRecent(recent.id)}
                   ><img
                     class="recent-icon"
                     src={recentIcon(recent.name)}

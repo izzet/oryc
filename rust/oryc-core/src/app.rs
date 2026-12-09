@@ -1,6 +1,6 @@
 use crate::{
     auth::{Broker, Changed},
-    failure::{PendingFile, is_pending},
+    failure::{NotRegularFile, PendingFile, is_missing, is_pending},
     ssh::Session,
     *,
 };
@@ -33,6 +33,7 @@ struct Document {
     wake: Arc<Notify>,
     retry: Notify,
     session: AsyncMutex<Option<Session>>,
+    recent_id: Option<String>,
 }
 struct BrowseSession {
     target: Target,
@@ -187,7 +188,47 @@ impl App {
         self.open_at(target, None)
     }
     pub fn open_at(self: &Arc<Self>, mut target: Target, root: Option<String>) -> Result<String> {
-        self.open_with_session(&mut target, None, root, None)
+        self.open_with_session(&mut target, None, root, None, None)
+    }
+    pub fn open_recent(self: &Arc<Self>, recent_id: &str) -> Result<String> {
+        self.open_recent_with_session(recent_id, None)
+    }
+    fn open_recent_with_session(
+        self: &Arc<Self>,
+        recent_id: &str,
+        session: Option<Session>,
+    ) -> Result<String> {
+        let Some(recent) = self
+            .recents()
+            .into_iter()
+            .find(|recent| recent.id == recent_id)
+        else {
+            if let Some(notify) = &self.recents_changed {
+                notify();
+            }
+            anyhow::bail!("This file is no longer in Recent files.");
+        };
+        if let Target::Local { path } = &recent.target {
+            let missing = match std::fs::metadata(path) {
+                Ok(meta) => !meta.is_file(),
+                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            };
+            if missing {
+                self.remove_recent(Some(&recent.id));
+                anyhow::bail!(
+                    "{} is no longer available and was removed from Recent files.",
+                    recent.name
+                );
+            }
+        }
+        let mut target = recent.target;
+        self.open_with_session(
+            &mut target,
+            session,
+            recent.asset_root,
+            None,
+            Some(recent.id),
+        )
     }
     pub fn enable_control(&self, window: Arc<control::Window>) {
         let _ = self.control.set(window);
@@ -203,7 +244,7 @@ impl App {
             self.control.get().is_some(),
             "Oryc command exchange is unavailable"
         );
-        self.open_with_session(&mut target, None, root, Some(id))
+        self.open_with_session(&mut target, None, root, Some(id), None)
     }
     fn publish(&self, id: &str, document_id: &str, target: &Target) -> Result<()> {
         if let Some(window) = self.control.get() {
@@ -223,6 +264,7 @@ impl App {
         session: Option<Session>,
         root: Option<String>,
         name_id: Option<String>,
+        recent_id: Option<String>,
     ) -> Result<String> {
         launch::canonicalize_target(target);
         if let Target::Remote { host, path, .. } = target {
@@ -332,7 +374,11 @@ impl App {
             wake: Arc::new(Notify::new()),
             retry: Notify::new(),
             session: AsyncMutex::new(session),
+            recent_id,
         });
+        if self.writable {
+            *self.warning.lock().unwrap() = None;
+        }
         {
             let mut documents = self.documents.lock().unwrap();
             for old in documents.drain(..) {
@@ -739,7 +785,7 @@ impl App {
             ensure!(!doc.cancel.is_cancelled(), "The document was closed");
             session.take()
         };
-        self.open_with_session(&mut target, session, root, None)
+        self.open_with_session(&mut target, session, root, None, None)
     }
     pub fn acknowledge(
         &self,
@@ -885,7 +931,7 @@ impl App {
                 let meta = tokio::fs::metadata(path)
                     .await
                     .context("Local file is unavailable")?;
-                ensure!(meta.is_file(), "Select a regular file");
+                ensure!(meta.is_file(), NotRegularFile("Select a regular file"));
                 Ok((
                     meta.len(),
                     meta.modified()?
@@ -897,14 +943,17 @@ impl App {
             Target::Remote { path, .. } => {
                 let session = self.session(doc, target).await?;
                 let meta = session.as_ref().unwrap().metadata(path).await?;
-                ensure!(meta.is_regular(), "Select a regular remote file");
+                ensure!(
+                    meta.is_regular(),
+                    NotRegularFile("Select a regular remote file")
+                );
                 Ok((meta.size.unwrap_or(0), meta.mtime.unwrap_or(0) as u64))
             }
         }
     }
     async fn read_local_file(path: &Path, max: u64) -> Result<Vec<u8>> {
         let before = tokio::fs::metadata(path).await?;
-        ensure!(before.is_file(), "Select a regular file");
+        ensure!(before.is_file(), NotRegularFile("Select a regular file"));
         ensure!(before.len() <= max, "File exceeds configured size limit");
         let mut bytes = vec![];
         tokio::fs::File::open(path)
@@ -1089,6 +1138,24 @@ impl App {
                         }
                         reconnect
                     };
+                    if let Some(recent_id) = doc.recent_id.as_deref()
+                        && previous.is_none()
+                        && doc.info.lock().unwrap().confirmed.is_none()
+                        && !terminal
+                        && !reconnect
+                        && is_missing(&error)
+                    {
+                        let (doc_id, name) = {
+                            let info = doc.info.lock().unwrap();
+                            (info.id.clone(), info.name.clone())
+                        };
+                        self.remove_recent(Some(recent_id));
+                        let _ = self.close(&doc_id);
+                        self.launch_error(format!(
+                            "{name} is no longer available and was removed from Recent files."
+                        ));
+                        break;
+                    }
                     self.status(
                         &doc,
                         if terminal {
@@ -1186,7 +1253,7 @@ impl App {
         if let Target::Remote { path, .. } = &mut target {
             *path = canonical;
         }
-        let info = match self.open_with_session(&mut target, Some(session), None, None) {
+        let info = match self.open_with_session(&mut target, Some(session), None, None, None) {
             Ok(info) => {
                 self.browsers.lock().unwrap().remove(id);
                 info
@@ -1296,7 +1363,7 @@ mod tests {
             path: "/paper.pdf".into(),
         };
         let id = app
-            .open_with_session(&mut target, Some(session), None, None)
+            .open_with_session(&mut target, Some(session), None, None, None)
             .unwrap();
         until(&app, |s| s.document.as_ref().unwrap().snapshot.is_some()).await;
         let original = app.state().document.unwrap().snapshot.unwrap();
@@ -1464,5 +1531,117 @@ mod tests {
         assert_eq!(updates.load(Ordering::Relaxed), 2);
         assert!(other_window.recents().is_empty());
         app.shutdown();
+    }
+
+    #[tokio::test]
+    async fn opening_deleted_local_recent_removes_it_and_notifies_jump_list() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("gone.pdf");
+        std::fs::write(&file, b"%PDF-1 temporary").unwrap();
+        let updates = Arc::new(AtomicUsize::new(0));
+        let recents_changed = {
+            let updates = updates.clone();
+            Arc::new(move || {
+                updates.fetch_add(1, Ordering::Relaxed);
+            }) as Changed
+        };
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+            Some(recents_changed),
+            None,
+        )
+        .unwrap();
+        let doc_id = app
+            .open(Target::Local {
+                path: file.to_string_lossy().into(),
+            })
+            .unwrap();
+        until(&app, |s| {
+            s.document.as_ref().is_some_and(|d| d.snapshot.is_some())
+        })
+        .await;
+        let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&doc_id, 1, &snapshot, true, None).unwrap();
+        app.close(&doc_id).unwrap();
+        let recent_id = app.recents()[0].id.clone();
+        assert_eq!(updates.load(Ordering::Relaxed), 1);
+
+        std::fs::remove_file(&file).unwrap();
+        let err = app.open_recent(&recent_id).unwrap_err();
+        assert!(err.to_string().contains("removed from Recent files"));
+        assert!(app.recents().is_empty());
+        assert!(app.state().document.is_none());
+        assert_eq!(updates.load(Ordering::Relaxed), 2);
+        app.shutdown();
+    }
+
+    #[tokio::test]
+    async fn opening_deleted_remote_recent_removes_it_and_returns_home() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = tempfile::tempdir().unwrap();
+        let updates = Arc::new(AtomicUsize::new(0));
+        let recents_changed = {
+            let updates = updates.clone();
+            Arc::new(move || {
+                updates.fetch_add(1, Ordering::Relaxed);
+            }) as Changed
+        };
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+            Some(recents_changed),
+            None,
+        )
+        .unwrap();
+        app.store.lock().unwrap().settings.poll_ms = 50;
+
+        let (session, file, server) = crate::ssh::test_server::connect().await;
+        let mut target = Target::Remote {
+            host: "127.0.0.1".into(),
+            user: Some("fixture".into()),
+            port: Some(session.config.port),
+            path: "/gone.pdf".into(),
+        };
+        let doc_id = app
+            .open_with_session(&mut target, Some(session), None, None, None)
+            .unwrap();
+        until(&app, |s| {
+            s.document.as_ref().is_some_and(|d| d.snapshot.is_some())
+        })
+        .await;
+        let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&doc_id, 1, &snapshot, true, None).unwrap();
+        app.close(&doc_id).unwrap();
+        let recent_id = app.recents()[0].id.clone();
+        assert_eq!(updates.load(Ordering::Relaxed), 1);
+        server.abort();
+
+        let (session2, file2, server2) = crate::ssh::test_server::connect().await;
+        file2.lock().unwrap().bytes = None;
+        drop(file);
+        app.mutate_store(|store| {
+            if let Target::Remote { port, .. } = &mut store.recents[0].target {
+                *port = Some(session2.config.port);
+            }
+        });
+        app.open_recent_with_session(&recent_id, Some(session2))
+            .unwrap();
+        until(&app, |s| {
+            s.document.is_none()
+                && s.recents.is_empty()
+                && s.warning
+                    .as_deref()
+                    .is_some_and(|w| w.contains("removed from Recent files"))
+        })
+        .await;
+        assert_eq!(updates.load(Ordering::Relaxed), 2);
+        app.shutdown();
+        server2.abort();
     }
 }

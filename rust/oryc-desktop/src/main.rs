@@ -117,6 +117,14 @@ async fn open_document(
     open_or_focus(&app, service.open_at(target, root)).await
 }
 #[tauri::command]
+async fn open_recent(
+    id: String,
+    app: tauri::AppHandle,
+    service: tauri::State<'_, Service>,
+) -> Result<String, String> {
+    open_or_focus(&app, service.open_recent(&id)).await
+}
+#[tauri::command]
 fn close_document(id: String, service: tauri::State<Service>) -> Result<(), String> {
     service.close(&id).map_err(error)
 }
@@ -348,9 +356,6 @@ async fn save_to_local(
     Ok(())
 }
 
-fn anyhow_error(message: &str) -> String {
-    message.into()
-}
 #[cfg(windows)]
 fn focus_main(app: &tauri::AppHandle) {
     reveal_main(app);
@@ -465,40 +470,39 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
         let _ = startup;
         return;
     }
-    let target = if first == OPEN_RECENT {
-        args.next()
-            .and_then(|id| service.recents().into_iter().find(|recent| recent.id == id))
-            .map(|recent| recent.target)
-            .ok_or_else(|| anyhow_error("This file is no longer in Recent files."))
-    } else if first == "--open-json" {
-        args.next()
-            .ok_or_else(|| anyhow_error("Missing launch request"))
-            .and_then(|value| serde_json::from_str::<Target>(&value).map_err(|e| e.to_string()))
+    let opened = if first == OPEN_RECENT {
+        match args.next() {
+            Some(id) => service.open_recent(&id),
+            None => Err(anyhow::anyhow!("This file is no longer in Recent files.")),
+        }
     } else {
-        oryc_core::launch::parse(&first, Path::new(cwd)).map_err(|e| e.to_string())
+        let target = if first == "--open-json" {
+            args.next()
+                .ok_or_else(|| anyhow::anyhow!("Missing launch request"))
+                .and_then(|value| {
+                    serde_json::from_str::<Target>(&value).map_err(anyhow::Error::from)
+                })
+        } else {
+            oryc_core::launch::parse(&first, Path::new(cwd))
+        };
+        let root = match args.next().as_deref() {
+            Some("--root") => args.next(),
+            _ => None,
+        };
+        target.and_then(|target| service.open_at(target, root))
     };
-    let root = match args.next().as_deref() {
-        Some("--root") => args.next(),
-        _ => None,
-    };
-    match target {
-        Ok(target) => match service.open_at(target, root) {
-            Ok(_) => {}
-            Err(err) => {
-                #[cfg(windows)]
-                if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
-                    && let Some(control_dir) = app.try_state::<ControlDirectory>()
-                {
-                    let _ = control::send(&control_dir.0, in_use.0.clone(), control::Action::Focus);
-                    if startup {
-                        app.exit(0);
-                    }
-                    return;
-                }
-                service.launch_error(err.to_string());
+    if let Err(err) = opened {
+        #[cfg(windows)]
+        if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
+            && let Some(control_dir) = app.try_state::<ControlDirectory>()
+        {
+            let _ = control::send(&control_dir.0, in_use.0.clone(), control::Action::Focus);
+            if startup {
+                app.exit(0);
             }
-        },
-        Err(error) => service.launch_error(error),
+            return;
+        }
+        service.launch_error(err.to_string());
     }
 }
 fn main() {
@@ -672,6 +676,7 @@ fn main() {
             state,
             reveal_window,
             open_document,
+            open_recent,
             close_document,
             retry,
             snapshot,

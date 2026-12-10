@@ -491,7 +491,30 @@ fn run_bridge(args: &[String]) -> Result<()> {
             let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
             ensure!(resp.ok, "{}", resp.error);
-            if let Some(status) = resp.status {
+            let mut latest = resp.status;
+            let settle_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while std::time::Instant::now() < settle_deadline {
+                let pending = latest.as_ref().is_some_and(|status| {
+                    status.hosts.iter().any(|entry| {
+                        entry.alias == host
+                            && matches!(
+                                entry.state.as_str(),
+                                "connecting" | "auth_needed" | "reconnecting"
+                            )
+                    })
+                });
+                if !pending {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if let Ok(polled) = bridge::send_control(&endpoint, bridge::ControlCommand::Status)
+                    && polled.ok
+                    && polled.status.is_some()
+                {
+                    latest = polled.status;
+                }
+            }
+            if let Some(status) = latest {
                 print_bridge_status(&status, false)?;
             }
         }

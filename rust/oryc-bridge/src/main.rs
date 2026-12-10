@@ -483,33 +483,66 @@ mod windows_daemon {
     }
 
     fn parse_mux_forward_port(stdout: &str, stderr: &str) -> Option<u16> {
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if let Ok(port) = trimmed.parse::<u16>()
-                && port > 0
-            {
-                return Some(port);
-            }
-            if let Some(port) = parse_allocated_port(trimmed) {
-                return Some(port);
-            }
-        }
-        stderr.lines().find_map(parse_allocated_port)
+        stdout
+            .lines()
+            .find_map(|line| {
+                let trimmed = line.trim();
+                trimmed
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|&port| port > 0)
+                    .or_else(|| parse_allocated_port(trimmed))
+            })
+            .or_else(|| stderr.lines().find_map(parse_allocated_port))
     }
 
-    fn wsl_ssh_check(distro: Option<&str>, control: &WslControlOptions, ssh_target: &str) -> bool {
+    fn wsl_ssh_cmd(distro: Option<&str>) -> Command {
         let mut command = Command::new("wsl.exe");
         command
             .env("WSL_UTF8", "1")
             .args(bridge::wsl_exec_prefix(distro))
-            .args(["ssh", "-O", "check"])
+            .arg("ssh")
+            .stdin(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+
+    fn run_wsl_ssh_output(
+        spec: &TargetSpec,
+        mut command: Command,
+    ) -> std::result::Result<(String, String), (SshFailureKind, String)> {
+        let output = command.output().map_err(|error| {
+            (
+                SshFailureKind::Transient,
+                format!("{} failed: {error}", spec.transport.label()),
+            )
+        })?;
+        let stdout = bridge::decode_wsl_output(&output.stdout);
+        let stderr = bridge::decode_wsl_output(&output.stderr);
+        if !output.status.success() {
+            let kind = bridge::classify_ssh_failure(&stderr);
+            let detail = stderr
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .map(|line| line.trim().to_owned())
+                .unwrap_or_else(|| {
+                    format!("{} exited ({})", spec.transport.label(), output.status)
+                });
+            return Err((kind, detail));
+        }
+        Ok((stdout, stderr))
+    }
+
+    fn wsl_ssh_check(distro: Option<&str>, control: &WslControlOptions, ssh_target: &str) -> bool {
+        wsl_ssh_cmd(distro)
+            .args(["-O", "check"])
             .args(control.check_args())
             .arg(ssh_target)
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
-        command.status().is_ok_and(|status| status.success())
+            .status()
+            .is_ok_and(|status| status.success())
     }
 
     fn wsl_ssh_cancel_forward(
@@ -520,18 +553,13 @@ mod windows_daemon {
         local_port: u16,
     ) {
         let forward = format!("127.0.0.1:{remote_port}:127.0.0.1:{local_port}");
-        let mut command = Command::new("wsl.exe");
-        command
-            .env("WSL_UTF8", "1")
-            .args(bridge::wsl_exec_prefix(distro))
-            .args(["ssh", "-O", "cancel"])
+        let _ = wsl_ssh_cmd(distro)
+            .args(["-O", "cancel"])
             .args(control.check_args())
             .args(["-R", &forward, ssh_target])
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
-        let _ = command.status();
+            .status();
     }
 
     fn run_wsl_mux_tunnel(
@@ -549,14 +577,11 @@ mod windows_daemon {
             })?;
 
         if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
-            // Try non-interactive master setup once for key-authenticated WSL hosts.
-            // Password/MFA hosts fail immediately with Permission denied -> auth_needed.
-            let mut master = Command::new("wsl.exe");
+            // Try non-interactive master setup once for key-auth WSL hosts;
+            // password/MFA hosts fail with Permission denied -> auth_needed.
+            let mut master = wsl_ssh_cmd(distro);
             master
-                .env("WSL_UTF8", "1")
-                .args(bridge::wsl_exec_prefix(distro))
                 .args([
-                    "ssh",
                     "-M",
                     "-N",
                     "-f",
@@ -566,71 +591,25 @@ mod windows_daemon {
                     "ConnectTimeout=10",
                 ])
                 .args(wsl_control.ssh_mux_args(true))
-                .arg(&spec.ssh_target)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .creation_flags(CREATE_NO_WINDOW);
-            let output = master.output().map_err(|error| {
-                (
+                .arg(&spec.ssh_target);
+            run_wsl_ssh_output(spec, master)?;
+            if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
+                return Err((
                     SshFailureKind::Transient,
-                    format!("{} failed: {error}", spec.transport.label()),
-                )
-            })?;
-            if !output.status.success() || !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
-                let stderr = bridge::decode_wsl_output(&output.stderr);
-                let kind = bridge::classify_ssh_failure(&stderr);
-                let detail = stderr
-                    .lines()
-                    .rev()
-                    .find(|line| !line.trim().is_empty())
-                    .map(|line| line.trim().to_owned())
-                    .unwrap_or_else(|| {
-                        format!("{} exited ({})", spec.transport.label(), output.status)
-                    });
-                return Err((kind, detail));
+                    "WSL SSH ControlMaster did not stay active".into(),
+                ));
             }
         }
 
-        // OpenSSH's mux client ignores `-N` when attaching to an existing ControlMaster
-        // without `-O`, opening a shell that immediately exits on EOF. Use `-O forward`
-        // so the reverse forward lives directly on the authenticated ControlMaster.
+        // OpenSSH's mux client ignores `-N` without `-O` and opens a shell that exits
+        // on EOF; use `-O forward` so the reverse forward lives directly on the master.
         let forward = format!("127.0.0.1:0:127.0.0.1:{local_port}");
-        let mut forward_cmd = Command::new("wsl.exe");
+        let mut forward_cmd = wsl_ssh_cmd(distro);
         forward_cmd
-            .env("WSL_UTF8", "1")
-            .args(bridge::wsl_exec_prefix(distro))
-            .args(["ssh", "-O", "forward", "-o", "ExitOnForwardFailure=yes"])
+            .args(["-O", "forward", "-o", "ExitOnForwardFailure=yes"])
             .args(wsl_control.check_args())
-            .args(["-R", &forward, &spec.ssh_target])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW);
-        let output = forward_cmd.output().map_err(|error| {
-            (
-                SshFailureKind::Transient,
-                format!("{} failed: {error}", spec.transport.label()),
-            )
-        })?;
-        let stdout = bridge::decode_wsl_output(&output.stdout);
-        let stderr = bridge::decode_wsl_output(&output.stderr);
-        if !output.status.success() {
-            let kind = bridge::classify_ssh_failure(&stderr);
-            let detail = stderr
-                .lines()
-                .rev()
-                .find(|line| !line.trim().is_empty())
-                .map(|line| line.trim().to_owned())
-                .unwrap_or_else(|| {
-                    format!(
-                        "{} forward failed ({})",
-                        spec.transport.label(),
-                        output.status
-                    )
-                });
-            return Err((kind, detail));
-        }
+            .args(["-R", &forward, &spec.ssh_target]);
+        let (stdout, stderr) = run_wsl_ssh_output(spec, forward_cmd)?;
         let remote_port = parse_mux_forward_port(&stdout, &stderr).ok_or_else(|| {
             (
                 SshFailureKind::Transient,

@@ -121,6 +121,41 @@
   color: var(--muted);
 }
 
+.markdown-preview img[data-oryc-loading='1'] {
+  display: none;
+}
+
+.markdown-preview .markdown-image-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  vertical-align: middle;
+  opacity: 0;
+  animation: markdown-loading-appear 0.14s ease-out 0.12s forwards;
+}
+
+.markdown-preview .markdown-image-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes markdown-loading-appear {
+  to {
+    opacity: 1;
+  }
+}
+
 .markdown-preview .markdown-media {
   position: relative;
   display: inline-block;

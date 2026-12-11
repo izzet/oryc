@@ -375,6 +375,25 @@
     }
   });
 
+  function attachLoadingIndicator(image: HTMLImageElement, path: string) {
+    const name = path.split('/').pop() || 'image';
+    image.dataset.orycLoading = '1';
+    const indicator = document.createElement('span');
+    indicator.className = 'markdown-image-loading';
+    indicator.setAttribute('role', 'status');
+    const spinner = document.createElement('span');
+    spinner.className = 'markdown-image-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.textContent = `Loading ${name}…`;
+    indicator.append(spinner, text);
+    image.after(indicator);
+    return () => {
+      delete image.dataset.orycLoading;
+      indicator.remove();
+    };
+  }
+
   function mountPreview(target: HTMLElement, root: string | null) {
     const urls: string[] = [];
     let cancelled = false;
@@ -391,6 +410,15 @@
       let bytesUsed = 0;
       let pixelsUsed = 0;
       const loadedKeys = new SvelteSet<string>();
+      const clearLoading = new SvelteMap<number, () => void>();
+      for (const [index, image] of images.entries()) {
+        const original = image.dataset.orycImage ?? '';
+        const path = parser?.relativePath(original);
+        const format = path && parser?.imageFormat(path);
+        if (path && format && index < maxInlineAssets) {
+          clearLoading.set(index, attachLoadingIndicator(image, path));
+        }
+      }
       for (const [index, image] of images.entries()) {
         if (cancelled) return;
         const original = image.dataset.orycImage ?? '';
@@ -417,6 +445,8 @@
             url = objectUrl(new Blob([bytes], { type: `image/${format}` }));
             cache.set(path, url);
           }
+          clearLoading.get(index)?.();
+          clearLoading.delete(index);
           image.loading = 'lazy';
           image.decoding = 'async';
           image.src = url;
@@ -432,6 +462,8 @@
           }
         } catch (error) {
           if (cancelled) return;
+          clearLoading.get(index)?.();
+          clearLoading.delete(index);
           image.removeAttribute('src');
           image.title = `${original} · ${String(error)}${root ? '' : ' (relative to the Markdown folder)'}`;
         }
@@ -505,6 +537,14 @@
       target.removeEventListener('click', activate);
       for (const el of target.querySelectorAll('.markdown-diagram-error')) {
         el.remove();
+      }
+      for (const el of target.querySelectorAll('.markdown-image-loading')) {
+        el.remove();
+      }
+      for (const img of target.querySelectorAll<HTMLImageElement>(
+        'img[data-oryc-loading]',
+      )) {
+        delete img.dataset.orycLoading;
       }
       for (const url of urls) URL.revokeObjectURL(url);
     };

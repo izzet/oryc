@@ -2024,21 +2024,51 @@ export async function verify(plan: Plan) {
       true,
       'Markdown image lightbox supports fullscreen and closes cleanly on Escape',
     );
-    preview()!.querySelector<HTMLImageElement>('img.markdown-diagram')!.click();
     await until(
-      () => !!document.querySelector('.markdown-lightbox-frame.diagram img'),
-      'Mermaid diagram opened in lightbox',
+      () =>
+        preview()!.querySelectorAll<HTMLImageElement>('img.markdown-diagram')
+          .length === 2,
+      'both Mermaid diagrams rendered',
     );
-    document
-      .querySelector<HTMLButtonElement>(
-        '.markdown-lightbox button[aria-label="Close expanded image"]',
-      )!
-      .click();
-    await until(
-      () => !document.querySelector('.markdown-lightbox'),
-      'Mermaid diagram lightbox closed',
+    const diagrams = Array.from(
+      preview()!.querySelectorAll<HTMLImageElement>('img.markdown-diagram'),
     );
-    check(true, 'Mermaid diagrams also expand in the Markdown lightbox');
+    for (const diagram of diagrams) {
+      diagram.click();
+      await until(
+        () =>
+          (document.querySelector<HTMLImageElement>(
+            '.markdown-lightbox-frame.diagram img',
+          )?.naturalWidth ?? 0) > 0,
+        'Mermaid diagram opened in lightbox',
+      );
+      const diagramImg = document.querySelector<HTMLImageElement>(
+        '.markdown-lightbox-frame.diagram img',
+      )!;
+      const beforeZoom = diagramImg.getBoundingClientRect().width;
+      document
+        .querySelector<HTMLButtonElement>(
+          '.markdown-lightbox button[aria-label="Zoom in"]',
+        )!
+        .click();
+      await until(
+        () => diagramImg.getBoundingClientRect().width > beforeZoom,
+        'Mermaid diagram zoomed in lightbox',
+      );
+      document
+        .querySelector<HTMLButtonElement>(
+          '.markdown-lightbox button[aria-label="Close expanded image"]',
+        )!
+        .click();
+      await until(
+        () => !document.querySelector('.markdown-lightbox'),
+        'Mermaid diagram lightbox closed',
+      );
+    }
+    check(
+      true,
+      'Multiple Mermaid diagrams expand and zoom cleanly in the Markdown lightbox',
+    );
     await annotate(
       '--heading',
       'Local report',

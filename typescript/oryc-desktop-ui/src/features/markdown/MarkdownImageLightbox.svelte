@@ -105,6 +105,11 @@
     if (width > 0 && height > 0) natural = { width, height };
   }
 
+  $effect(() => {
+    void src;
+    if (imageEl?.complete && imageEl.naturalWidth > 0) updateNaturalSize();
+  });
+
   function setFit() {
     mode = 'fit';
     pan = { x: 0, y: 0 };
@@ -236,6 +241,7 @@
 
   onMount(() => {
     dialog?.focus();
+    updateNaturalSize();
     const measure = () => {
       if (!stage) return;
       const rect = stage.getBoundingClientRect();

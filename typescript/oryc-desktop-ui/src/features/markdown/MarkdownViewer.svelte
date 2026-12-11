@@ -56,6 +56,7 @@
   let copied = $state(false);
   let savingCopy = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
+  const diagramSources = new SvelteMap<string, string>();
   let expanded = $state<{
     key: string;
     src: string;
@@ -115,15 +116,18 @@
   }
 
   function openMedia(image: HTMLImageElement) {
-    const src = image.getAttribute('src');
     const key = image.dataset.orycMediaKey;
+    const diagram = image.dataset.orycMediaDiagram === '1';
+    const src =
+      (diagram && key ? diagramSources.get(key) : undefined) ??
+      image.getAttribute('src');
     if (!src || !key) return;
     expanded = {
       key,
       src,
       alt: image.alt,
       label: image.dataset.orycMediaLabel ?? '',
-      diagram: image.dataset.orycMediaDiagram === '1',
+      diagram,
     };
   }
 
@@ -352,7 +356,8 @@
     const root = doc.asset_root;
     const content = display;
     const target = article;
-    if (!source && target && content) return mountPreview(target, root);
+    if (!source && target && content)
+      return untrack(() => mountPreview(target, root));
   });
   $effect(() => {
     const content = display;
@@ -467,13 +472,15 @@
           image.className = 'markdown-diagram';
           image.alt = 'Mermaid diagram';
           const url = objectUrl(new Blob([svg], { type: 'image/svg+xml' }));
+          const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
           image.src = url;
           block.replaceWith(image);
           const key = `diagram:${index}`;
+          diagramSources.set(key, dataUrl);
           attachExpandControl(image, key, 'Mermaid diagram', true);
           loadedKeys.add(key);
           if (expanded?.key === key) {
-            expanded = { ...expanded, src: url };
+            expanded = { ...expanded, src: dataUrl };
           }
         } catch (error) {
           if (cancelled) return;
@@ -646,7 +653,7 @@
       {#if source}
         <pre class="markdown-source">{display.text}</pre>
       {:else}
-        {#key doc.asset_root}
+        {#key `${doc.asset_root ?? ''}:${display.snapshot}`}
           <article
             class="markdown-preview"
             bind:this={article}

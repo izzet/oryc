@@ -1980,6 +1980,65 @@ export async function verify(plan: Plan) {
         !!preview()?.textContent?.includes('<img id="unsafe-markup"'),
       'Markdown keeps raw HTML inert and skips network images',
     );
+    const expandButton = inline('Sibling image')
+      ?.closest('.markdown-media')
+      ?.querySelector<HTMLButtonElement>('button[data-oryc-expand]');
+    check(!!expandButton, 'Loaded Markdown image has an expand button');
+    expandButton!.click();
+    await until(
+      () =>
+        (document.querySelector<HTMLImageElement>('.markdown-lightbox img')
+          ?.naturalWidth ?? 0) === 48,
+      'Markdown image lightbox opened',
+    );
+    const lightboxImage = document.querySelector<HTMLImageElement>(
+      '.markdown-lightbox img',
+    )!;
+    const expandedRect = lightboxImage.getBoundingClientRect();
+    check(
+      expandedRect.width > 48 &&
+        document
+          .querySelector('.markdown-lightbox')
+          ?.textContent?.includes('48 × 32 px') === true,
+      'Markdown image lightbox enlarges the image in Fit mode',
+    );
+    document
+      .querySelector<HTMLButtonElement>(
+        '.markdown-lightbox button[title="Toggle fullscreen (F11)"]',
+      )!
+      .click();
+    await until(
+      () => !!document.querySelector('.app.image-fullscreen'),
+      'Markdown lightbox fullscreen enabled',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+    );
+    await until(
+      () =>
+        !document.querySelector('.markdown-lightbox') &&
+        !document.querySelector('.app.image-fullscreen'),
+      'Escape closes Markdown lightbox and exits fullscreen',
+    );
+    check(
+      true,
+      'Markdown image lightbox supports fullscreen and closes cleanly on Escape',
+    );
+    preview()!.querySelector<HTMLImageElement>('img.markdown-diagram')!.click();
+    await until(
+      () => !!document.querySelector('.markdown-lightbox-frame.diagram img'),
+      'Mermaid diagram opened in lightbox',
+    );
+    document
+      .querySelector<HTMLButtonElement>(
+        '.markdown-lightbox button[aria-label="Close expanded image"]',
+      )!
+      .click();
+    await until(
+      () => !document.querySelector('.markdown-lightbox'),
+      'Mermaid diagram lightbox closed',
+    );
+    check(true, 'Mermaid diagrams also expand in the Markdown lightbox');
     await annotate(
       '--heading',
       'Local report',

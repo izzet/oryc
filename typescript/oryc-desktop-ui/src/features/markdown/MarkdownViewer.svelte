@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { invoke } from '@tauri-apps/api/core';
   import {
     commentAnchorSummary,
@@ -16,24 +16,29 @@
     type MarkdownSelectionDraft,
   } from '../../lib/markdown/comments';
   import type { Comment, DocumentInfo } from '../../lib/types';
+  import MarkdownImageLightbox from './MarkdownImageLightbox.svelte';
   import './markdown.css';
 
   let {
     doc,
+    fullscreen = false,
     commentsOpen = false,
     selectedCommentId = null,
     ontogglecomments = () => {},
     onstartcomment = () => {},
     onselectcomment = () => {},
+    onfullscreen = async () => {},
     onerror,
     onbusy,
   }: {
     doc: DocumentInfo;
+    fullscreen?: boolean;
     commentsOpen?: boolean;
     selectedCommentId?: string | null;
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
     onselectcomment?: (commentId: string) => void;
+    onfullscreen?: (value: boolean) => Promise<void>;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
@@ -51,6 +56,13 @@
   let copied = $state(false);
   let savingCopy = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
+  let expanded = $state<{
+    key: string;
+    src: string;
+    alt: string;
+    label: string;
+    diagram: boolean;
+  }>();
   let openCommentsCount = $derived(
     doc.comments.filter((comment) => comment.status === 'open').length,
   );
@@ -89,11 +101,84 @@
 
   async function changeMode(value: boolean) {
     if (value === source) return;
+    if (value && expanded) closeExpanded();
     const at = fraction();
     source = value;
     await tick();
     restore(at);
     scheduleSave();
+  }
+
+  function closeExpanded() {
+    if (fullscreen) void onfullscreen(false);
+    expanded = undefined;
+  }
+
+  function openMedia(image: HTMLImageElement) {
+    const src = image.getAttribute('src');
+    const key = image.dataset.orycMediaKey;
+    if (!src || !key) return;
+    expanded = {
+      key,
+      src,
+      alt: image.alt,
+      label: image.dataset.orycMediaLabel ?? '',
+      diagram: image.dataset.orycMediaDiagram === '1',
+    };
+  }
+
+  function attachExpandControl(
+    image: HTMLImageElement,
+    key: string,
+    label: string,
+    diagram: boolean,
+  ) {
+    image.dataset.orycMediaKey = key;
+    image.dataset.orycMediaLabel = label;
+    image.dataset.orycMediaDiagram = diagram ? '1' : '0';
+    let wrapper = image.parentElement;
+    if (!wrapper || !wrapper.classList.contains('markdown-media')) {
+      wrapper = document.createElement('span');
+      wrapper.className = diagram
+        ? 'markdown-media markdown-media-diagram'
+        : 'markdown-media';
+      image.replaceWith(wrapper);
+      wrapper.append(image);
+    }
+    if (!wrapper.querySelector('button[data-oryc-expand]')) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'markdown-media-expand';
+      button.dataset.orycExpand = key;
+      const text = diagram ? 'Expand diagram' : 'Expand image';
+      button.title = text;
+      button.setAttribute('aria-label', text);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.6');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      for (const d of [
+        'M2.5 6V2.5H6',
+        'M10 2.5h3.5V6',
+        'M13.5 10v3.5H10',
+        'M6 13.5H2.5V10',
+      ]) {
+        const path = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'path',
+        );
+        path.setAttribute('d', d);
+        svg.append(path);
+      }
+      button.append(svg);
+      wrapper.append(button);
+    }
   }
 
   function headingElement(title: string) {
@@ -300,11 +385,13 @@
       const cache = new SvelteMap<string, string>();
       let bytesUsed = 0;
       let pixelsUsed = 0;
+      const loadedKeys = new SvelteSet<string>();
       for (const [index, image] of images.entries()) {
         if (cancelled) return;
         const original = image.dataset.orycImage ?? '';
         const path = parser?.relativePath(original);
         const format = path && parser?.imageFormat(path);
+        const key = `image:${index}:${original}`;
         try {
           if (!path || !format)
             throw new Error('Use a relative PNG, JPEG, or WebP path');
@@ -328,19 +415,41 @@
           image.loading = 'lazy';
           image.decoding = 'async';
           image.src = url;
+          attachExpandControl(image, key, original, false);
+          loadedKeys.add(key);
+          if (expanded?.key === key) {
+            expanded = {
+              ...expanded,
+              src: url,
+              alt: image.alt,
+              label: original,
+            };
+          }
         } catch (error) {
           if (cancelled) return;
           image.removeAttribute('src');
           image.title = `${original} · ${String(error)}${root ? '' : ' (relative to the Markdown folder)'}`;
         }
       }
+      if (
+        !cancelled &&
+        expanded &&
+        !expanded.diagram &&
+        !loadedKeys.has(expanded.key)
+      ) {
+        closeExpanded();
+      }
     }
     async function loadDiagrams() {
       const blocks = Array.from(
         target.querySelectorAll<HTMLElement>('pre[data-oryc-diagram]'),
       );
-      if (!blocks.length) return;
+      if (!blocks.length) {
+        if (expanded?.diagram) closeExpanded();
+        return;
+      }
       const { renderAsync } = await import('pele/lazy');
+      const loadedKeys = new SvelteSet<string>();
       for (const [index, block] of blocks.entries()) {
         if (cancelled) return;
         try {
@@ -357,8 +466,15 @@
           const image = document.createElement('img');
           image.className = 'markdown-diagram';
           image.alt = 'Mermaid diagram';
-          image.src = objectUrl(new Blob([svg], { type: 'image/svg+xml' }));
+          const url = objectUrl(new Blob([svg], { type: 'image/svg+xml' }));
+          image.src = url;
           block.replaceWith(image);
+          const key = `diagram:${index}`;
+          attachExpandControl(image, key, 'Mermaid diagram', true);
+          loadedKeys.add(key);
+          if (expanded?.key === key) {
+            expanded = { ...expanded, src: url };
+          }
         } catch (error) {
           if (cancelled) return;
           const diagnostic = document.createElement('p');
@@ -366,6 +482,9 @@
           diagnostic.textContent = `Mermaid: ${String(error).slice(0, 400)}`;
           block.after(diagnostic);
         }
+      }
+      if (!cancelled && expanded?.diagram && !loadedKeys.has(expanded.key)) {
+        closeExpanded();
       }
     }
     target.addEventListener('click', activate);
@@ -399,16 +518,36 @@
 
   function activate(event: MouseEvent) {
     if (!(event.target instanceof Element)) return;
-    const button = event.target.closest('[data-oryc-copy]');
-    const code = button?.parentElement?.querySelector('code')?.textContent;
+    const copyButton = event.target.closest('[data-oryc-copy]');
+    const code = copyButton?.parentElement?.querySelector('code')?.textContent;
     if (code !== undefined) {
       void copy(code);
       return;
     }
+    const expandButton = event.target.closest<HTMLButtonElement>(
+      'button[data-oryc-expand]',
+    );
+    if (expandButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      const image =
+        expandButton.parentElement?.querySelector<HTMLImageElement>('img[src]');
+      if (image) openMedia(image);
+      return;
+    }
     const link = event.target.closest<HTMLAnchorElement>('a[data-oryc-link]');
-    if (!link) return;
-    event.preventDefault();
-    void follow(link.dataset.orycLink ?? '');
+    if (link) {
+      event.preventDefault();
+      void follow(link.dataset.orycLink ?? '');
+      return;
+    }
+    const media = event.target.closest<HTMLImageElement>(
+      'img[data-oryc-media-key][src]',
+    );
+    if (media) {
+      event.preventDefault();
+      openMedia(media);
+    }
   }
 
   async function follow(href: string) {
@@ -454,6 +593,7 @@
 
   onDestroy(() => {
     active = false;
+    if (fullscreen) void onfullscreen(false);
     clearTimeout(saveTimer);
     clearTimeout(copyTimer);
     void save();
@@ -539,4 +679,15 @@
       </div>
     {/if}
   </div>
+  {#if expanded}
+    <MarkdownImageLightbox
+      src={expanded.src}
+      alt={expanded.alt}
+      label={expanded.label}
+      diagram={expanded.diagram}
+      {fullscreen}
+      {onfullscreen}
+      onclose={closeExpanded}
+    />
+  {/if}
 </section>

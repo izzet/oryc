@@ -143,11 +143,13 @@
       {#key doc.id}
         <MarkdownViewer
           {doc}
+          {fullscreen}
           {commentsOpen}
           {selectedCommentId}
           ontogglecomments={() => (commentsOpen = !commentsOpen)}
           onstartcomment={startComment}
           onselectcomment={selectCommentFromOverlay}
+          {onfullscreen}
           {onerror}
           {onbusy}
           bind:this={markdown}

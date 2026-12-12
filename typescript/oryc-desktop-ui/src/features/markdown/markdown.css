@@ -121,11 +121,204 @@
   color: var(--muted);
 }
 
+.markdown-preview img[data-oryc-loading='1'] {
+  display: none;
+}
+
+.markdown-preview .markdown-image-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  vertical-align: middle;
+  opacity: 0;
+  animation: markdown-loading-appear 0.14s ease-out 0.12s forwards;
+}
+
+.markdown-preview .markdown-image-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes markdown-loading-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+.markdown-preview .markdown-media {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.markdown-preview .markdown-media-diagram {
+  display: block;
+  width: fit-content;
+  margin: 0 0 1em;
+}
+
+.markdown-preview .markdown-media img[src] {
+  cursor: zoom-in;
+}
+
+.markdown-preview a[data-oryc-link] .markdown-media img[src] {
+  cursor: pointer;
+}
+
+.markdown-preview .markdown-media-expand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition:
+    opacity 0.14s,
+    background 0.12s;
+}
+
+.markdown-preview .markdown-media:hover .markdown-media-expand,
+.markdown-preview .markdown-media:focus-within .markdown-media-expand {
+  opacity: 1;
+}
+
+.markdown-preview .markdown-media-expand:hover {
+  background: var(--hover);
+}
+
 .markdown-preview .markdown-diagram {
   display: block;
   margin: 0 0 1em;
   background: #f5f2eb;
   border-radius: 5px;
+}
+
+.markdown-preview .markdown-media-diagram .markdown-diagram {
+  margin: 0;
+}
+
+.markdown-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg) 94%, black);
+  color: var(--text);
+  outline: none;
+}
+
+.markdown-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.markdown-lightbox-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.markdown-lightbox-meta strong,
+.markdown-lightbox-meta span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.markdown-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.markdown-lightbox-actions button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.markdown-lightbox-actions button.pressed {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.markdown-lightbox-zoom {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.markdown-lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: none;
+}
+
+.markdown-lightbox-stage.pannable {
+  cursor: grab;
+}
+
+.markdown-lightbox-stage.dragging {
+  cursor: grabbing;
+}
+
+.markdown-lightbox-frame {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  will-change: transform;
+}
+
+.markdown-lightbox-frame.diagram {
+  background: #f5f2eb;
+  padding: 16px;
+}
+
+.markdown-lightbox-frame img {
+  display: block;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
 }
 
 .markdown-diagram-error {

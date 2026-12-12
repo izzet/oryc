@@ -68,10 +68,7 @@
     await invoke('reveal_window');
   }
   $effect(() => {
-    if (
-      imageFullscreen &&
-      (!document || document.format === 'pdf' || document.format === 'markdown')
-    )
+    if (imageFullscreen && (!document || document.format === 'pdf'))
       void setImageFullscreen(false);
   });
   let readerFeedback = $state({ id: '', rendering: false, error: '' });

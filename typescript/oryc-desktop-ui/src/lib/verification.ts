@@ -1980,6 +1980,95 @@ export async function verify(plan: Plan) {
         !!preview()?.textContent?.includes('<img id="unsafe-markup"'),
       'Markdown keeps raw HTML inert and skips network images',
     );
+    const expandButton = inline('Sibling image')
+      ?.closest('.markdown-media')
+      ?.querySelector<HTMLButtonElement>('button[data-oryc-expand]');
+    check(!!expandButton, 'Loaded Markdown image has an expand button');
+    expandButton!.click();
+    await until(
+      () =>
+        (document.querySelector<HTMLImageElement>('.markdown-lightbox img')
+          ?.naturalWidth ?? 0) === 48,
+      'Markdown image lightbox opened',
+    );
+    const lightboxImage = document.querySelector<HTMLImageElement>(
+      '.markdown-lightbox img',
+    )!;
+    const expandedRect = lightboxImage.getBoundingClientRect();
+    check(
+      expandedRect.width > 48 &&
+        document
+          .querySelector('.markdown-lightbox')
+          ?.textContent?.includes('48 × 32 px') === true,
+      'Markdown image lightbox enlarges the image in Fit mode',
+    );
+    document
+      .querySelector<HTMLButtonElement>(
+        '.markdown-lightbox button[title="Toggle fullscreen (F11)"]',
+      )!
+      .click();
+    await until(
+      () => !!document.querySelector('.app.image-fullscreen'),
+      'Markdown lightbox fullscreen enabled',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+    );
+    await until(
+      () =>
+        !document.querySelector('.markdown-lightbox') &&
+        !document.querySelector('.app.image-fullscreen'),
+      'Escape closes Markdown lightbox and exits fullscreen',
+    );
+    check(
+      true,
+      'Markdown image lightbox supports fullscreen and closes cleanly on Escape',
+    );
+    await until(
+      () =>
+        preview()!.querySelectorAll<HTMLImageElement>('img.markdown-diagram')
+          .length === 2,
+      'both Mermaid diagrams rendered',
+    );
+    const diagrams = Array.from(
+      preview()!.querySelectorAll<HTMLImageElement>('img.markdown-diagram'),
+    );
+    for (const diagram of diagrams) {
+      diagram.click();
+      await until(
+        () =>
+          (document.querySelector<HTMLImageElement>(
+            '.markdown-lightbox-frame.diagram img',
+          )?.naturalWidth ?? 0) > 0,
+        'Mermaid diagram opened in lightbox',
+      );
+      const diagramImg = document.querySelector<HTMLImageElement>(
+        '.markdown-lightbox-frame.diagram img',
+      )!;
+      const beforeZoom = diagramImg.getBoundingClientRect().width;
+      document
+        .querySelector<HTMLButtonElement>(
+          '.markdown-lightbox button[aria-label="Zoom in"]',
+        )!
+        .click();
+      await until(
+        () => diagramImg.getBoundingClientRect().width > beforeZoom,
+        'Mermaid diagram zoomed in lightbox',
+      );
+      document
+        .querySelector<HTMLButtonElement>(
+          '.markdown-lightbox button[aria-label="Close expanded image"]',
+        )!
+        .click();
+      await until(
+        () => !document.querySelector('.markdown-lightbox'),
+        'Mermaid diagram lightbox closed',
+      );
+    }
+    check(
+      true,
+      'Multiple Mermaid diagrams expand and zoom cleanly in the Markdown lightbox',
+    );
     await annotate(
       '--heading',
       'Local report',

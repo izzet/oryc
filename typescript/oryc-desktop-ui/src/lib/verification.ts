@@ -2103,6 +2103,76 @@ export async function verify(plan: Plan) {
       true,
       'Markdown Standard and Wide reading widths toggle and persist cleanly',
     );
+    const mdOutlineButton = document.querySelector<HTMLButtonElement>(
+      '.markdown-viewer .toolbar button[title="Document outline"]',
+    )!;
+    mdOutlineButton.click();
+    await until(
+      () =>
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            '.markdown-viewer .outline button',
+          ),
+        ).some((el) => el.textContent?.trim() === 'Local report'),
+      'Markdown outline lists document headings',
+    );
+    document
+      .querySelector<HTMLButtonElement>('.markdown-viewer .outline button')!
+      .click();
+    mdOutlineButton.click();
+    await until(
+      () => !document.querySelector('.markdown-viewer .outline'),
+      'Markdown outline closed',
+    );
+    check(true, 'Markdown outline toggles and navigates headings');
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'f',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () => !!document.querySelector('.markdown-viewer #find-input'),
+      'Ctrl+F opened Markdown find bar',
+    );
+    const mdFindInput = document.querySelector<HTMLInputElement>(
+      '.markdown-viewer #find-input',
+    )!;
+    mdFindInput.value = 'report';
+    mdFindInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await until(
+      () =>
+        document
+          .querySelector('.markdown-viewer .find-count')
+          ?.textContent?.trim() === '1 / 2',
+      'Markdown find matched both occurrences',
+    );
+    document
+      .querySelector<HTMLButtonElement>(
+        '.markdown-viewer .find-bar button[type="submit"]',
+      )!
+      .click();
+    await until(
+      () =>
+        document
+          .querySelector('.markdown-viewer .find-count')
+          ?.textContent?.trim() === '2 / 2',
+      'Markdown find Next advanced to second match',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () => !document.querySelector('.markdown-viewer .find-bar'),
+      'Escape closed Markdown find bar',
+    );
+    check(true, 'Markdown find highlights, counts, and steps through matches');
     await annotate(
       '--heading',
       'Local report',

@@ -15,6 +15,14 @@
     markdownSelectionFromDom,
     type MarkdownSelectionDraft,
   } from '../../lib/markdown/comments';
+  import {
+    applyFindHighlights,
+    clearFindHighlights,
+    collectFindRanges,
+    extractMarkdownOutline,
+    scrollRangeIntoView,
+    type MarkdownOutlineItem,
+  } from '../../lib/markdown/find';
   import type { Comment, DocumentInfo } from '../../lib/types';
   import MarkdownImageLightbox from './MarkdownImageLightbox.svelte';
   import './markdown.css';
@@ -51,9 +59,22 @@
   let parser: typeof import('../../lib/markdown/render') | undefined;
   let scroll = $state<HTMLElement>();
   let article = $state<HTMLElement>();
+  let sourcePre = $state<HTMLElement>();
   let display = $state<{ html: string; text: string; snapshot: string }>();
   let source = $state(initial.view.markdown?.source ?? false);
   let wide = $state(initial.view.markdown?.wide ?? false);
+  let showOutline = $state(false);
+  let outline = $state<MarkdownOutlineItem[]>([]);
+  let minOutlineLevel = $derived(
+    outline.length ? Math.min(...outline.map((item) => item.level)) : 1,
+  );
+  let showFind = $state(false);
+  let query = $state('');
+  let findInput = $state<HTMLInputElement>();
+  let findCount = $state(0);
+  let findIndex = $state(-1);
+  let findRanges: Range[] = [];
+  let lastFindTrigger = '';
   let copied = $state(false);
   let savingCopy = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
@@ -288,9 +309,10 @@
       if (!isCurrent()) return;
       const text = decoder.decode(buffer);
       const html = parser.renderMarkdown(text);
-      const outline = document.createElement('template');
-      outline.innerHTML = html;
+      const outlineTemplate = document.createElement('template');
+      outlineTemplate.innerHTML = html;
       const at = display ? fraction() : (t.view.markdown?.fraction ?? 0);
+      outline = extractMarkdownOutline(outlineTemplate.content);
       display = { html, text, snapshot };
       await tick();
       if (!isCurrent()) return;
@@ -301,7 +323,7 @@
         success: true,
         rendered: {
           kind: 'markdown',
-          headings: articleHeadings(outline.content).map(
+          headings: articleHeadings(outlineTemplate.content).map(
             (heading) => heading.textContent?.trim() ?? '',
           ),
         },
@@ -663,8 +685,112 @@
     }
   }
 
+  async function jumpToHeading(item: MarkdownOutlineItem) {
+    if (source) {
+      source = false;
+      scheduleSave();
+      await tick();
+    }
+    if (!article) return;
+    const target =
+      articleHeadings(article)[item.index] ??
+      (item.id
+        ? article.querySelector<HTMLElement>(`#${CSS.escape(item.id)}`)
+        : null);
+    target?.scrollIntoView({ block: 'start' });
+    scheduleSave();
+  }
+
+  function runFind(scrollToActive: boolean) {
+    const container = source ? sourcePre : article;
+    if (!showFind || !query || !container) {
+      findRanges = [];
+      findCount = 0;
+      findIndex = -1;
+      clearFindHighlights();
+      return;
+    }
+    findRanges = collectFindRanges(container, query);
+    findCount = findRanges.length;
+    if (!findCount) {
+      findIndex = -1;
+      clearFindHighlights();
+      return;
+    }
+    if (scrollToActive || findIndex < 0 || findIndex >= findCount) {
+      findIndex = 0;
+    }
+    applyFindHighlights(findRanges, findIndex);
+    if (scrollToActive && scroll) {
+      scrollRangeIntoView(findRanges[findIndex]!, scroll);
+    }
+  }
+
+  function stepFind(delta: number) {
+    if (!query) return;
+    if (!findRanges.length) {
+      runFind(true);
+      return;
+    }
+    findIndex = (findIndex + delta + findRanges.length) % findRanges.length;
+    applyFindHighlights(findRanges, findIndex);
+    if (scroll) {
+      scrollRangeIntoView(findRanges[findIndex]!, scroll);
+    }
+  }
+
+  async function openFind() {
+    showFind = true;
+    await tick();
+    findInput?.focus();
+    findInput?.select();
+  }
+
+  function closeFind() {
+    showFind = false;
+    findRanges = [];
+    findCount = 0;
+    findIndex = -1;
+    lastFindTrigger = '';
+    clearFindHighlights();
+  }
+
+  function keyboard(event: KeyboardEvent) {
+    if (expanded) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      void openFind();
+    } else if (event.key === 'Escape' && showFind) {
+      closeFind();
+    }
+  }
+
+  $effect(() => {
+    const visible = showFind;
+    const term = query;
+    const inSource = source;
+    const content = display;
+    const container = inSource ? sourcePre : article;
+    const commentsSig = commentsKey;
+    if (!visible || !term || !content || !container || !commentsSig) {
+      untrack(() => {
+        findRanges = [];
+        findCount = 0;
+        findIndex = -1;
+        if (!visible || !term) lastFindTrigger = '';
+        clearFindHighlights();
+      });
+      return;
+    }
+    const trigger = `${term}\0${inSource}`;
+    const shouldScroll = trigger !== lastFindTrigger;
+    lastFindTrigger = trigger;
+    untrack(() => runFind(shouldScroll));
+  });
+
   onDestroy(() => {
     active = false;
+    clearFindHighlights();
     if (fullscreen) void onfullscreen(false);
     clearTimeout(saveTimer);
     clearTimeout(copyTimer);
@@ -672,8 +798,22 @@
   });
 </script>
 
+<svelte:window onkeydown={keyboard} />
 <section class="markdown-viewer">
   <div class="toolbar" aria-label="Markdown view">
+    <button
+      class:pressed={showOutline}
+      aria-pressed={showOutline}
+      onclick={() => (showOutline = !showOutline)}
+      title="Document outline">☷ <span>Outline</span></button
+    >
+    <button
+      class:pressed={showFind}
+      aria-pressed={showFind}
+      onclick={() => (showFind ? closeFind() : void openFind())}
+      title="Find (Ctrl+F)">⌕ <span>Find</span></button
+    >
+    <div class="separator"></div>
     <button
       class:pressed={!source}
       aria-pressed={!source}
@@ -719,51 +859,106 @@
         : 'Comments'}</button
     >
   </div>
-  <div
-    class="markdown-scroll"
-    bind:this={scroll}
-    onscroll={() => {
-      scheduleSave();
-      if (selectionDraft) selectionDraft = undefined;
-    }}
-  >
-    {#if display}
-      {#if source}
-        <pre class="markdown-source" class:wide>{display.text}</pre>
-      {:else}
-        {#key `${doc.asset_root ?? ''}:${display.snapshot}`}
-          <article
-            class="markdown-preview"
-            class:wide
-            bind:this={article}
-            onpointerup={() =>
-              requestAnimationFrame(() => updateSelectionPill())}
-          >
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -- Parsed by markdown-it with raw HTML disabled. -->
-            {@html display.html}
-          </article>
-        {/key}
-        {#if selectionDraft}
+  {#if showFind}
+    <form
+      class="find-bar"
+      onsubmit={(event) => {
+        event.preventDefault();
+        stepFind(1);
+      }}
+    >
+      <input
+        id="find-input"
+        bind:this={findInput}
+        bind:value={query}
+        placeholder="Find in document"
+        aria-label="Search text"
+        onkeydown={(event) => {
+          if (event.key === 'Enter' && event.shiftKey) {
+            event.preventDefault();
+            stepFind(-1);
+          }
+        }}
+      />
+      {#if query}
+        <span class="find-count muted" role="status">
+          {findCount ? `${findIndex + 1} / ${findCount}` : '0 / 0'}
+        </span>
+      {/if}
+      <button type="submit" disabled={!findCount}>Next</button>
+      <button type="button" disabled={!findCount} onclick={() => stepFind(-1)}
+        >Previous</button
+      >
+      <button type="button" onclick={closeFind} aria-label="Close search"
+        >×</button
+      >
+    </form>
+  {/if}
+  <div class="reader-body">
+    {#if showOutline}
+      <aside class="outline" aria-label="Document outline">
+        <h3>Document outline</h3>
+        {#if !outline.length}
+          <p class="muted">No headings in this document.</p>
+        {/if}
+        {#each outline as item (`${item.index}:${item.id}`)}
           <button
             type="button"
-            class="comment-selection-pill"
-            style:left={`${selectionDraft.pillX}px`}
-            style:top={`${selectionDraft.pillY}px`}
-            onpointerdown={(event) => event.stopPropagation()}
-            onclick={triggerSelectionComment}>Add comment</button
+            style:padding-left={`${12 + (item.level - minOutlineLevel) * 12}px`}
+            onclick={() => void jumpToHeading(item)}>{item.title}</button
           >
-        {/if}
-      {/if}
-    {:else}
-      <div class="reader-empty">
-        <h2>
-          {doc.status === 'invalid'
-            ? 'Could not display Markdown'
-            : 'Opening Markdown'}
-        </h2>
-        <p>{doc.detail || doc.name}</p>
-      </div>
+        {/each}
+      </aside>
     {/if}
+    <div
+      class="markdown-scroll"
+      bind:this={scroll}
+      onscroll={() => {
+        scheduleSave();
+        if (selectionDraft) selectionDraft = undefined;
+      }}
+    >
+      {#if display}
+        {#if source}
+          <pre
+            class="markdown-source"
+            class:wide
+            bind:this={sourcePre}>{display.text}</pre>
+        {:else}
+          {#key `${doc.asset_root ?? ''}:${display.snapshot}`}
+            <article
+              class="markdown-preview"
+              class:wide
+              bind:this={article}
+              onpointerup={() =>
+                requestAnimationFrame(() => updateSelectionPill())}
+            >
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -- Parsed by markdown-it with raw HTML disabled. -->
+              {@html display.html}
+            </article>
+          {/key}
+          {#if selectionDraft}
+            <button
+              type="button"
+              class="comment-selection-pill"
+              style:left={`${selectionDraft.pillX}px`}
+              style:top={`${selectionDraft.pillY}px`}
+              onpointerdown={(event) => event.stopPropagation()}
+              onclick={triggerSelectionComment}>Add comment</button
+            >
+          {/if}
+        {/if}
+      {:else}
+        <div class="reader-empty">
+          <h2>
+            {doc.status === 'invalid'
+              ? 'Could not display Markdown'
+              : 'Opening Markdown'}
+          </h2>
+          <p>{doc.detail || doc.name}</p>
+        </div>
+      {/if}
+    </div>
   </div>
   {#if expanded}
     <MarkdownImageLightbox

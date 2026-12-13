@@ -11,6 +11,7 @@ export type DocumentFormat = 'pdf' | 'png' | 'jpeg' | 'webp' | 'markdown';
 export interface MarkdownView {
   source: boolean;
   fraction: number;
+  wide?: boolean;
 }
 export type ImageZoomMode =
   'fit_width' | 'fit_image' | 'fill' | 'actual' | 'custom';

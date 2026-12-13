@@ -29,6 +29,11 @@
   font-size: 13px;
 }
 
+.markdown-preview.wide,
+.markdown-source.wide {
+  width: 100%;
+}
+
 .markdown-preview > :first-child {
   margin-top: 0;
 }

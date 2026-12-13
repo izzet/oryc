@@ -74,6 +74,8 @@ impl DocumentFormat {
 pub struct MarkdownView {
     pub source: bool,
     pub fraction: f64,
+    #[serde(default)]
+    pub wide: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

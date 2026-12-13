@@ -1048,9 +1048,14 @@ impl App {
             let watched = PathBuf::from(path);
             if let Ok(mut w) =
                 notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                    if event
-                        .is_ok_and(|e| e.paths.iter().any(|p| p.file_name() == watched.file_name()))
-                    {
+                    if event.is_ok_and(|e| {
+                        matches!(
+                            e.kind,
+                            notify::EventKind::Create(_)
+                                | notify::EventKind::Modify(_)
+                                | notify::EventKind::Remove(_)
+                        ) && e.paths.iter().any(|p| p.file_name() == watched.file_name())
+                    }) {
                         wake.notify_one();
                     }
                 })
@@ -1762,6 +1767,11 @@ mod tests {
         .await;
         let snapshot = app.state().document.unwrap().snapshot.unwrap();
         app.acknowledge(&doc_id, 1, &snapshot, true, None).unwrap();
+        {
+            let mut store = app.store.lock().unwrap();
+            store.settings.poll_ms = 50;
+            store.settings.verify_ms = 100;
+        }
 
         let events_after_confirm = changed_events.load(Ordering::Relaxed);
         tokio::time::sleep(Duration::from_millis(350)).await;

@@ -8,8 +8,27 @@
 .markdown-scroll {
   flex: 1;
   overflow: auto;
+  min-width: 0;
   min-height: 0;
   position: relative;
+}
+
+.find-count {
+  align-self: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  text-align: center;
+}
+
+::highlight(oryc-find) {
+  background-color: rgb(255 202 102 / 0.34);
+  color: inherit;
+}
+
+::highlight(oryc-find-current) {
+  background-color: rgb(255 166 43 / 0.78);
+  color: #111;
 }
 
 .markdown-preview,

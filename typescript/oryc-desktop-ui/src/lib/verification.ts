@@ -2069,6 +2069,40 @@ export async function verify(plan: Plan) {
       true,
       'Multiple Mermaid diagrams expand and zoom cleanly in the Markdown lightbox',
     );
+    const mdButton = (label: string) =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '.markdown-viewer .toolbar button',
+        ),
+      ).find((el) => el.textContent?.trim() === label)!;
+    const standardWidth = preview()!.getBoundingClientRect().width;
+    check(
+      mdButton('Standard').getAttribute('aria-pressed') === 'true' &&
+        mdButton('Wide').getAttribute('aria-pressed') === 'false',
+      'Markdown opens in Standard reading width by default',
+    );
+    mdButton('Wide').click();
+    await until(
+      () =>
+        mdButton('Wide').getAttribute('aria-pressed') === 'true' &&
+        preview()!.getBoundingClientRect().width > standardWidth + 20,
+      'Markdown switched to Wide reading width',
+    );
+    await until(
+      async () => (await state()).document?.view.markdown?.wide === true,
+      'Wide reading width persisted in Markdown view state',
+    );
+    mdButton('Standard').click();
+    await until(
+      () =>
+        mdButton('Standard').getAttribute('aria-pressed') === 'true' &&
+        Math.abs(preview()!.getBoundingClientRect().width - standardWidth) < 2,
+      'Markdown restored Standard reading width',
+    );
+    check(
+      true,
+      'Markdown Standard and Wide reading widths toggle and persist cleanly',
+    );
     await annotate(
       '--heading',
       'Local report',

@@ -53,6 +53,7 @@
   let article = $state<HTMLElement>();
   let display = $state<{ html: string; text: string; snapshot: string }>();
   let source = $state(initial.view.markdown?.source ?? false);
+  let wide = $state(initial.view.markdown?.wide ?? false);
   let copied = $state(false);
   let savingCopy = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
@@ -91,7 +92,10 @@
     if (!display) return;
     await invoke('update_view', {
       id: initial.id,
-      view: { ...initial.view, markdown: { source, fraction: fraction() } },
+      view: {
+        ...initial.view,
+        markdown: { source, fraction: fraction(), wide },
+      },
     }).catch(() => {});
   }
 
@@ -105,6 +109,15 @@
     if (value && expanded) closeExpanded();
     const at = fraction();
     source = value;
+    await tick();
+    restore(at);
+    scheduleSave();
+  }
+
+  async function changeWidth(value: boolean) {
+    if (value === wide) return;
+    const at = fraction();
+    wide = value;
     await tick();
     restore(at);
     scheduleSave();
@@ -659,6 +672,19 @@
       aria-pressed={source}
       onclick={() => void changeMode(true)}>Source</button
     >
+    <div class="separator"></div>
+    <button
+      class:pressed={!wide}
+      aria-pressed={!wide}
+      title="Standard reading width"
+      onclick={() => void changeWidth(false)}>Standard</button
+    >
+    <button
+      class:pressed={wide}
+      aria-pressed={wide}
+      title="Wide reading width"
+      onclick={() => void changeWidth(true)}>Wide</button
+    >
     <div class="toolbar-spacer"></div>
     {#if copied}<span class="muted" role="status">Copied</span>{/if}
     <button
@@ -691,11 +717,12 @@
   >
     {#if display}
       {#if source}
-        <pre class="markdown-source">{display.text}</pre>
+        <pre class="markdown-source" class:wide>{display.text}</pre>
       {:else}
         {#key `${doc.asset_root ?? ''}:${display.snapshot}`}
           <article
             class="markdown-preview"
+            class:wide
             bind:this={article}
             onpointerup={() =>
               requestAnimationFrame(() => updateSelectionPill())}

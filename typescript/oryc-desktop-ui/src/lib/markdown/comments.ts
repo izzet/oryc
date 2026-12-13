@@ -17,6 +17,7 @@ interface TextSegment {
 }
 
 const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
+const HEADING_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
 const BLOCK_SELECTOR =
   'p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, td, th, dt, dd';
 
@@ -56,14 +57,19 @@ export function nearestHeadingForNode(
   node: Node,
 ): HTMLElement | null {
   const headings = articleHeadings(article);
+  let lo = 0;
+  let hi = headings.length - 1;
   let match: HTMLElement | null = null;
-  for (const heading of headings) {
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const heading = headings[mid]!;
     if (heading.contains(node)) return heading;
     const position = heading.compareDocumentPosition(node);
     if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
       match = heading;
+      lo = mid + 1;
     } else {
-      break;
+      hi = mid - 1;
     }
   }
   return match;
@@ -84,25 +90,42 @@ function collectSectionSegments(
   article: HTMLElement,
   targetHeading: HTMLElement | null,
 ): { text: string; segments: TextSegment[] } {
-  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement;
-      if (!parent || parent.closest('[data-oryc-ui]')) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      if (!node.textContent) return NodeFilter.FILTER_SKIP;
-      if (nearestHeadingForNode(article, node) !== targetHeading) {
-        return NodeFilter.FILTER_SKIP;
-      }
-      return NodeFilter.FILTER_ACCEPT;
+  const walker = document.createTreeWalker(
+    article,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(node) {
+        if (node instanceof Element) {
+          if (node.hasAttribute('data-oryc-ui')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (HEADING_TAGS.has(node.tagName)) {
+            return NodeFilter.FILTER_ACCEPT;
+          }
+          return NodeFilter.FILTER_SKIP;
+        }
+        return node.textContent
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP;
+      },
     },
-  });
+  );
+
+  if (targetHeading) {
+    walker.currentNode = targetHeading;
+  }
 
   const segments: TextSegment[] = [];
   let text = '';
   let lastBlock: Element | null = null;
   let current: Node | null;
   while ((current = walker.nextNode())) {
+    if (current instanceof Element) {
+      if (HEADING_TAGS.has(current.tagName) && current !== targetHeading) {
+        break;
+      }
+      continue;
+    }
     const textNode = current as Text;
     const block = closestBlockElement(textNode, article);
     if (segments.length > 0 && block !== lastBlock) {
@@ -235,9 +258,22 @@ export function applyMarkdownComments(
       (c.status === 'open' || c.id === selectedId),
   );
 
+  const headingOnlyByTitle = new Map<string, MarkdownComment[]>();
+  for (const comment of visible) {
+    if (!comment.anchor.quote && comment.anchor.heading) {
+      const list = headingOnlyByTitle.get(comment.anchor.heading);
+      if (list) list.push(comment);
+      else headingOnlyByTitle.set(comment.anchor.heading, [comment]);
+    }
+  }
+
+  const headingsByTitle = new Map<string, HTMLElement>();
   for (const headingEl of articleHeadings(article)) {
     const title = headingTitle(headingEl);
     if (!title) continue;
+    if (!headingsByTitle.has(title)) {
+      headingsByTitle.set(title, headingEl);
+    }
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -253,10 +289,8 @@ export function applyMarkdownComments(
     headingEl.append(btn);
     createdUi.push(btn);
 
-    const headingOnly = visible.filter(
-      (c) => c.anchor.heading === title && !c.anchor.quote,
-    );
-    if (headingOnly.length) {
+    const headingOnly = headingOnlyByTitle.get(title);
+    if (headingOnly?.length) {
       headingEl.classList.add('oryc-comment-heading');
       decoratedHeadings.push(headingEl);
       for (const comment of headingOnly) {
@@ -294,15 +328,24 @@ export function applyMarkdownComments(
   }
 
   const wraps: SliceWrap[] = [];
+  const sectionCache = new Map<
+    HTMLElement | null,
+    { text: string; segments: TextSegment[] }
+  >();
   for (const comment of visible) {
     const quote = comment.anchor.quote;
     if (!quote) continue;
     const headingEl = comment.anchor.heading
-      ? (findHeadingElement(article, comment.anchor.heading) ?? null)
+      ? (headingsByTitle.get(comment.anchor.heading) ?? null)
       : null;
     if (comment.anchor.heading && !headingEl) continue;
 
-    const { text, segments } = collectSectionSegments(article, headingEl);
+    let section = sectionCache.get(headingEl);
+    if (!section) {
+      section = collectSectionSegments(article, headingEl);
+      sectionCache.set(headingEl, section);
+    }
+    const { text, segments } = section;
     const occurrenceIndex = Math.max(0, (comment.anchor.occurrence ?? 1) - 1);
     let matchStart = findNthMatch(text, quote, occurrenceIndex);
     if (matchStart === -1 && occurrenceIndex > 0) {

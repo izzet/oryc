@@ -68,6 +68,17 @@
   let openCommentsCount = $derived(
     doc.comments.filter((comment) => comment.status === 'open').length,
   );
+  let commentsKey = $derived(
+    `${JSON.stringify(
+      doc.comments
+        .filter(
+          (comment) =>
+            comment.anchor.kind === 'markdown' &&
+            (comment.status === 'open' || comment.id === selectedCommentId),
+        )
+        .map((comment) => [comment.id, comment.status, comment.anchor]),
+    )}|${selectedCommentId ?? ''}`,
+  );
   let active = true;
   let sequence = 0;
   let requested = '';
@@ -375,15 +386,16 @@
   $effect(() => {
     const content = display;
     const target = article;
-    const comments = doc.comments;
-    const selected = selectedCommentId;
-    if (!source && target && content) {
-      return applyMarkdownComments(
-        target,
-        comments,
-        selected,
-        startHeadingComment,
-        onselectcomment,
+    const key = commentsKey;
+    if (!source && target && content && key) {
+      return untrack(() =>
+        applyMarkdownComments(
+          target,
+          doc.comments,
+          selectedCommentId,
+          startHeadingComment,
+          onselectcomment,
+        ),
       );
     }
   });

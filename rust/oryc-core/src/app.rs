@@ -19,6 +19,13 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+const MAX_REMOTE_VERIFY_BYTES: u64 = 1024 * 1024;
+
+fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
 struct Snapshot {
     path: PathBuf,
     hash: [u8; 32],
@@ -45,6 +52,7 @@ pub struct App {
     control: OnceLock<Arc<control::Window>>,
     documents: Mutex<Vec<Arc<Document>>>,
     store: Mutex<Store>,
+    store_stamp: Mutex<Option<(u64, SystemTime)>>,
     browsers: Mutex<HashMap<String, Arc<BrowseSession>>>,
     attempts: Mutex<HashMap<String, CancellationToken>>,
     warning: Mutex<Option<String>>,
@@ -83,11 +91,13 @@ impl App {
         };
         let cache = crate::cache::Cache::new(&cache_dir)?;
         let cache_dir = cache.path.clone();
+        let store_stamp = file_stamp(&config_file);
         Ok(Arc::new(Self {
             transition: Mutex::new(()),
             control: OnceLock::new(),
             documents: Mutex::new(vec![]),
             store: Mutex::new(store),
+            store_stamp: Mutex::new(store_stamp),
             browsers: Mutex::new(HashMap::new()),
             attempts: Mutex::new(HashMap::new()),
             warning: Mutex::new(warning),
@@ -106,10 +116,15 @@ impl App {
     }
     fn refresh_store(&self) -> MutexGuard<'_, Store> {
         let mut current = self.store.lock().unwrap();
-        if self.writable
-            && let Ok(store) = persistence::load(&self.config_file)
-        {
-            *current = store;
+        if self.writable {
+            let stamp = file_stamp(&self.config_file);
+            let mut cached = self.store_stamp.lock().unwrap();
+            if stamp != *cached
+                && let Ok(store) = persistence::load(&self.config_file)
+            {
+                *current = store;
+                *cached = stamp;
+            }
         }
         current
     }
@@ -131,13 +146,14 @@ impl App {
             warning: self.warning.lock().unwrap().clone(),
         }
     }
-    fn mutate_store(&self, mutate: impl FnOnce(&mut Store)) -> bool {
+    fn mutate_store_if(&self, mutate: impl FnOnce(&mut Store) -> bool) -> bool {
         if !self.writable {
             return false;
         }
-        match persistence::update(&self.config_file, mutate) {
+        match persistence::update_if(&self.config_file, mutate) {
             Ok(store) => {
                 *self.store.lock().unwrap() = store;
+                *self.store_stamp.lock().unwrap() = file_stamp(&self.config_file);
                 true
             }
             Err(error) => {
@@ -146,6 +162,12 @@ impl App {
                 false
             }
         }
+    }
+    fn mutate_store(&self, mutate: impl FnOnce(&mut Store)) -> bool {
+        self.mutate_store_if(|store| {
+            mutate(store);
+            true
+        })
     }
     fn mutate_recent_list(&self, mutate: impl FnOnce(&mut Vec<Recent>)) {
         let Some(notify) = &self.recents_changed else {
@@ -615,15 +637,26 @@ impl App {
     }
     pub fn update_view(&self, id: &str, view: View) -> Result<()> {
         let doc = self.document(id)?;
-        let mut info = doc.info.lock().unwrap();
-        info.view = view.sanitize();
-        let target = info.target.clone();
-        let view = info.view.clone();
-        drop(info);
-        self.mutate_store(|store| {
-            if let Some(recent) = store.recents.iter_mut().find(|r| r.target == target) {
-                recent.view = view;
+        let sanitized = view.sanitize();
+        let (target, changed) = {
+            let mut info = doc.info.lock().unwrap();
+            let changed = info.view != sanitized;
+            if changed {
+                info.view = sanitized.clone();
             }
+            (info.target.clone(), changed)
+        };
+        if !changed {
+            return Ok(());
+        }
+        self.mutate_store_if(|store| {
+            if let Some(recent) = store.recents.iter_mut().find(|r| r.target == target)
+                && recent.view != sanitized
+            {
+                recent.view = sanitized;
+                return true;
+            }
+            false
         });
         Ok(())
     }
@@ -971,17 +1004,25 @@ impl App {
         Ok(bytes)
     }
 
-    async fn fetch(&self, doc: &Document, target: &Target, max: u64) -> Result<Vec<u8>> {
+    async fn fetch(
+        &self,
+        doc: &Document,
+        target: &Target,
+        max: u64,
+        announce: bool,
+    ) -> Result<Vec<u8>> {
         let _permit = self.transfers.acquire().await?;
-        self.status(
-            doc,
-            if matches!(target, Target::Remote { .. }) {
-                DocumentStatus::Downloading
-            } else {
-                DocumentStatus::Reading
-            },
-            "Reading a complete snapshot".into(),
-        );
+        if announce {
+            self.status(
+                doc,
+                if matches!(target, Target::Remote { .. }) {
+                    DocumentStatus::Downloading
+                } else {
+                    DocumentStatus::Reading
+                },
+                "Reading a complete snapshot".into(),
+            );
+        }
         let bytes = match target {
             Target::Local { path } => Self::read_local_file(Path::new(path), max).await?,
             Target::Remote { path, .. } => {
@@ -1021,7 +1062,8 @@ impl App {
             }
         }
         let mut previous = None;
-        let mut checked = Instant::now() - Duration::from_secs(3600);
+        let mut checked = Instant::now();
+        let mut force_verify = true;
         let mut failures = 0u32;
         loop {
             if doc.cancel.is_cancelled() {
@@ -1030,21 +1072,44 @@ impl App {
             let settings = self.store.lock().unwrap().settings.clone();
             let operation = async {
                 let metadata = self.metadata(&doc, &target).await?;
-                if previous != Some(metadata)
-                    || checked.elapsed() >= Duration::from_millis(settings.verify_ms)
-                {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                    ensure!(
-                        self.metadata(&doc, &target).await? == metadata,
-                        PendingFile("Waiting for the rebuild to settle")
-                    );
-                    let max_mb = if doc.info.lock().unwrap().format == DocumentFormat::Markdown {
-                        settings.max_mb.min(8)
-                    } else {
-                        settings.max_mb
+                let metadata_changed = previous != Some(metadata);
+                let explicit_or_changed = metadata_changed || force_verify;
+                let periodic_due = !explicit_or_changed
+                    && checked.elapsed() >= Duration::from_millis(settings.verify_ms);
+                let should_periodic_verify = periodic_due
+                    && match &target {
+                        Target::Local { .. } => true,
+                        Target::Remote { .. } => {
+                            metadata.1 == 0 || metadata.0 <= MAX_REMOTE_VERIFY_BYTES
+                        }
                     };
-                    let bytes = self.fetch(&doc, &target, max_mb * 1024 * 1024).await?;
-                    let hash: [u8; 32] = Sha256::digest(&bytes).into();
+                if explicit_or_changed || should_periodic_verify {
+                    if explicit_or_changed {
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        ensure!(
+                            self.metadata(&doc, &target).await? == metadata,
+                            PendingFile("Waiting for the rebuild to settle")
+                        );
+                    }
+                    let (max_mb, is_watching) = {
+                        let info = doc.info.lock().unwrap();
+                        let max_mb = if info.format == DocumentFormat::Markdown {
+                            settings.max_mb.min(8)
+                        } else {
+                            settings.max_mb
+                        };
+                        (max_mb, info.status == DocumentStatus::Watching)
+                    };
+                    let announce = explicit_or_changed || !is_watching;
+                    let bytes = self
+                        .fetch(&doc, &target, max_mb * 1024 * 1024, announce)
+                        .await?;
+                    let (bytes, hash) = tokio::task::spawn_blocking(move || {
+                        let hash: [u8; 32] = Sha256::digest(&bytes).into();
+                        (bytes, hash)
+                    })
+                    .await
+                    .context("Snapshot verification failed")?;
                     let duplicate = doc
                         .snapshots
                         .lock()
@@ -1085,24 +1150,38 @@ impl App {
                                     .into(),
                             );
                         } else {
-                            let mut info = doc.info.lock().unwrap();
-                            if info.confirmed.as_deref() == Some(&snapshot) {
-                                info.snapshot = Some(snapshot);
-                                info.status = DocumentStatus::Watching;
-                                info.detail.clear();
-                            } else {
-                                if info.snapshot.as_deref() != Some(&snapshot) {
-                                    info.revision += 1;
+                            let changed = {
+                                let mut info = doc.info.lock().unwrap();
+                                if info.confirmed.as_deref() == Some(&snapshot) {
+                                    let changed = info.snapshot.as_deref() != Some(&snapshot)
+                                        || info.status != DocumentStatus::Watching
+                                        || !info.detail.is_empty();
+                                    info.snapshot = Some(snapshot);
+                                    info.status = DocumentStatus::Watching;
+                                    info.detail.clear();
+                                    changed
+                                } else {
+                                    if info.snapshot.as_deref() != Some(&snapshot) {
+                                        info.revision += 1;
+                                    }
+                                    let changed = info.snapshot.as_deref() != Some(&snapshot)
+                                        || info.status != DocumentStatus::Ready
+                                        || info.detail != "Update ready";
+                                    info.snapshot = Some(snapshot);
+                                    info.status = DocumentStatus::Ready;
+                                    info.detail = "Update ready".into();
+                                    changed
                                 }
-                                info.snapshot = Some(snapshot);
-                                info.status = DocumentStatus::Ready;
-                                info.detail = "Update ready".into();
+                            };
+                            if changed {
+                                (self.changed)();
                             }
-                            drop(info);
-                            (self.changed)();
                         }
                     }
                     previous = Some(metadata);
+                    checked = Instant::now();
+                    force_verify = false;
+                } else if periodic_due {
                     checked = Instant::now();
                 }
                 Ok::<_, anyhow::Error>(())
@@ -1116,7 +1195,7 @@ impl App {
                 Err(error) => {
                     failures += 1;
                     // Verify again after recovery, even if a replacement restores the same metadata.
-                    checked = Instant::now() - Duration::from_secs(3600);
+                    force_verify = true;
                     let detail = format!("{error:#}");
                     let terminal = detail.contains("Authentication")
                         || detail.contains("passphrase")
@@ -1182,7 +1261,7 @@ impl App {
                     }
                 }
             };
-            tokio::select! { _ = doc.cancel.cancelled() => break, _ = doc.wake.notified() => { checked = Instant::now() - Duration::from_secs(3600); }, _ = tokio::time::sleep(Duration::from_millis(delay)) => () }
+            tokio::select! { _ = doc.cancel.cancelled() => break, _ = doc.wake.notified() => { force_verify = true; }, _ = tokio::time::sleep(Duration::from_millis(delay)) => () }
         }
         drop(watcher);
         if let Some(session) = doc.session.lock().await.take() {
@@ -1643,5 +1722,65 @@ mod tests {
         assert_eq!(updates.load(Ordering::Relaxed), 2);
         app.shutdown();
         server2.abort();
+    }
+
+    #[tokio::test]
+    async fn idle_periodic_verification_does_not_emit_spurious_state_changes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("steady.md");
+        std::fs::write(&file, b"# Steady\n\nContent\n").unwrap();
+        let changed_events = Arc::new(AtomicUsize::new(0));
+        let on_changed = {
+            let changed_events = changed_events.clone();
+            Arc::new(move || {
+                changed_events.fetch_add(1, Ordering::Relaxed);
+            }) as Changed
+        };
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            on_changed,
+            None,
+            None,
+        )
+        .unwrap();
+        {
+            let mut store = app.store.lock().unwrap();
+            store.settings.poll_ms = 50;
+            store.settings.verify_ms = 100;
+        }
+        let doc_id = app
+            .open(Target::Local {
+                path: file.to_string_lossy().into(),
+            })
+            .unwrap();
+        until(&app, |s| {
+            s.document.as_ref().is_some_and(|d| d.snapshot.is_some())
+        })
+        .await;
+        let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&doc_id, 1, &snapshot, true, None).unwrap();
+
+        let events_after_confirm = changed_events.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        assert_eq!(
+            changed_events.load(Ordering::Relaxed),
+            events_after_confirm,
+            "unchanged periodic verify should not emit state-changed events"
+        );
+        assert_eq!(
+            app.state().document.unwrap().status,
+            DocumentStatus::Watching
+        );
+
+        // Unchanged update_view should be a no-op without rewriting settings.json.
+        let config_path = root.path().join("config").join("settings.json");
+        let before_stamp = file_stamp(&config_path);
+        app.update_view(&doc_id, View::default()).unwrap();
+        assert_eq!(file_stamp(&config_path), before_stamp);
+
+        app.shutdown();
     }
 }

@@ -30,11 +30,15 @@ impl Broker {
             .collect()
     }
     pub fn cancel(&self, owner: &str) {
-        self.pending
-            .lock()
-            .unwrap()
-            .retain(|_, (challenge, _)| challenge.owner != owner);
-        (self.changed)();
+        let removed = {
+            let mut pending = self.pending.lock().unwrap();
+            let before = pending.len();
+            pending.retain(|_, (challenge, _)| challenge.owner != owner);
+            pending.len() != before
+        };
+        if removed {
+            (self.changed)();
+        }
     }
     pub fn respond(&self, id: &str, response: Option<Vec<String>>) -> Result<()> {
         let (_, sender) = self
@@ -75,8 +79,9 @@ impl Broker {
             _ = cancel.cancelled() => None,
             result = tokio::time::timeout(Duration::from_secs(300), rx) => result.ok().and_then(Result::ok).flatten(),
         };
-        self.pending.lock().unwrap().remove(&id);
-        (self.changed)();
+        if self.pending.lock().unwrap().remove(&id).is_some() {
+            (self.changed)();
+        }
         match result {
             Some(values) => Ok(values),
             None => bail!("Connection cancelled or authentication prompt expired"),

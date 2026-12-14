@@ -55,7 +55,8 @@ request with `tools/check-commit-msg.mjs`, ignoring merge commits.
 Leave the type out of pull request titles, as in `Add a reading width toggle`.
 GitHub copies the title into the merge commit's message, and release-please reads
 a typed title there as a second commit, so the change would appear twice in the
-changelog.
+changelog. CI enforces this with `tools/check-pr-title.mjs`, exempting
+`release-please` release pull requests.
 
 release-please reads the commits on `main` and keeps one release pull request
 open with the next version and its changelog. Merging that pull request creates

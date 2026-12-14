@@ -30,22 +30,22 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='oryc-core')].version"
+          "jsonpath": "$.package[?(@.name.value=='oryc-core')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='oryc-cli')].version"
+          "jsonpath": "$.package[?(@.name.value=='oryc-cli')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='oryc-bridge')].version"
+          "jsonpath": "$.package[?(@.name.value=='oryc-bridge')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='oryc-desktop')].version"
+          "jsonpath": "$.package[?(@.name.value=='oryc-desktop')].version"
         },
         {
           "type": "json",

@@ -8,3 +8,6 @@ target/
 RemotePDF_Coding_Agent_Handoff.md
 **/pnpm-lock.yaml
 lefthook-local.yml
+CHANGELOG.md
+.release-please-manifest.json
+rust/oryc-desktop/tauri.conf.json

@@ -31,7 +31,8 @@
     connectionOwner = $state(''),
     settingsOpen = $state(false),
     error = $state(''),
-    ready = $state(false);
+    ready = $state(false),
+    appVersion = $state('');
   let draft = $state<Settings>({
     poll_ms: 1000,
     verify_ms: 15000,
@@ -200,6 +201,11 @@
         }),
       );
       await refresh();
+      void invoke<string>('app_version')
+        .then((version) => {
+          if (alive) appVersion = version;
+        })
+        .catch(() => {});
       ready = true;
       await reveal();
       const plan = await invoke<import('./lib/verification').Plan | null>(
@@ -387,7 +393,8 @@
         >
       </div>
       <p class="privacy-note">
-        Read-only SSH access · Credentials never saved · No cloud account
+        Read-only SSH access · Credentials never saved · No cloud account{#if appVersion}
+          · v{appVersion}{/if}
       </p>
     </main>
   {/if}
@@ -463,6 +470,8 @@
             /></label
           >
           <footer>
+            {#if appVersion}<span class="dialog-version">Oryc {appVersion}</span
+              >{/if}
             <button type="button" onclick={() => (settingsOpen = false)}
               >Cancel</button
             ><button class="primary" type="submit">Save preferences</button>

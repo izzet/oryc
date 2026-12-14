@@ -620,7 +620,7 @@ pub fn rewrite_remote_args(
             .map(String::as_str)
             .collect::<Vec<_>>()
             .as_slice(),
-        ["--help" | "-h" | "--version"]
+        ["--help" | "-h" | "--version" | "-V"]
             | [
                 "open"
                     | "list"

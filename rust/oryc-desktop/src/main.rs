@@ -79,9 +79,18 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(error)
+}
+
 #[tauri::command]
-fn state(service: tauri::State<Service>) -> State {
-    service.state()
+async fn state(service: tauri::State<'_, Service>) -> Result<State, String> {
+    let service = service.inner().clone();
+    blocking(move || service.state()).await
 }
 async fn open_or_focus(
     app: &tauri::AppHandle,
@@ -178,17 +187,21 @@ fn open_markdown_url(url: String) -> Result<(), String> {
     tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(error)
 }
 #[tauri::command]
-fn acknowledge(
+async fn acknowledge(
     id: String,
     generation: u64,
     snapshot: String,
     success: bool,
     rendered: Option<control::Rendered>,
-    service: tauri::State<Service>,
+    service: tauri::State<'_, Service>,
 ) -> Result<(), String> {
-    service
-        .acknowledge(&id, generation, &snapshot, success, rendered)
-        .map_err(error)
+    let service = service.inner().clone();
+    blocking(move || {
+        service
+            .acknowledge(&id, generation, &snapshot, success, rendered)
+            .map_err(error)
+    })
+    .await?
 }
 #[tauri::command]
 fn dismiss_annotation(
@@ -199,41 +212,48 @@ fn dismiss_annotation(
     service.dismiss_annotation(&id, &token).map_err(error)
 }
 #[tauri::command]
-fn add_comment(
+async fn add_comment(
     id: String,
     anchor: comments::CommentAnchor,
     body: String,
-    service: tauri::State<Service>,
+    service: tauri::State<'_, Service>,
 ) -> Result<comments::Comment, String> {
-    service.add_comment(&id, anchor, body).map_err(error)
+    let service = service.inner().clone();
+    blocking(move || service.add_comment(&id, anchor, body).map_err(error)).await?
 }
 #[tauri::command]
-fn reply_comment(
+async fn reply_comment(
     id: String,
     comment_id: String,
     body: String,
-    service: tauri::State<Service>,
+    service: tauri::State<'_, Service>,
 ) -> Result<comments::Comment, String> {
-    service.reply_comment(&id, &comment_id, body).map_err(error)
+    let service = service.inner().clone();
+    blocking(move || service.reply_comment(&id, &comment_id, body).map_err(error)).await?
 }
 #[tauri::command]
-fn set_comment_status(
+async fn set_comment_status(
     id: String,
     comment_id: String,
     status: comments::CommentStatus,
-    service: tauri::State<Service>,
+    service: tauri::State<'_, Service>,
 ) -> Result<comments::Comment, String> {
-    service
-        .set_comment_status(&id, &comment_id, status)
-        .map_err(error)
+    let service = service.inner().clone();
+    blocking(move || {
+        service
+            .set_comment_status(&id, &comment_id, status)
+            .map_err(error)
+    })
+    .await?
 }
 #[tauri::command]
-fn delete_comment(
+async fn delete_comment(
     id: String,
     comment_id: String,
-    service: tauri::State<Service>,
+    service: tauri::State<'_, Service>,
 ) -> Result<(), String> {
-    service.delete_comment(&id, &comment_id).map_err(error)
+    let service = service.inner().clone();
+    blocking(move || service.delete_comment(&id, &comment_id).map_err(error)).await?
 }
 #[tauri::command]
 fn focus_comment(
@@ -244,21 +264,31 @@ fn focus_comment(
     service.focus_comment(&id, &comment_id).map_err(error)
 }
 #[tauri::command]
-fn update_view(id: String, view: View, service: tauri::State<Service>) -> Result<(), String> {
-    service.update_view(&id, view).map_err(error)
+async fn update_view(
+    id: String,
+    view: View,
+    service: tauri::State<'_, Service>,
+) -> Result<(), String> {
+    let service = service.inner().clone();
+    blocking(move || service.update_view(&id, view).map_err(error)).await?
 }
 #[tauri::command]
-fn remove_recent(id: Option<String>, service: tauri::State<Service>) {
-    service.remove_recent(id.as_deref());
+async fn remove_recent(
+    id: Option<String>,
+    service: tauri::State<'_, Service>,
+) -> Result<(), String> {
+    let service = service.inner().clone();
+    blocking(move || service.remove_recent(id.as_deref())).await
 }
 #[tauri::command]
-fn update_settings(
+async fn update_settings(
     settings: Settings,
     app: tauri::AppHandle,
-    service: tauri::State<Service>,
+    service: tauri::State<'_, Service>,
 ) -> Result<(), String> {
     let theme = settings.theme.clone();
-    service.settings(settings).map_err(error)?;
+    let service = service.inner().clone();
+    blocking(move || service.settings(settings).map_err(error)).await??;
     if let Some(window) = app.get_webview_window("main") {
         apply_window_appearance(&window, &theme);
     }

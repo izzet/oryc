@@ -70,7 +70,7 @@ impl DocumentFormat {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MarkdownView {
     pub source: bool,
     pub fraction: f64,
@@ -78,7 +78,7 @@ pub struct MarkdownView {
     pub wide: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImageView {
     pub mode: ImageZoomMode,
     pub scale: f64,
@@ -86,7 +86,7 @@ pub struct ImageView {
     pub y: f64,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageZoomMode {
     FitWidth,
@@ -96,7 +96,7 @@ pub enum ImageZoomMode {
     Custom,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct View {
     pub page: u32,

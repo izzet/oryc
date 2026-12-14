@@ -86,6 +86,11 @@
     label: string;
     diagram: boolean;
   }>();
+  let docSnapshot = $derived(doc.snapshot);
+  let docAssetRoot = $derived(doc.asset_root);
+  let docConfirmed = $derived(doc.confirmed);
+  let annotationToken = $derived(doc.annotation?.token ?? null);
+  let navigationToken = $derived(doc.navigation?.token ?? null);
   let openCommentsCount = $derived(
     doc.comments.filter((comment) => comment.status === 'open').length,
   );
@@ -349,24 +354,24 @@
   }
 
   $effect(() => {
-    const snapshot = doc.snapshot;
-    if (snapshot) untrack(() => void load(doc));
+    if (docSnapshot) untrack(() => void load(doc));
   });
 
   $effect(() => {
-    const annotation = doc.annotation;
-    if (
-      !display ||
-      display.snapshot !== doc.confirmed ||
-      annotation?.anchor.kind !== 'markdown'
-    )
-      return;
-    if (source && revealed !== annotation.token) {
+    const token = annotationToken;
+    const confirmed = docConfirmed;
+    const content = display;
+    const target = article;
+    const inSource = source;
+    if (!token || !content || content.snapshot !== confirmed) return;
+    const annotation = untrack(() => doc.annotation);
+    if (annotation?.anchor.kind !== 'markdown') return;
+    if (inSource && revealed !== annotation.token) {
       source = false;
       scheduleSave();
       return;
     }
-    if (!article || source) return;
+    if (!target || inSource) return;
     const { heading } = annotation.anchor;
     const element = headingElement(heading);
     if (!element) return;
@@ -378,15 +383,20 @@
     return () => element.classList.remove('oryc-marked-heading');
   });
   $effect(() => {
-    const navigation = doc.navigation;
+    const token = navigationToken;
+    const confirmed = docConfirmed;
+    const content = display;
+    const inSource = source;
     if (
-      !display ||
-      display.snapshot !== doc.confirmed ||
-      navigation?.anchor.kind !== 'markdown' ||
-      navigation.token === navigated
+      !token ||
+      !content ||
+      content.snapshot !== confirmed ||
+      token === navigated
     )
       return;
-    if (source) {
+    const navigation = untrack(() => doc.navigation);
+    if (navigation?.anchor.kind !== 'markdown') return;
+    if (inSource) {
       source = false;
       scheduleSave();
       return;
@@ -399,7 +409,7 @@
 
   $effect(() => {
     // Changes to the root can make previously unresolved assets available.
-    const root = doc.asset_root;
+    const root = docAssetRoot;
     const content = display;
     const target = article;
     if (!source && target && content)
@@ -925,7 +935,7 @@
             class:wide
             bind:this={sourcePre}>{display.text}</pre>
         {:else}
-          {#key `${doc.asset_root ?? ''}:${display.snapshot}`}
+          {#key `${docAssetRoot ?? ''}:${display.snapshot}`}
             <article
               class="markdown-preview"
               class:wide

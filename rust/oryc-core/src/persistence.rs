@@ -25,6 +25,14 @@ pub fn save(path: &Path, store: &Store) -> Result<()> {
 
 /// Serialize a read-modify-replace transaction across independent preview processes.
 pub fn update(path: &Path, mutate: impl FnOnce(&mut Store)) -> Result<Store> {
+    update_if(path, |store| {
+        mutate(store);
+        true
+    })
+}
+
+/// Like [`update`], but skips writing and fsyncing when `mutate` reports no change.
+pub fn update_if(path: &Path, mutate: impl FnOnce(&mut Store) -> bool) -> Result<Store> {
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -33,8 +41,9 @@ pub fn update(path: &Path, mutate: impl FnOnce(&mut Store)) -> Result<Store> {
         .open(path.with_extension("lock"))?;
     lock.lock()?;
     let mut store = load(path)?;
-    mutate(&mut store);
-    save(path, &store)?;
+    if mutate(&mut store) {
+        save(path, &store)?;
+    }
     Ok(store)
 }
 

@@ -189,7 +189,9 @@
         }),
       );
       unlisten.push(
-        await getCurrentWindow().onFocusChanged(() => void refresh()),
+        await getCurrentWindow().onFocusChanged((event) => {
+          if (event.payload) void refresh();
+        }),
       );
       unlisten.push(
         await getCurrentWebview().onDragDropEvent((event) => {

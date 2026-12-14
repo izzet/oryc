@@ -1,3 +1,5 @@
+<!-- Title: describe the change without a type prefix (no `feat:` or `fix:`). Commits keep their types. See docs/tooling.md. -->
+
 Describe the problem and resulting behavior.
 
 Validation:

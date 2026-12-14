@@ -71,6 +71,17 @@
   let openCommentsCount = $derived(
     doc.comments.filter((comment) => comment.status === 'open').length,
   );
+  let pdfCommentsKey = $derived(
+    `${JSON.stringify(
+      doc.comments
+        .filter(
+          (comment) =>
+            comment.anchor.kind === 'pdf' &&
+            (comment.status === 'open' || comment.id === selectedCommentId),
+        )
+        .map((comment) => [comment.id, comment.status, comment.anchor]),
+    )}|${selectedCommentId ?? ''}`,
+  );
   let timer: ReturnType<typeof setTimeout>;
   let lastView: View | undefined;
   function changed() {
@@ -203,8 +214,12 @@
     engine?.showPage(navigation.anchor);
   });
   $effect(() => {
-    if (!sceneRevision) return;
-    engine?.setComments(doc.comments, selectedCommentId, onselectcomment);
+    const rev = sceneRevision;
+    const key = pdfCommentsKey;
+    if (!rev || !key) return;
+    untrack(() =>
+      engine?.setComments(doc.comments, selectedCommentId, onselectcomment),
+    );
   });
   function updateSelectionPill() {
     if (!host || boxMode || boxDrag) {
@@ -317,6 +332,10 @@
   });
   function pageColor(value: string) {
     color = value;
+    if (displayedSnapshot && engine?.setColor(value)) {
+      currentKey = `${doc.id}:${displayedSnapshot}:${color}`;
+      return;
+    }
     void load(doc, true);
   }
   async function saveCopy() {

@@ -498,12 +498,14 @@ export async function verify(plan: Plan) {
       )!;
       select.value = appearance;
       select.dispatchEvent(new Event('change', { bubbles: true }));
-      await until(
-        () =>
-          document.querySelector('.pdf-scroller:not(.staged)') !== previous &&
-          !!citation('1'),
-        `citation in ${appearance} appearance`,
-      );
+      await until(() => {
+        const current = document.querySelector('.pdf-scroller:not(.staged)');
+        if (!current || !citation('1')) return false;
+        if (appearance === 'invert') {
+          return current === previous && current.classList.contains('inverted');
+        }
+        return current !== previous && !current.classList.contains('inverted');
+      }, `citation in ${appearance} appearance`);
       await wait(400);
       hover(citation('1')!);
       await until(

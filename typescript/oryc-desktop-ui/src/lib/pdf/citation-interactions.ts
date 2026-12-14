@@ -8,6 +8,13 @@ export class CitationInteractions {
   private resolver: CitationResolver;
   private abort = new AbortController();
   private known = new WeakMap<HTMLAnchorElement, Citation>();
+  private checked = new WeakSet<HTMLAnchorElement>();
+  private attemptedRange = new WeakSet<HTMLAnchorElement>();
+  private pendingAnchors: HTMLAnchorElement[] = [];
+  private queuedAnchors = new WeakSet<HTMLAnchorElement>();
+  private draining = false;
+  private pointerMoveFrame = 0;
+  private lastPointerMove?: PointerEvent;
   private groups = new Map<
     string,
     { anchors: HTMLAnchorElement[]; primary: HTMLAnchorElement; range?: Range }
@@ -38,9 +45,18 @@ export class CitationInteractions {
     container.addEventListener(
       'pointermove',
       (e) => {
+        if (!this.groups.size) return;
         if (this.find(e.target)) return;
-        if (this.groupAnchor(e)) this.enter(e);
-        else if (this.preview?.citation.group) this.leave();
+        this.lastPointerMove = e;
+        if (this.pointerMoveFrame) return;
+        this.pointerMoveFrame = requestAnimationFrame(() => {
+          this.pointerMoveFrame = 0;
+          const event = this.lastPointerMove;
+          this.lastPointerMove = undefined;
+          if (!event || this.disposed) return;
+          if (this.groupAnchor(event)) this.enter(event);
+          else if (this.preview?.citation.group) this.leave();
+        });
       },
       { signal },
     );
@@ -108,8 +124,8 @@ export class CitationInteractions {
       },
       { signal, capture: true },
     );
-    this.bus.on('annotationlayerrendered', this.rendered);
-    this.bus.on('textlayerrendered', this.rendered);
+    this.bus.on('annotationlayerrendered', this.annotationRendered);
+    this.bus.on('textlayerrendered', this.textRendered);
     this.bus.on('scalechanging', this.layoutChanged);
     this.bus.on('rotationchanging', this.layoutChanged);
     let width = host.clientWidth,
@@ -126,28 +142,77 @@ export class CitationInteractions {
     this.rendered();
   }
 
-  private rendered = () => {
+  private annotationRendered = (event?: { pageNumber?: number }) => {
+    this.rendered(event?.pageNumber, false);
+  };
+  private textRendered = (event?: { pageNumber?: number }) => {
+    this.rendered(event?.pageNumber, true);
+  };
+
+  private rendered = (pageNumber?: number, textUpdated = true) => {
+    const scope =
+      pageNumber !== undefined
+        ? this.container.querySelector<HTMLElement>(
+            `.page[data-page-number="${pageNumber}"]`,
+          )
+        : this.container;
     for (const [key, group] of this.groups) {
-      if (!group.primary.isConnected) this.groups.delete(key);
-      else if (
-        !group.range?.startContainer.isConnected ||
-        !group.range.endContainer.isConnected
+      if (!group.primary.isConnected) {
+        this.groups.delete(key);
+        continue;
+      }
+      if (scope && scope !== this.container && !scope.contains(group.primary)) {
+        continue;
+      }
+      if (textUpdated) {
+        this.attemptedRange.delete(group.primary);
+      }
+      if (
+        (!group.range?.startContainer.isConnected ||
+          !group.range.endContainer.isConnected) &&
+        !this.attemptedRange.has(group.primary)
       ) {
         const citation = this.known.get(group.primary);
         if (citation) this.registerGroup(group.primary, citation);
       }
     }
-    const anchors = this.container.querySelectorAll<HTMLAnchorElement>(
+    if (!scope) return;
+    const anchors = scope.querySelectorAll<HTMLAnchorElement>(
       '.annotationLayer [data-annotation-id] a',
     );
-    // Resolve sequentially in the background; direct interaction has immediate access.
-    void (async () => {
-      for (const anchor of anchors) {
-        if (this.disposed) return;
-        if (!this.known.has(anchor)) await this.classify(anchor);
+    for (const anchor of anchors) {
+      if (
+        !this.known.has(anchor) &&
+        !this.checked.has(anchor) &&
+        !this.queuedAnchors.has(anchor)
+      ) {
+        this.queuedAnchors.add(anchor);
+        this.pendingAnchors.push(anchor);
       }
-    })();
+    }
+    void this.drainQueue();
   };
+
+  private async drainQueue() {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (!this.disposed && this.pendingAnchors.length) {
+        const anchor = this.pendingAnchors.shift()!;
+        this.queuedAnchors.delete(anchor);
+        if (
+          !anchor.isConnected ||
+          this.known.has(anchor) ||
+          this.checked.has(anchor)
+        ) {
+          continue;
+        }
+        await this.classify(anchor, false);
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
   private layoutChanged = () => this.dismiss();
 
   private find(target: EventTarget | null) {
@@ -159,9 +224,11 @@ export class CitationInteractions {
   }
   private async classify(
     anchor: HTMLAnchorElement,
+    highPriority = true,
   ): Promise<Citation | undefined> {
     const existing = this.known.get(anchor);
     if (existing) return existing;
+    if (this.checked.has(anchor)) return undefined;
     const id = anchor.closest<HTMLElement>('[data-annotation-id]')?.dataset
       .annotationId;
     const page = Number(
@@ -169,8 +236,12 @@ export class CitationInteractions {
         .pageNumber,
     );
     if (!id || !page) return;
-    const result = await this.resolver.inspect(page, id);
-    if (!result || this.disposed || !anchor.isConnected) return;
+    const result = await this.resolver.inspect(page, id, highPriority);
+    if (this.disposed || !anchor.isConnected) return;
+    if (!result) {
+      this.checked.add(anchor);
+      return;
+    }
     this.known.set(anchor, result);
     this.highlight(anchor);
     this.registerGroup(anchor, result);
@@ -184,6 +255,7 @@ export class CitationInteractions {
   }
   private registerGroup(anchor: HTMLAnchorElement, result: Citation) {
     if (result.group) {
+      this.attemptedRange.add(anchor);
       const range = this.groupRange(anchor, result);
       this.groups.set(result.group.key, {
         anchors: this.groupAnchors(anchor, result),
@@ -192,9 +264,14 @@ export class CitationInteractions {
       });
       if (range) {
         const rects = [...range.getClientRects()];
-        for (const a of anchor
-          .closest('.page')!
-          .querySelectorAll<HTMLAnchorElement>('.annotationLayer a')) {
+        const pageAnchors = [
+          ...anchor
+            .closest('.page')!
+            .querySelectorAll<HTMLAnchorElement>('.annotationLayer a'),
+        ];
+        // Separate DOM geometry reads from attribute writes to avoid layout thrashing.
+        const matching: HTMLAnchorElement[] = [];
+        for (const a of pageAnchors) {
           const bounds = a.getBoundingClientRect();
           const x = (bounds.left + bounds.right) / 2,
             y = (bounds.top + bounds.bottom) / 2;
@@ -203,9 +280,12 @@ export class CitationInteractions {
               (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom,
             )
           ) {
-            a.title = '';
-            this.highlight(a);
+            matching.push(a);
           }
+        }
+        for (const a of matching) {
+          a.title = '';
+          this.highlight(a);
         }
       }
       anchor.dataset.citationGroup = result.group.label;
@@ -287,12 +367,13 @@ export class CitationInteractions {
       .map((a) => a.getBoundingClientRect());
   }
   private groupAnchor(event: Event) {
-    if (!(event instanceof MouseEvent)) return;
+    if (!(event instanceof MouseEvent) || !this.groups.size) return;
+    const page =
+      event.target instanceof Element ? event.target.closest('.page') : null;
+    if (!page) return;
     for (const group of this.groups.values()) {
       if (!group.primary.isConnected) continue;
-      const page =
-        event.target instanceof Element ? event.target.closest('.page') : null;
-      if (page && !page.contains(group.primary)) continue;
+      if (!page.contains(group.primary)) continue;
       const rects = this.groupRects(group);
       if (!rects.length) continue;
       if (
@@ -440,13 +521,17 @@ export class CitationInteractions {
   }
   dispose() {
     this.disposed = true;
+    cancelAnimationFrame(this.pointerMoveFrame);
+    this.pointerMoveFrame = 0;
+    this.lastPointerMove = undefined;
+    this.pendingAnchors.length = 0;
     this.dismiss();
     this.abort.abort();
     this.resize.disconnect();
     this.resolver.dispose();
     this.groups.clear();
-    this.bus.off('annotationlayerrendered', this.rendered);
-    this.bus.off('textlayerrendered', this.rendered);
+    this.bus.off('annotationlayerrendered', this.annotationRendered);
+    this.bus.off('textlayerrendered', this.textRendered);
     this.bus.off('scalechanging', this.layoutChanged);
     this.bus.off('rotationchanging', this.layoutChanged);
   }

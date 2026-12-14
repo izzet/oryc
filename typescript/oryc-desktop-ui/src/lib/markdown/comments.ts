@@ -18,8 +18,22 @@ interface TextSegment {
 
 const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
 const HEADING_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
-const BLOCK_SELECTOR =
-  'p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, td, th, dt, dd';
+const BLOCK_TAGS = new Set([
+  'P',
+  'LI',
+  'BLOCKQUOTE',
+  'PRE',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'TD',
+  'TH',
+  'DT',
+  'DD',
+]);
 
 export function headingTitle(heading: HTMLElement): string {
   const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT, {
@@ -76,14 +90,28 @@ export function nearestHeadingForNode(
 }
 
 function closestBlockElement(node: Node, root: HTMLElement): Element | null {
-  let current: Node | null = node.parentElement;
+  let current: Element | null = node.parentElement;
   while (current && current !== root) {
-    if (current instanceof Element && current.matches(BLOCK_SELECTOR)) {
+    if (BLOCK_TAGS.has(current.tagName)) {
       return current;
     }
     current = current.parentElement;
   }
   return null;
+}
+
+function firstSegmentIndex(segments: TextSegment[], offset: number): number {
+  let lo = 0;
+  let hi = segments.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (segments[mid]!.end <= offset) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
 }
 
 function collectSectionSegments(
@@ -354,8 +382,13 @@ export function applyMarkdownComments(
     if (matchStart === -1) continue;
     const matchEnd = matchStart + quote.length;
 
-    for (const segment of segments) {
-      if (segment.end <= matchStart || segment.start >= matchEnd) continue;
+    for (
+      let i = firstSegmentIndex(segments, matchStart);
+      i < segments.length;
+      i += 1
+    ) {
+      const segment = segments[i]!;
+      if (segment.start >= matchEnd) break;
       const startOffset = Math.max(0, matchStart - segment.start);
       const endOffset = Math.min(
         segment.end - segment.start,
@@ -411,12 +444,40 @@ export function applyMarkdownComments(
     for (const h of decoratedHeadings) {
       h.classList.remove('oryc-comment-heading', 'oryc-comment-selected');
     }
+    const normalizedParents = new Set<Node>();
     for (const mark of wrappedMarks) {
       const parent = mark.parentNode;
       if (!parent) continue;
       while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
       mark.remove();
+      normalizedParents.add(parent);
+    }
+    for (const parent of normalizedParents) {
       parent.normalize();
     }
   };
+}
+
+export function syncMarkdownCommentSelection(
+  article: HTMLElement,
+  selectedId: string | null,
+): void {
+  for (const heading of article.querySelectorAll<HTMLElement>(
+    '.oryc-comment-heading',
+  )) {
+    const hasSelected =
+      selectedId !== null &&
+      !!heading.querySelector(
+        `[data-oryc-ui="comment-badge"][data-comment-id="${CSS.escape(selectedId)}"]`,
+      );
+    heading.classList.toggle('oryc-comment-selected', hasSelected);
+  }
+  for (const el of article.querySelectorAll<HTMLElement>(
+    'mark.oryc-comment-quote, [data-oryc-ui="comment-badge"]',
+  )) {
+    el.classList.toggle(
+      'selected',
+      selectedId !== null && el.dataset.commentId === selectedId,
+    );
+  }
 }

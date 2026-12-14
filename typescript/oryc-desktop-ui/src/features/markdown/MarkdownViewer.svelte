@@ -13,14 +13,17 @@
     articleHeadings,
     findHeadingElement,
     markdownSelectionFromDom,
+    syncMarkdownCommentSelection,
     type MarkdownSelectionDraft,
   } from '../../lib/markdown/comments';
   import {
     applyFindHighlights,
+    buildFindIndex,
     clearFindHighlights,
-    collectFindRanges,
-    extractMarkdownOutline,
     scrollRangeIntoView,
+    searchFindIndex,
+    updateActiveFindHighlight,
+    type FindTextIndex,
     type MarkdownOutlineItem,
   } from '../../lib/markdown/find';
   import type { Comment, DocumentInfo } from '../../lib/types';
@@ -74,11 +77,15 @@
   let findCount = $state(0);
   let findIndex = $state(-1);
   let findRanges: Range[] = [];
+  let findIndexCache:
+    { container: HTMLElement; sig: string; index: FindTextIndex } | undefined;
   let lastFindTrigger = '';
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
   let copied = $state(false);
   let savingCopy = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
   const diagramSources = new SvelteMap<string, string>();
+  const diagramDataUrls = new SvelteMap<string, string>();
   let expanded = $state<{
     key: string;
     src: string;
@@ -94,8 +101,8 @@
   let openCommentsCount = $derived(
     doc.comments.filter((comment) => comment.status === 'open').length,
   );
-  let commentsKey = $derived(
-    `${JSON.stringify(
+  let commentsStructureKey = $derived(
+    JSON.stringify(
       doc.comments
         .filter(
           (comment) =>
@@ -103,7 +110,7 @@
             (comment.status === 'open' || comment.id === selectedCommentId),
         )
         .map((comment) => [comment.id, comment.status, comment.anchor]),
-    )}|${selectedCommentId ?? ''}`,
+    ),
   );
   let active = true;
   let sequence = 0;
@@ -165,11 +172,21 @@
     expanded = undefined;
   }
 
+  function diagramDataUrl(key: string): string | undefined {
+    const cached = diagramDataUrls.get(key);
+    if (cached) return cached;
+    const svg = diagramSources.get(key);
+    if (!svg) return undefined;
+    const encoded = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    diagramDataUrls.set(key, encoded);
+    return encoded;
+  }
+
   function openMedia(image: HTMLImageElement) {
     const key = image.dataset.orycMediaKey;
     const diagram = image.dataset.orycMediaDiagram === '1';
     const src =
-      (diagram && key ? diagramSources.get(key) : undefined) ??
+      (diagram && key ? diagramDataUrl(key) : undefined) ??
       image.getAttribute('src');
     if (!src || !key) return;
     expanded = {
@@ -313,11 +330,9 @@
       parser ??= await import('../../lib/markdown/render');
       if (!isCurrent()) return;
       const text = decoder.decode(buffer);
-      const html = parser.renderMarkdown(text);
-      const outlineTemplate = document.createElement('template');
-      outlineTemplate.innerHTML = html;
+      const { html, headings } = parser.renderMarkdownDocument(text);
       const at = display ? fraction() : (t.view.markdown?.fraction ?? 0);
-      outline = extractMarkdownOutline(outlineTemplate.content);
+      outline = headings;
       display = { html, text, snapshot };
       await tick();
       if (!isCurrent()) return;
@@ -328,9 +343,7 @@
         success: true,
         rendered: {
           kind: 'markdown',
-          headings: articleHeadings(outlineTemplate.content).map(
-            (heading) => heading.textContent?.trim() ?? '',
-          ),
+          headings: headings.map((heading) => heading.title),
         },
       });
       leased = false;
@@ -418,7 +431,7 @@
   $effect(() => {
     const content = display;
     const target = article;
-    const key = commentsKey;
+    const key = commentsStructureKey;
     if (!source && target && content && key) {
       return untrack(() =>
         applyMarkdownComments(
@@ -429,6 +442,15 @@
           onselectcomment,
         ),
       );
+    }
+  });
+  $effect(() => {
+    const content = display;
+    const target = article;
+    const selected = selectedCommentId;
+    const key = commentsStructureKey;
+    if (!source && target && content && key) {
+      syncMarkdownCommentSelection(target, selected);
     }
   });
 
@@ -464,18 +486,62 @@
         target.querySelectorAll<HTMLImageElement>('img[data-oryc-image]'),
       );
       const cache = new SvelteMap<string, string>();
+      type FetchResult =
+        | { ok: true; bytes: ArrayBuffer; format: 'png' | 'jpeg' | 'webp' }
+        | { ok: false; error: unknown };
+      const pendingFetches = new SvelteMap<string, Promise<FetchResult>>();
       let bytesUsed = 0;
       let pixelsUsed = 0;
       const loadedKeys = new SvelteSet<string>();
       const clearLoading = new SvelteMap<number, () => void>();
+      const validPaths: Array<{
+        path: string;
+        format: 'png' | 'jpeg' | 'webp';
+      }> = [];
+      const seenPaths = new SvelteSet<string>();
       for (const [index, image] of images.entries()) {
         const original = image.dataset.orycImage ?? '';
         const path = parser?.relativePath(original);
         const format = path && parser?.imageFormat(path);
         if (path && format && index < maxInlineAssets) {
           clearLoading.set(index, attachLoadingIndicator(image, path));
+          if (!seenPaths.has(path)) {
+            seenPaths.add(path);
+            validPaths.push({ path, format });
+          }
         }
       }
+      // Prefetch unique relative images with bounded concurrency to hide SFTP RTT.
+      const queue = [...validPaths];
+      const resolvers = new SvelteMap<string, (value: FetchResult) => void>();
+      for (const item of queue) {
+        pendingFetches.set(
+          item.path,
+          new Promise((resolve) => {
+            resolvers.set(item.path, resolve);
+          }),
+        );
+      }
+      const workers = Array.from(
+        { length: Math.min(4, queue.length) },
+        async () => {
+          while (!cancelled) {
+            const next = queue.shift();
+            if (!next) return;
+            const resolve = resolvers.get(next.path);
+            if (!resolve) continue;
+            try {
+              const bytes = await invoke<ArrayBuffer>('markdown_image', {
+                id: initial.id,
+                relative: next.path,
+              });
+              resolve({ ok: true, bytes, format: next.format });
+            } catch (error) {
+              resolve({ ok: false, error });
+            }
+          }
+        },
+      );
       for (const [index, image] of images.entries()) {
         if (cancelled) return;
         const original = image.dataset.orycImage ?? '';
@@ -489,17 +555,29 @@
             throw new Error('Inline image count limit reached');
           let url = cache.get(path);
           if (!url) {
-            const bytes = await invoke<ArrayBuffer>('markdown_image', {
-              id: initial.id,
-              relative: path,
-            });
+            const pending = pendingFetches.get(path);
+            let bytes: ArrayBuffer;
+            let resolvedFormat = format;
+            if (pending) {
+              const outcome = await pending;
+              if (!outcome.ok) throw outcome.error;
+              bytes = outcome.bytes;
+              resolvedFormat = outcome.format;
+            } else {
+              bytes = await invoke<ArrayBuffer>('markdown_image', {
+                id: initial.id,
+                relative: path,
+              });
+            }
             if (cancelled) return;
-            const size = imageSize(bytes, format);
+            const size = imageSize(bytes, resolvedFormat);
             bytesUsed += bytes.byteLength;
             pixelsUsed += size.width * size.height;
             if (bytesUsed > maxInlineBytes || pixelsUsed > maxInlinePixels)
               throw new Error('Inline image size limit reached');
-            url = objectUrl(new Blob([bytes], { type: `image/${format}` }));
+            url = objectUrl(
+              new Blob([bytes], { type: `image/${resolvedFormat}` }),
+            );
             cache.set(path, url);
           }
           clearLoading.get(index)?.();
@@ -525,6 +603,7 @@
           image.title = `${original} · ${String(error)}${root ? '' : ' (relative to the Markdown folder)'}`;
         }
       }
+      await Promise.allSettled(workers);
       if (
         !cancelled &&
         expanded &&
@@ -561,15 +640,16 @@
           image.className = 'markdown-diagram';
           image.alt = 'Mermaid diagram';
           const url = objectUrl(new Blob([svg], { type: 'image/svg+xml' }));
-          const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
           image.src = url;
           block.replaceWith(image);
           const key = `diagram:${index}`;
-          diagramSources.set(key, dataUrl);
+          diagramSources.set(key, svg);
+          diagramDataUrls.delete(key);
           attachExpandControl(image, key, 'Mermaid diagram', true);
           loadedKeys.add(key);
           if (expanded?.key === key) {
-            expanded = { ...expanded, src: dataUrl };
+            const dataUrl = diagramDataUrl(key);
+            if (dataUrl) expanded = { ...expanded, src: dataUrl };
           }
         } catch (error) {
           if (cancelled) return;
@@ -604,6 +684,8 @@
         delete img.dataset.orycLoading;
       }
       for (const url of urls) URL.revokeObjectURL(url);
+      diagramSources.clear();
+      diagramDataUrls.clear();
     };
   }
 
@@ -711,7 +793,20 @@
     scheduleSave();
   }
 
-  function runFind(scrollToActive: boolean) {
+  function findIndexFor(container: HTMLElement, sig: string): FindTextIndex {
+    if (
+      findIndexCache &&
+      findIndexCache.container === container &&
+      findIndexCache.sig === sig
+    ) {
+      return findIndexCache.index;
+    }
+    const index = buildFindIndex(container);
+    findIndexCache = { container, sig, index };
+    return index;
+  }
+
+  function runFind(scrollToActive: boolean, indexSig: string) {
     const container = source ? sourcePre : article;
     if (!showFind || !query || !container) {
       findRanges = [];
@@ -720,7 +815,7 @@
       clearFindHighlights();
       return;
     }
-    findRanges = collectFindRanges(container, query);
+    findRanges = searchFindIndex(findIndexFor(container, indexSig), query);
     findCount = findRanges.length;
     if (!findCount) {
       findIndex = -1;
@@ -738,12 +833,21 @@
 
   function stepFind(delta: number) {
     if (!query) return;
+    if (findTimer !== undefined) {
+      clearTimeout(findTimer);
+      findTimer = undefined;
+      const sig = `${display?.snapshot ?? ''}:${source}:${commentsStructureKey}`;
+      lastFindTrigger = `${query}\0${source}`;
+      runFind(true, sig);
+      return;
+    }
     if (!findRanges.length) {
-      runFind(true);
+      const sig = `${display?.snapshot ?? ''}:${source}:${commentsStructureKey}`;
+      runFind(true, sig);
       return;
     }
     findIndex = (findIndex + delta + findRanges.length) % findRanges.length;
-    applyFindHighlights(findRanges, findIndex);
+    updateActiveFindHighlight(findRanges, findIndex);
     if (scroll) {
       scrollRangeIntoView(findRanges[findIndex]!, scroll);
     }
@@ -757,10 +861,13 @@
   }
 
   function closeFind() {
+    clearTimeout(findTimer);
+    findTimer = undefined;
     showFind = false;
     findRanges = [];
     findCount = 0;
     findIndex = -1;
+    findIndexCache = undefined;
     lastFindTrigger = '';
     clearFindHighlights();
   }
@@ -781,26 +888,43 @@
     const inSource = source;
     const content = display;
     const container = inSource ? sourcePre : article;
-    const commentsSig = commentsKey;
+    const commentsSig = commentsStructureKey;
+    clearTimeout(findTimer);
+    findTimer = undefined;
     if (!visible || !term || !content || !container || !commentsSig) {
       untrack(() => {
         findRanges = [];
         findCount = 0;
         findIndex = -1;
+        if (!visible || !content) findIndexCache = undefined;
         if (!visible || !term) lastFindTrigger = '';
         clearFindHighlights();
       });
       return;
     }
+    const indexSig = `${content.snapshot}:${inSource}:${commentsSig}`;
     const trigger = `${term}\0${inSource}`;
     const shouldScroll = trigger !== lastFindTrigger;
-    lastFindTrigger = trigger;
-    untrack(() => runFind(shouldScroll));
+    const typingChange =
+      shouldScroll && lastFindTrigger.endsWith(`\0${inSource}`);
+    if (typingChange) {
+      findTimer = setTimeout(() => {
+        findTimer = undefined;
+        lastFindTrigger = trigger;
+        runFind(true, indexSig);
+      }, 65);
+    } else {
+      lastFindTrigger = trigger;
+      untrack(() => runFind(shouldScroll, indexSig));
+    }
   });
 
   onDestroy(() => {
     active = false;
+    clearTimeout(findTimer);
     clearFindHighlights();
+    diagramSources.clear();
+    diagramDataUrls.clear();
     if (fullscreen) void onfullscreen(false);
     clearTimeout(saveTimer);
     clearTimeout(copyTimer);

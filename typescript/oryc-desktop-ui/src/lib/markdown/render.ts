@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import hljs from 'highlight.js/lib/common';
 import type { ImageFormat } from '../image/pixels';
+import type { MarkdownOutlineItem } from './find';
 
 const markdown = new MarkdownIt({
   html: false,
@@ -68,6 +69,20 @@ markdown.renderer.rules.heading_open = (
     headings.add(id);
   }
   tokens[index].attrSet('id', id);
+  if (env && Array.isArray(env.outline)) {
+    const headingIndex =
+      typeof env.headingCount === 'number' ? env.headingCount : 0;
+    env.headingCount = headingIndex + 1;
+    const trimmed = title.trim();
+    if (trimmed) {
+      env.outline.push({
+        id,
+        title: trimmed,
+        level: Number(tokens[index].tag.slice(1)) || 1,
+        index: headingIndex,
+      });
+    }
+  }
   return renderer.renderToken(tokens, index, options);
 };
 
@@ -106,6 +121,19 @@ markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {
   return `<div class="markdown-code"><button type="button" data-oryc-copy>Copy code</button>${renderFence(tokens, index, options, env, renderer)}</div>\n`;
 };
 
+export function renderMarkdownDocument(source: string): {
+  html: string;
+  headings: MarkdownOutlineItem[];
+} {
+  const outline: MarkdownOutlineItem[] = [];
+  const html = markdown.render(source, {
+    headings: new Set<string>(),
+    outline,
+    headingCount: 0,
+  });
+  return { html, headings: outline };
+}
+
 export function renderMarkdown(source: string) {
-  return markdown.render(source, { headings: new Set<string>() });
+  return renderMarkdownDocument(source).html;
 }

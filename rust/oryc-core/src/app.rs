@@ -39,7 +39,8 @@ struct Document {
     cancel: CancellationToken,
     wake: Arc<Notify>,
     retry: Notify,
-    session: AsyncMutex<Option<Session>>,
+    session: AsyncMutex<Option<Arc<Session>>>,
+    markdown_roots: AsyncMutex<Option<(Option<String>, String, String)>>,
     recent_id: Option<String>,
 }
 struct BrowseSession {
@@ -111,7 +112,7 @@ impl App {
             changed,
             recents_changed,
             document_changed,
-            transfers: Semaphore::new(2),
+            transfers: Semaphore::new(4),
         }))
     }
     fn refresh_store(&self) -> MutexGuard<'_, Store> {
@@ -246,7 +247,7 @@ impl App {
         let mut target = recent.target;
         self.open_with_session(
             &mut target,
-            session,
+            session.map(Arc::new),
             recent.asset_root,
             None,
             Some(recent.id),
@@ -283,7 +284,7 @@ impl App {
     fn open_with_session(
         self: &Arc<Self>,
         target: &mut Target,
-        session: Option<Session>,
+        session: Option<Arc<Session>>,
         root: Option<String>,
         name_id: Option<String>,
         recent_id: Option<String>,
@@ -396,6 +397,7 @@ impl App {
             wake: Arc::new(Notify::new()),
             retry: Notify::new(),
             session: AsyncMutex::new(session),
+            markdown_roots: AsyncMutex::new(None),
             recent_id,
         });
         if self.writable {
@@ -732,21 +734,34 @@ impl App {
                 root.to_string_lossy().into_owned()
             }
             Target::Remote { path, .. } => {
-                let session = doc.session.lock().await;
-                let session = session
-                    .as_ref()
+                let session = doc
+                    .session
+                    .lock()
+                    .await
+                    .clone()
                     .context("The SSH connection is unavailable")?;
-                let parent = path
-                    .rsplit_once('/')
-                    .context("Markdown has no parent folder")?
-                    .0;
-                let base = session
-                    .sftp
-                    .canonicalize(if parent.is_empty() { "/" } else { parent })
-                    .await?;
-                let root = match root {
-                    Some(root) => session.sftp.canonicalize(root).await?,
-                    None => base.clone(),
+                let (base, root) = {
+                    let mut cached = doc.markdown_roots.lock().await;
+                    if let Some((cached_key, base, canonical_root)) = cached.as_ref()
+                        && *cached_key == root
+                    {
+                        (base.clone(), canonical_root.clone())
+                    } else {
+                        let parent = path
+                            .rsplit_once('/')
+                            .context("Markdown has no parent folder")?
+                            .0;
+                        let base = session
+                            .sftp
+                            .canonicalize(if parent.is_empty() { "/" } else { parent })
+                            .await?;
+                        let canonical_root = match root.as_deref() {
+                            Some(root) => session.sftp.canonicalize(root).await?,
+                            None => base.clone(),
+                        };
+                        *cached = Some((root, base.clone(), canonical_root.clone()));
+                        (base, canonical_root)
+                    }
                 };
                 let resolved = session
                     .sftp
@@ -785,12 +800,13 @@ impl App {
             match target {
                 Target::Local { path } => Self::read_local_file(Path::new(&path), max).await,
                 Target::Remote { path, .. } => {
-                    let session = doc.session.lock().await;
-                    session
-                        .as_ref()
-                        .context("The SSH connection is unavailable")?
-                        .fetch(&path, max)
+                    let session = doc
+                        .session
+                        .lock()
                         .await
+                        .clone()
+                        .context("The SSH connection is unavailable")?;
+                    session.fetch(&path, max).await
                 }
             }
         };
@@ -932,31 +948,29 @@ impl App {
         drop(info);
         (self.changed)();
     }
-    async fn session<'a>(
-        &self,
-        doc: &'a Document,
-        target: &Target,
-    ) -> Result<tokio::sync::MutexGuard<'a, Option<Session>>> {
+    async fn session(&self, doc: &Document, target: &Target) -> Result<Arc<Session>> {
         let mut session = doc.session.lock().await;
-        if session.is_none() {
-            self.status(
-                doc,
-                DocumentStatus::Connecting,
-                "Connecting securely over SSH".into(),
-            );
-            let id = doc.info.lock().unwrap().id.clone();
-            *session = Some(
-                Session::connect(
-                    target,
-                    &id,
-                    self.broker.clone(),
-                    self.trust_file.clone(),
-                    &doc.cancel,
-                )
-                .await?,
-            );
+        if let Some(existing) = session.as_ref() {
+            return Ok(existing.clone());
         }
-        Ok(session)
+        self.status(
+            doc,
+            DocumentStatus::Connecting,
+            "Connecting securely over SSH".into(),
+        );
+        let id = doc.info.lock().unwrap().id.clone();
+        let connected = Arc::new(
+            Session::connect(
+                target,
+                &id,
+                self.broker.clone(),
+                self.trust_file.clone(),
+                &doc.cancel,
+            )
+            .await?,
+        );
+        *session = Some(connected.clone());
+        Ok(connected)
     }
     async fn metadata(&self, doc: &Document, target: &Target) -> Result<(u64, u64)> {
         match target {
@@ -975,7 +989,7 @@ impl App {
             }
             Target::Remote { path, .. } => {
                 let session = self.session(doc, target).await?;
-                let meta = session.as_ref().unwrap().metadata(path).await?;
+                let meta = session.metadata(path).await?;
                 ensure!(
                     meta.is_regular(),
                     NotRegularFile("Select a regular remote file")
@@ -1027,7 +1041,7 @@ impl App {
             Target::Local { path } => Self::read_local_file(Path::new(path), max).await?,
             Target::Remote { path, .. } => {
                 let session = self.session(doc, target).await?;
-                session.as_ref().unwrap().fetch(path, max).await?
+                session.fetch(path, max).await?
             }
         };
         ensure!(
@@ -1219,6 +1233,7 @@ impl App {
                                 .is_none_or(|session| session.needs_reconnect(&error));
                         if reconnect {
                             *session = None;
+                            *doc.markdown_roots.lock().await = None;
                         }
                         reconnect
                     };
@@ -1337,18 +1352,19 @@ impl App {
         if let Target::Remote { path, .. } = &mut target {
             *path = canonical;
         }
-        let info = match self.open_with_session(&mut target, Some(session), None, None, None) {
-            Ok(info) => {
-                self.browsers.lock().unwrap().remove(id);
-                info
-            }
-            Err(error) => {
-                if error.downcast_ref::<control::IdInUseError>().is_some() {
+        let info =
+            match self.open_with_session(&mut target, Some(Arc::new(session)), None, None, None) {
+                Ok(info) => {
                     self.browsers.lock().unwrap().remove(id);
+                    info
                 }
-                return Err(error);
-            }
-        };
+                Err(error) => {
+                    if error.downcast_ref::<control::IdInUseError>().is_some() {
+                        self.browsers.lock().unwrap().remove(id);
+                    }
+                    return Err(error);
+                }
+            };
         Ok(info)
     }
     pub async fn cancel_operation(&self, id: &str) {
@@ -1447,7 +1463,7 @@ mod tests {
             path: "/paper.pdf".into(),
         };
         let id = app
-            .open_with_session(&mut target, Some(session), None, None, None)
+            .open_with_session(&mut target, Some(Arc::new(session)), None, None, None)
             .unwrap();
         until(&app, |s| s.document.as_ref().unwrap().snapshot.is_some()).await;
         let original = app.state().document.unwrap().snapshot.unwrap();
@@ -1693,7 +1709,7 @@ mod tests {
             path: "/gone.pdf".into(),
         };
         let doc_id = app
-            .open_with_session(&mut target, Some(session), None, None, None)
+            .open_with_session(&mut target, Some(Arc::new(session)), None, None, None)
             .unwrap();
         until(&app, |s| {
             s.document.as_ref().is_some_and(|d| d.snapshot.is_some())

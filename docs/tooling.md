@@ -46,6 +46,22 @@ Run `pnpm lefthook run pre-commit` to diagnose the staged checks. Fix any report
 issues, deliberately re-stage the intended changes, and retry. CI repeats the
 checks so local hook installation is not the sole enforcement mechanism.
 
+## Commits, pull requests and releases
+
+Start every commit message with a Conventional Commit type, as in
+`feat(markdown): add reading width toggle`. CI checks the commits of a pull
+request with `tools/check-commit-msg.mjs`, ignoring merge commits.
+
+Leave the type out of pull request titles, as in `Add a reading width toggle`.
+GitHub copies the title into the merge commit's message, and release-please reads
+a typed title there as a second commit, so the change would appear twice in the
+changelog.
+
+release-please reads the commits on `main` and keeps one release pull request
+open with the next version and its changelog. Merging that pull request creates
+the tag and the GitHub Release, and then builds and attaches the installer. Do not
+edit the version files or `CHANGELOG.md` by hand.
+
 ## GitHub Actions
 
 The workflow runs on PRs, pushes to `main`, merge-queue groups, and manual dispatch.

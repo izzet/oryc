@@ -265,8 +265,16 @@
   function measureViewport() {
     if (!surface) return;
     const { width, height } = surface.getBoundingClientRect();
+    const nextDpr = window.devicePixelRatio;
+    if (
+      viewport.width === width &&
+      viewport.height === height &&
+      dpr === nextDpr
+    ) {
+      return;
+    }
     viewport = { width, height };
-    dpr = window.devicePixelRatio;
+    dpr = nextDpr;
   }
 
   onMount(() => {
@@ -287,6 +295,7 @@
     clearTimeout(saveTimer);
     clearTimeout(copyTimer);
     if (sampleFrame !== undefined) cancelAnimationFrame(sampleFrame);
+    if (wheelFrame !== undefined) cancelAnimationFrame(wheelFrame);
     void save();
     bitmap?.close();
   });
@@ -347,17 +356,37 @@
     });
   }
 
+  let wheelFrame: number | undefined;
+  let pendingWheel:
+    { zoomFactor: number; panX: number; panY: number; at: Point } | undefined;
+
   function wheel(event: WheelEvent) {
     if (!transform || gesture) return;
     event.preventDefault();
     const unit =
       event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.height : 1;
     const at = point(event);
-    if (event.ctrlKey) zoom(Math.exp((-event.deltaY * unit) / 480), at);
-    else if (event.shiftKey && !event.deltaX)
-      pan({ x: -event.deltaY * unit, y: 0 });
-    else pan({ x: -event.deltaX * unit, y: -event.deltaY * unit });
-    queueSample(at);
+    const next = pendingWheel ?? { zoomFactor: 1, panX: 0, panY: 0, at };
+    next.at = at;
+    if (event.ctrlKey) {
+      next.zoomFactor *= Math.exp((-event.deltaY * unit) / 480);
+    } else if (event.shiftKey && !event.deltaX) {
+      next.panX += -event.deltaY * unit;
+    } else {
+      next.panX += -event.deltaX * unit;
+      next.panY += -event.deltaY * unit;
+    }
+    pendingWheel = next;
+    if (wheelFrame !== undefined) return;
+    wheelFrame = requestAnimationFrame(() => {
+      wheelFrame = undefined;
+      const queued = pendingWheel;
+      pendingWheel = undefined;
+      if (!queued || !active) return;
+      if (queued.zoomFactor !== 1) zoom(queued.zoomFactor, queued.at);
+      if (queued.panX || queued.panY) pan({ x: queued.panX, y: queued.panY });
+      queueSample(queued.at);
+    });
   }
 
   function pointerDown(event: PointerEvent) {
@@ -413,7 +442,9 @@
       }
       gesture.last = at;
     }
-    queueSample(at);
+    if (gesture?.mode !== 'pan') {
+      queueSample(at);
+    }
   }
 
   function pointerEnd(event: PointerEvent) {

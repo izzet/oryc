@@ -681,16 +681,24 @@ impl App {
         (self.changed)();
         Ok(())
     }
-    pub async fn snapshot(&self, id: &str, snapshot: &str) -> Result<Vec<u8>> {
+    pub fn snapshot_path(&self, id: &str, snapshot: &str) -> Result<PathBuf> {
         let doc = self.document(id)?;
-        // Read while holding the snapshot registry lock, so retirement cannot race this read.
         let mut snapshots = doc.snapshots.lock().unwrap();
-        let snapshot = snapshots
+        let entry = snapshots
             .get_mut(snapshot)
             .context("Snapshot expired; retry the current revision")?;
-        let bytes = std::fs::read(&snapshot.path)?;
-        snapshot.leases += 1;
-        Ok(bytes)
+        entry.leases += 1;
+        Ok(entry.path.clone())
+    }
+    pub async fn snapshot(&self, id: &str, snapshot: &str) -> Result<Vec<u8>> {
+        let path = self.snapshot_path(id, snapshot)?;
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => Ok(bytes),
+            Err(err) => {
+                let _ = self.release(id, snapshot);
+                Err(err.into())
+            }
+        }
     }
     pub fn release(&self, id: &str, snapshot: &str) -> Result<()> {
         let doc = self.document(id)?;
@@ -1002,7 +1010,7 @@ impl App {
         let before = tokio::fs::metadata(path).await?;
         ensure!(before.is_file(), NotRegularFile("Select a regular file"));
         ensure!(before.len() <= max, "File exceeds configured size limit");
-        let mut bytes = vec![];
+        let mut bytes = Vec::with_capacity(usize::try_from(before.len()).unwrap_or(0));
         tokio::fs::File::open(path)
             .await?
             .take(max + 1)

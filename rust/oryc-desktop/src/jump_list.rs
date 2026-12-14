@@ -35,6 +35,7 @@ struct Entry {
 pub struct State {
     previous: Mutex<Option<Vec<Entry>>>,
     lock_path: PathBuf,
+    worker: Mutex<Option<std::sync::mpsc::SyncSender<()>>>,
 }
 
 impl State {
@@ -42,42 +43,63 @@ impl State {
         Self {
             previous: Mutex::new(None),
             lock_path,
+            worker: Mutex::new(None),
         }
     }
 }
 
 pub fn schedule(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let state = handle.state::<State>();
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&state.lock_path)
-            .and_then(|file| {
-                file.lock()?;
-                Ok(file)
-            });
-        let _lock = match lock {
-            Ok(lock) => lock,
-            Err(error) => {
-                eprintln!("Could not lock Jump List: {error}");
-                return;
-            }
-        };
-        // Read after taking the lock so an older notification cannot overwrite a newer list.
-        let recents = handle.state::<Service>().recents();
-        let entries = entries(&recents);
-        let mut previous = state.previous.lock().unwrap();
-        if previous.as_ref() != Some(&entries) {
-            match publish(&entries) {
-                Ok(()) => *previous = Some(entries),
-                Err(error) => eprintln!("Could not publish Jump List: {error}"),
-            }
+    let state = app.state::<State>();
+    let sender = {
+        let mut worker = state.worker.lock().unwrap();
+        if let Some(tx) = worker.as_ref() {
+            tx.clone()
+        } else {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+            let handle = app.clone();
+            let _ = std::thread::Builder::new()
+                .name("oryc-jump-list".into())
+                .spawn(move || {
+                    while rx.recv().is_ok() {
+                        sync(&handle);
+                    }
+                });
+            *worker = Some(tx.clone());
+            tx
         }
-    });
+    };
+    let _ = sender.try_send(());
+}
+
+fn sync(handle: &AppHandle) {
+    let state = handle.state::<State>();
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&state.lock_path)
+        .and_then(|file| {
+            file.lock()?;
+            Ok(file)
+        });
+    let _lock = match lock {
+        Ok(lock) => lock,
+        Err(error) => {
+            eprintln!("Could not lock Jump List: {error}");
+            return;
+        }
+    };
+    // Read after taking the lock so an older notification cannot overwrite a newer list.
+    let recents = handle.state::<Service>().recents();
+    let entries = entries(&recents);
+    let mut previous = state.previous.lock().unwrap();
+    if previous.as_ref() != Some(&entries) {
+        match publish(&entries) {
+            Ok(()) => *previous = Some(entries),
+            Err(error) => eprintln!("Could not publish Jump List: {error}"),
+        }
+    }
 }
 
 fn entries(recents: &[Recent]) -> Vec<Entry> {

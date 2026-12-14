@@ -8,10 +8,10 @@ use russh::{
 use russh_sftp::{client::SftpSession, protocol::FileAttributes};
 use std::{
     borrow::Cow,
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    sync::{Arc, Mutex as StdMutex, OnceLock},
+    time::{Duration, Instant},
 };
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
@@ -166,6 +166,38 @@ fn client_options(exchanges: Vec<kex::Name>) -> client::Config {
     }
 }
 
+type ConfigCacheKey = (String, Option<String>, Option<u16>);
+const CONFIG_CACHE_TTL: Duration = Duration::from_secs(30);
+
+fn config_cache() -> &'static StdMutex<HashMap<ConfigCacheKey, (Instant, Config)>> {
+    static CACHE: OnceLock<StdMutex<HashMap<ConfigCacheKey, (Instant, Config)>>> = OnceLock::new();
+    CACHE.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+async fn join_bounded<T, F: std::future::Future<Output = T>>(futures: Vec<F>) -> Vec<T> {
+    let mut pinned: Vec<_> = futures.into_iter().map(Box::pin).collect();
+    let mut done: Vec<Option<T>> = (0..pinned.len()).map(|_| None).collect();
+    let mut remaining = pinned.len();
+    std::future::poll_fn(|cx| {
+        for (i, fut) in pinned.iter_mut().enumerate() {
+            if done[i].is_some() {
+                continue;
+            }
+            if let std::task::Poll::Ready(val) = fut.as_mut().poll(cx) {
+                done[i] = Some(val);
+                remaining -= 1;
+            }
+        }
+        if remaining == 0 {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    done.into_iter().map(Option::unwrap).collect()
+}
+
 pub async fn resolve(target: &Target) -> Result<Config> {
     let Target::Remote {
         host: alias,
@@ -177,6 +209,12 @@ pub async fn resolve(target: &Target) -> Result<Config> {
         bail!("Not a remote document")
     };
     validate_host(alias)?;
+    let cache_key = (alias.clone(), user.clone(), *port);
+    if let Some((cached_at, config)) = config_cache().lock().unwrap().get(&cache_key)
+        && cached_at.elapsed() < CONFIG_CACHE_TTL
+    {
+        return Ok(config.clone());
+    }
     let mut cmd = tokio::process::Command::new("ssh");
     cmd.arg("-G");
     if let Some(port) = port {
@@ -234,7 +272,7 @@ pub async fn resolve(target: &Target) -> Result<Config> {
         .filter(|s| s.as_str() != "none")
         .map(|v| expand(v))
         .collect::<Vec<_>>();
-    Ok(Config {
+    let config = Config {
         alias: alias.clone(),
         host: first("hostname").context("SSH hostname missing")?,
         user: first("user").context("SSH username missing")?,
@@ -254,7 +292,16 @@ pub async fn resolve(target: &Target) -> Result<Config> {
         password: first("passwordauthentication").as_deref() != Some("no"),
         interactive: first("kbdinteractiveauthentication").as_deref() != Some("no"),
         kex: key_exchanges(first("kexalgorithms").as_deref())?,
-    })
+    };
+    let mut cache = config_cache().lock().unwrap();
+    if cache.len() >= 32 {
+        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < CONFIG_CACHE_TTL);
+        if cache.len() >= 32 {
+            cache.clear();
+        }
+    }
+    cache.insert(cache_key, (Instant::now(), config.clone()));
+    Ok(config)
 }
 
 struct Handler {
@@ -823,7 +870,7 @@ impl Session {
         let size = before.size.context("Server omitted the file size")?;
         ensure!(size <= max, "File exceeds configured size limit");
         let file = self.sftp.open(path).await?;
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(usize::try_from(size.min(max)).unwrap_or(0));
         file.take(max + 1).read_to_end(&mut bytes).await?;
         let after = self.metadata(path).await?;
         ensure!(
@@ -835,6 +882,7 @@ impl Session {
     pub async fn list(&self, path: &str) -> Result<Vec<RemoteEntry>> {
         ensure!(path.starts_with('/'), "Enter an absolute directory path");
         let mut result = Vec::new();
+        let mut symlinks = Vec::new();
         for entry in self.sftp.read_dir(path).await? {
             let name = entry.file_name();
             if name == "." || name == ".." {
@@ -842,21 +890,39 @@ impl Session {
             }
             let full = format!("{}/{}", path.trim_end_matches('/'), name);
             let metadata = entry.metadata();
-            let directory = if metadata.is_symlink() {
-                self.sftp
-                    .metadata(&full)
-                    .await
-                    .map(|m| m.is_dir())
-                    .unwrap_or(false)
+            if metadata.is_symlink() {
+                symlinks.push((name, full, metadata.size));
             } else {
-                metadata.is_dir()
-            };
-            result.push(RemoteEntry {
-                name,
-                path: full,
-                directory,
-                size: metadata.size,
-            });
+                result.push(RemoteEntry {
+                    name,
+                    path: full,
+                    directory: metadata.is_dir(),
+                    size: metadata.size,
+                });
+            }
+        }
+        for chunk in symlinks.chunks(8) {
+            let resolved = join_bounded(
+                chunk
+                    .iter()
+                    .map(|(_, full, _)| async move {
+                        self.sftp
+                            .metadata(full)
+                            .await
+                            .map(|m| m.is_dir())
+                            .unwrap_or(false)
+                    })
+                    .collect(),
+            )
+            .await;
+            for ((name, full, size), directory) in chunk.iter().zip(resolved) {
+                result.push(RemoteEntry {
+                    name: name.clone(),
+                    path: full.clone(),
+                    directory,
+                    size: *size,
+                });
+            }
         }
         result.sort_by(|a, b| {
             b.directory

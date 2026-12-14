@@ -325,12 +325,35 @@ pub fn classify_wsl_unavailable(detail: &str) -> bool {
 }
 
 #[cfg(windows)]
+type WslReadyCacheKey = (Option<String>, Option<String>);
+#[cfg(windows)]
+type WslReadyCacheMap =
+    std::collections::HashMap<WslReadyCacheKey, (std::time::Instant, WslControlOptions)>;
+
+#[cfg(windows)]
+fn wsl_ready_cache() -> &'static std::sync::Mutex<WslReadyCacheMap> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<WslReadyCacheMap>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(windows)]
+const WSL_READY_CACHE_TTL: Duration = Duration::from_secs(30);
+
+#[cfg(windows)]
 fn ensure_wsl_ssh_ready_internal(
     distro: Option<&str>,
     host: Option<&str>,
 ) -> Result<WslControlOptions> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
+
+    let cache_key = (distro.map(str::to_owned), host.map(str::to_owned));
+    if let Some((cached_at, options)) = wsl_ready_cache().lock().unwrap().get(&cache_key)
+        && cached_at.elapsed() < WSL_READY_CACHE_TTL
+    {
+        return Ok(options.clone());
+    }
 
     let mut command = Command::new("wsl.exe");
     command.env("WSL_UTF8", "1");
@@ -366,7 +389,16 @@ fn ensure_wsl_ssh_ready_internal(
         bail!("{stderr}");
     }
     let stdout = decode_wsl_output(&output.stdout);
-    Ok(parse_wsl_ssh_control_options(&stdout))
+    let options = parse_wsl_ssh_control_options(&stdout);
+    let mut cache = wsl_ready_cache().lock().unwrap();
+    if cache.len() >= 32 {
+        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < WSL_READY_CACHE_TTL);
+        if cache.len() >= 32 {
+            cache.clear();
+        }
+    }
+    cache.insert(cache_key, (std::time::Instant::now(), options.clone()));
+    Ok(options)
 }
 
 #[cfg(windows)]

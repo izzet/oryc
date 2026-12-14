@@ -157,10 +157,34 @@
     }
   }
 
+  let wheelFrame: number | undefined;
+  let pendingWheel:
+    { factor: number; clientX: number; clientY: number } | undefined;
+  let panFrame: number | undefined;
+  let pendingPan: { x: number; y: number } | undefined;
+
   function handleWheel(event: WheelEvent) {
     event.preventDefault();
     const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
-    zoomBy(factor, event.clientX, event.clientY);
+    if (pendingWheel) {
+      pendingWheel.factor *= factor;
+      pendingWheel.clientX = event.clientX;
+      pendingWheel.clientY = event.clientY;
+    } else {
+      pendingWheel = {
+        factor,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      };
+    }
+    if (wheelFrame !== undefined) return;
+    wheelFrame = requestAnimationFrame(() => {
+      wheelFrame = undefined;
+      const queued = pendingWheel;
+      pendingWheel = undefined;
+      if (!queued) return;
+      zoomBy(queued.factor, queued.clientX, queued.clientY);
+    });
   }
 
   function pointerDown(event: PointerEvent) {
@@ -186,11 +210,27 @@
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
     if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-    pan = clampPan(drag.panX + dx, drag.panY + dy);
+    pendingPan = clampPan(drag.panX + dx, drag.panY + dy);
+    if (panFrame !== undefined) return;
+    panFrame = requestAnimationFrame(() => {
+      panFrame = undefined;
+      if (pendingPan) {
+        pan = pendingPan;
+        pendingPan = undefined;
+      }
+    });
   }
 
   function pointerUp(event: PointerEvent) {
     if (!drag || drag.id !== event.pointerId) return;
+    if (panFrame !== undefined) {
+      cancelAnimationFrame(panFrame);
+      panFrame = undefined;
+    }
+    if (pendingPan) {
+      pan = pendingPan;
+      pendingPan = undefined;
+    }
     if (stage?.hasPointerCapture(event.pointerId))
       stage.releasePointerCapture(event.pointerId);
     drag = undefined;
@@ -245,6 +285,8 @@
     const measure = () => {
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
+      if (stageSize.width === rect.width && stageSize.height === rect.height)
+        return;
       stageSize = { width: rect.width, height: rect.height };
     };
     measure();
@@ -253,6 +295,8 @@
     window.addEventListener('resize', measure);
     stage?.addEventListener('wheel', handleWheel, { passive: false });
     return () => {
+      if (wheelFrame !== undefined) cancelAnimationFrame(wheelFrame);
+      if (panFrame !== undefined) cancelAnimationFrame(panFrame);
       observer.disconnect();
       window.removeEventListener('resize', measure);
       stage?.removeEventListener('wheel', handleWheel);
@@ -342,7 +386,9 @@
     <div
       class="markdown-lightbox-frame"
       class:diagram
-      style:transform={`translate(${pan.x}px, ${pan.y}px)`}
+      style:transform={diagram
+        ? `translate(${pan.x}px, ${pan.y}px)`
+        : `translate(${pan.x}px, ${pan.y}px) scale(${scale})`}
       ondblclick={toggleDoubleClickZoom}
     >
       <img
@@ -350,8 +396,20 @@
         {src}
         {alt}
         draggable="false"
-        style:width={renderedWidth ? `${renderedWidth}px` : undefined}
-        style:height={renderedHeight ? `${renderedHeight}px` : undefined}
+        style:width={diagram
+          ? renderedWidth
+            ? `${renderedWidth}px`
+            : undefined
+          : natural.width
+            ? `${natural.width}px`
+            : undefined}
+        style:height={diagram
+          ? renderedHeight
+            ? `${renderedHeight}px`
+            : undefined
+          : natural.height
+            ? `${natural.height}px`
+            : undefined}
         onload={updateNaturalSize}
       />
     </div>

@@ -5,12 +5,9 @@
 
 ### Features
 
-* add durable two-way document comments ([5b4db2a](https://github.com/izzet/oryc/commit/5b4db2a7e8ad20528437c55686bb6e360d3f702e))
 * add durable two-way document comments ([5c69e88](https://github.com/izzet/oryc/commit/5c69e88c12f20f92ac7c2ff57874fffe771a9d12))
-* add lightbox zoom and fullscreen viewer for Markdown images and diagrams ([b252df9](https://github.com/izzet/oryc/commit/b252df9c32320ece86249059146159cd66afde03))
 * add lightbox zoom and fullscreen viewer for Markdown images and diagrams ([8957204](https://github.com/izzet/oryc/commit/8957204fbd1ef584d5a5ffa83b43e6e47fe74425))
 * add Rust core, CLI launcher, and Tauri backend ([04f1ca3](https://github.com/izzet/oryc/commit/04f1ca3380c5be90829d82d54955e8d8c6a6cdb0))
-* add WSL bridge transport and persistent auth ([ef0958f](https://github.com/izzet/oryc/commit/ef0958f191e31643c2466b4f00dc466b0e2baee5))
 * add WSL bridge transport and persistent auth ([26a9360](https://github.com/izzet/oryc/commit/26a93608175e7b571b859bef89f224699093f199))
 * **reader:** add citation previews and grouped reference navigation ([a7cc092](https://github.com/izzet/oryc/commit/a7cc092fac801797ec70954a711790b7ce6d5837))
 * **reader:** return to previous position after links ([8f5646a](https://github.com/izzet/oryc/commit/8f5646a74d9f09053191869cd3bb4b9d18250254))
@@ -24,25 +21,20 @@
 
 ### Bug Fixes
 
-* eliminate white background flash on desktop window startup ([fea7da6](https://github.com/izzet/oryc/commit/fea7da60a2656d8594365cf122d791a7517ce071))
 * eliminate white background flash on desktop window startup ([cfcb8a0](https://github.com/izzet/oryc/commit/cfcb8a0252299193c0ac43d2e9df72dba0152b83))
 * focus authentication input on open ([3947198](https://github.com/izzet/oryc/commit/394719871ac536a977d98dbca1f10f1ef2972c88))
 * keep Mermaid diagram lightbox sources valid across opens and reloads ([959f5d9](https://github.com/izzet/oryc/commit/959f5d9d5e2cb28463683957d570a7e7632beab5))
 * re-measure image viewport after readout mounts before acknowledging ([097773a](https://github.com/izzet/oryc/commit/097773aea1ab19997ce34671f5d555a4db7d5477))
 * **reader:** detect wrapped citation ranges ([c5bad4a](https://github.com/izzet/oryc/commit/c5bad4a01781fb9576c7cd41145670d0791dc1fa))
-* remove missing files from recents and Jump List when opened ([fe747a2](https://github.com/izzet/oryc/commit/fe747a2be665f84e7109f35e20aa67685a1b11e7))
 * remove missing files from recents and Jump List when opened ([4447515](https://github.com/izzet/oryc/commit/4447515b5cd3e4d44c8349b377b06062fa6c8203))
-* respect existing WSL SSH ControlPath and improve bridge auth UX ([926322e](https://github.com/izzet/oryc/commit/926322e9d5ddcb786fc49d966f41655fb07e6094))
 * respect existing WSL SSH ControlPath and improve bridge auth UX ([018c8db](https://github.com/izzet/oryc/commit/018c8dba37e3ee1485487dded403fe1e9b3af0f7))
 * **ssh:** honor host key-exchange preferences for NIST ECDH servers ([a8511e1](https://github.com/izzet/oryc/commit/a8511e119b8a1cf24436a798908d744d5ba02307))
 * **ssh:** preserve authenticated sessions during PDF rebuilds ([e44b9bd](https://github.com/izzet/oryc/commit/e44b9bd50a187df33dbe8cc371c49d79f41db399))
 * surface clear diagnostics when WSL is unavailable ([8f0f9a1](https://github.com/izzet/oryc/commit/8f0f9a1275175ec4f999ac2f2ab22c22f2985eb3))
 * **ui:** clarify PDF appearance labels ([19ec955](https://github.com/izzet/oryc/commit/19ec95542fad207d76f604101d0cb35e69359e74))
-* use ssh -O forward for WSL bridge tunnels and support Python 3.6 remote client ([5789c7d](https://github.com/izzet/oryc/commit/5789c7d97dbb7e5a0dffecb05145bbbd796fb851))
 * use ssh -O forward for WSL bridge tunnels and support Python 3.6 remote client ([e60c574](https://github.com/izzet/oryc/commit/e60c57433c8d8e680421c9f34ccc9bc0af76597a))
 
 
 ### Performance Improvements
 
 * **image,backend:** optimize image viewer, lightbox, snapshot I/O, Jump List, and SSH/WSL caching ([767ebc3](https://github.com/izzet/oryc/commit/767ebc3ef2e242cb87af064b3df1de68e3246d49))
-* **image,backend:** Tier 4 — Image viewer/lightbox smoothness and backend I/O, Jump List, and SSH/WSL caching ([6a94d36](https://github.com/izzet/oryc/commit/6a94d36b5b55e49a999b0bc256799018c2ab77be))

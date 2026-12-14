@@ -133,6 +133,8 @@ export async function bitmapToPngBlob(
   );
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
+      canvas.width = 0;
+      canvas.height = 0;
       if (blob) resolve(blob);
       else reject(new Error('Could not encode PNG image'));
     }, 'image/png');

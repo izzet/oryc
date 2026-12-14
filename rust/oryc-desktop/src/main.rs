@@ -361,29 +361,37 @@ async fn save_to_local(
     snapshot: String,
     name: String,
 ) -> Result<(), String> {
-    // Capture the displayed revision before opening the dialog, even if it updates meanwhile.
-    let bytes = service.snapshot(&id, &snapshot).await.map_err(error)?;
-    let _ = service.release(&id, &snapshot);
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let (description, extensions): (_, &[_]) = match DocumentFormat::from_name(&name) {
-        DocumentFormat::Pdf => ("PDF documents", &["pdf"]),
-        DocumentFormat::Png => ("PNG images", &["png"]),
-        DocumentFormat::Jpeg => ("JPEG images", &["jpg", "jpeg"]),
-        DocumentFormat::Webp => ("WebP images", &["webp"]),
-        DocumentFormat::Markdown => ("Markdown files", &["md", "markdown"]),
-    };
-    app.dialog()
-        .file()
-        .set_title("Save a copy")
-        .set_file_name(&name)
-        .add_filter(description, extensions)
-        .save_file(move |path| {
-            let _ = tx.send(path);
-        });
-    if let Some(path) = rx.await.map_err(error)? {
-        std::fs::write(path.into_path().map_err(error)?, bytes).map_err(error)?;
+    // Lease the displayed cache file before opening the dialog so updates cannot retire it
+    // and we avoid holding up to 250 MiB in RAM while the dialog is open.
+    let source = service.snapshot_path(&id, &snapshot).map_err(error)?;
+    let result = async {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let (description, extensions): (_, &[_]) = match DocumentFormat::from_name(&name) {
+            DocumentFormat::Pdf => ("PDF documents", &["pdf"]),
+            DocumentFormat::Png => ("PNG images", &["png"]),
+            DocumentFormat::Jpeg => ("JPEG images", &["jpg", "jpeg"]),
+            DocumentFormat::Webp => ("WebP images", &["webp"]),
+            DocumentFormat::Markdown => ("Markdown files", &["md", "markdown"]),
+        };
+        app.dialog()
+            .file()
+            .set_title("Save a copy")
+            .set_file_name(&name)
+            .add_filter(description, extensions)
+            .save_file(move |path| {
+                let _ = tx.send(path);
+            });
+        if let Some(path) = rx.await.map_err(error)? {
+            let destination = path.into_path().map_err(error)?;
+            tokio::fs::copy(&source, &destination)
+                .await
+                .map_err(error)?;
+        }
+        Ok(())
     }
-    Ok(())
+    .await;
+    let _ = service.release(&id, &snapshot);
+    result
 }
 
 #[cfg(windows)]
@@ -637,9 +645,14 @@ fn main() {
                             let Some(service) = service.upgrade() else {
                                 break;
                             };
-                            let _ = window.handle_requests(|request| {
-                                control_request(&handle, &service, request)
-                            });
+                            let window = window.clone();
+                            let handle = handle.clone();
+                            let _ = tokio::task::spawn_blocking(move || {
+                                let _ = window.handle_requests(|request| {
+                                    control_request(&handle, &service, request)
+                                });
+                            })
+                            .await;
                         }
                     });
                 }

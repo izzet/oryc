@@ -64,6 +64,10 @@ fn reveal_main(app: &tauri::AppHandle) {
 }
 
 #[tauri::command]
+fn app_version() -> String {
+    oryc_core::build_version()
+}
+#[tauri::command]
 fn reveal_window(app: tauri::AppHandle) {
     reveal_main(&app);
 }
@@ -717,6 +721,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             state,
+            app_version,
             reveal_window,
             open_document,
             open_recent,

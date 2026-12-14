@@ -24,7 +24,8 @@ fn usage_text() -> &'static str {
      \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
      \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | auth HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)\n\
      \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
-     \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\n\
+     \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+     \x20      oryc --version\n\n\
      Every file opens in its own window identified by --id or a deterministic hash of its path.\n\
      Reopening with the same --id or path focuses and updates that window; bare `oryc open` opens Home.\n\
      --id names an open document. List open documents to see their IDs.\n\
@@ -73,8 +74,8 @@ fn run() -> Result<()> {
         println!("{}", usage_text());
         return Ok(());
     }
-    if args.as_slice() == ["--version"] {
-        println!("oryc {}", env!("CARGO_PKG_VERSION"));
+    if matches!(args.as_slice(), [flag] if flag == "--version" || flag == "-V") {
+        println!("oryc {}", oryc_core::build_version());
         return Ok(());
     }
     if matches!(args.first().map(String::as_str), Some("bridge")) {
@@ -641,8 +642,8 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         writeln!(out, "{}", usage_text())?;
         return Ok(());
     }
-    if args == ["--version"] {
-        writeln!(out, "oryc {}", env!("CARGO_PKG_VERSION"))?;
+    if matches!(args, [flag] if flag == "--version" || flag == "-V") {
+        writeln!(out, "oryc {}", oryc_core::build_version())?;
         return Ok(());
     }
     match args {

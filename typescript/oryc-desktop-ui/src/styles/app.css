@@ -1070,8 +1070,15 @@ button {
 .dialog footer {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 9px;
   margin-top: 16px;
+}
+.dialog-version {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .primary {
   background: var(--accent) !important;

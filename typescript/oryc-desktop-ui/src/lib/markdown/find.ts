@@ -13,8 +13,27 @@ interface TextSegment {
   end: number;
 }
 
-const BLOCK_SELECTOR =
-  'p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, td, th, dt, dd';
+export interface FindTextIndex {
+  haystack: string;
+  segments: TextSegment[];
+}
+
+const BLOCK_TAGS = new Set([
+  'P',
+  'LI',
+  'BLOCKQUOTE',
+  'PRE',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'TD',
+  'TH',
+  'DT',
+  'DD',
+]);
 const HIGHLIGHT_ALL = 'oryc-find';
 const HIGHLIGHT_CURRENT = 'oryc-find-current';
 
@@ -46,9 +65,9 @@ function isIgnoredUiElement(element: Element): boolean {
 }
 
 function closestBlockElement(node: Node, root: HTMLElement): Element | null {
-  let current: Node | null = node.parentElement;
+  let current: Element | null = node.parentElement;
   while (current && current !== root) {
-    if (current instanceof Element && current.matches(BLOCK_SELECTOR)) {
+    if (BLOCK_TAGS.has(current.tagName)) {
       return current;
     }
     current = current.parentElement;
@@ -56,14 +75,7 @@ function closestBlockElement(node: Node, root: HTMLElement): Element | null {
   return null;
 }
 
-export function collectFindRanges(
-  container: HTMLElement,
-  rawQuery: string,
-  limit = 2000,
-): Range[] {
-  const needle = rawQuery.toLowerCase();
-  if (!needle) return [];
-
+export function buildFindIndex(container: HTMLElement): FindTextIndex {
   const walker = document.createTreeWalker(
     container,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -99,9 +111,18 @@ export function collectFindRanges(
     text += content;
   }
 
-  if (!segments.length) return [];
+  return { haystack: text.toLowerCase(), segments };
+}
 
-  const haystack = text.toLowerCase();
+export function searchFindIndex(
+  index: FindTextIndex,
+  rawQuery: string,
+  limit = 2000,
+): Range[] {
+  const needle = rawQuery.toLowerCase();
+  if (!needle || !index.segments.length) return [];
+
+  const { haystack, segments } = index;
   const ranges: Range[] = [];
   let cursor = 0;
   let segIndex = 0;
@@ -147,10 +168,41 @@ export function collectFindRanges(
   return ranges;
 }
 
+export function collectFindRanges(
+  container: HTMLElement,
+  rawQuery: string,
+  limit = 2000,
+): Range[] {
+  if (!rawQuery) return [];
+  return searchFindIndex(buildFindIndex(container), rawQuery, limit);
+}
+
 export function clearFindHighlights(): void {
   if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
   CSS.highlights.delete(HIGHLIGHT_ALL);
   CSS.highlights.delete(HIGHLIGHT_CURRENT);
+}
+
+export function updateActiveFindHighlight(
+  ranges: Range[],
+  activeIndex: number,
+): void {
+  if (
+    typeof CSS === 'undefined' ||
+    !('highlights' in CSS) ||
+    typeof Highlight === 'undefined'
+  ) {
+    return;
+  }
+  const active =
+    activeIndex >= 0 && activeIndex < ranges.length
+      ? ranges[activeIndex]
+      : undefined;
+  if (active) {
+    CSS.highlights.set(HIGHLIGHT_CURRENT, new Highlight(active));
+  } else {
+    CSS.highlights.delete(HIGHLIGHT_CURRENT);
+  }
 }
 
 export function applyFindHighlights(
@@ -169,15 +221,7 @@ export function applyFindHighlights(
     return;
   }
   CSS.highlights.set(HIGHLIGHT_ALL, new Highlight(...ranges));
-  const active =
-    activeIndex >= 0 && activeIndex < ranges.length
-      ? ranges[activeIndex]
-      : undefined;
-  if (active) {
-    CSS.highlights.set(HIGHLIGHT_CURRENT, new Highlight(active));
-  } else {
-    CSS.highlights.delete(HIGHLIGHT_CURRENT);
-  }
+  updateActiveFindHighlight(ranges, activeIndex);
 }
 
 export function scrollRangeIntoView(

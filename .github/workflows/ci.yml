@@ -20,7 +20,7 @@ env:
 
 jobs:
   commits:
-    name: Commit messages
+    name: Commit messages and PR title
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -29,10 +29,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: node tools/check-commit-msg.mjs --range "$BASE" "$HEAD"
+      - name: Check commit messages
+        run: node tools/check-commit-msg.mjs --range "$BASE" "$HEAD"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+      - name: Check PR title
+        run: node tools/check-pr-title.mjs
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.head_ref }}
 
   quality:
     name: Quality and core tests

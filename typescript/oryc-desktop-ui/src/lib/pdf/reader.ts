@@ -54,9 +54,17 @@ export class Reader {
   private viewListener = () => {};
   private commentState: {
     comments: PdfComment[];
+    byPage: Map<number, PdfComment[]>;
+    structureKey: string;
     selectedId: string | null;
     onselect: (id: string) => void;
-  } = { comments: [], selectedId: null, onselect: () => {} };
+  } = {
+    comments: [],
+    byPage: new Map(),
+    structureKey: '',
+    selectedId: null,
+    onselect: () => {},
+  };
   constructor(
     private host: HTMLElement,
     private changed: () => void,
@@ -270,50 +278,65 @@ export class Reader {
       container.addEventListener('scroll', this.viewListener, {
         passive: true,
       });
+      let wheelFrame = 0;
+      let pendingWheelDelta = 0;
+      let wheelClientX = 0;
+      let wheelClientY = 0;
       container.addEventListener(
         'wheel',
         (event) => {
           if (!event.ctrlKey || !event.deltaY) return;
           event.preventDefault();
-          // Preserve the point on the page under the pointer as PDF.js relayouts it.
-          const target = document.elementFromPoint(
-            event.clientX,
-            event.clientY,
-          );
-          const page = target?.closest<HTMLElement>('.page');
-          const before = page?.getBoundingClientRect();
-          const scale = viewer.currentScale;
-          const delta =
+          pendingWheelDelta +=
             event.deltaY *
             (event.deltaMode === 1
               ? 16
               : event.deltaMode === 2
                 ? container.clientHeight
                 : 1);
-          const next = Math.max(
-            0.25,
-            Math.min(5, scale * Math.exp(-delta * 0.002)),
-          );
-          if (next === scale) return;
-          viewer.currentScaleValue = String(next);
-          if (page && before && before.width && before.height) {
-            const after = page.getBoundingClientRect();
-            const x = (event.clientX - before.left) / before.width;
-            const y = (event.clientY - before.top) / before.height;
-            container.scrollLeft +=
-              after.left + x * after.width - event.clientX;
-            container.scrollTop += after.top + y * after.height - event.clientY;
-          }
-          this.changed();
+          wheelClientX = event.clientX;
+          wheelClientY = event.clientY;
+          if (wheelFrame) return;
+          wheelFrame = requestAnimationFrame(() => {
+            wheelFrame = 0;
+            if (abort.signal.aborted) return;
+            const delta = pendingWheelDelta;
+            pendingWheelDelta = 0;
+            if (!delta) return;
+            // Preserve the point on the page under the pointer as PDF.js relayouts it.
+            const target = document.elementFromPoint(
+              wheelClientX,
+              wheelClientY,
+            );
+            const page = target?.closest<HTMLElement>('.page');
+            const before = page?.getBoundingClientRect();
+            const scale = viewer.currentScale;
+            const next = Math.max(
+              0.25,
+              Math.min(5, scale * Math.exp(-delta * 0.002)),
+            );
+            if (next === scale) return;
+            viewer.currentScaleValue = String(next);
+            if (page && before && before.width && before.height) {
+              const after = page.getBoundingClientRect();
+              const x = (wheelClientX - before.left) / before.width;
+              const y = (wheelClientY - before.top) / before.height;
+              container.scrollLeft +=
+                after.left + x * after.width - wheelClientX;
+              container.scrollTop +=
+                after.top + y * after.height - wheelClientY;
+            }
+            this.changed();
+          });
         },
         { passive: false, signal: abort.signal },
       );
       bus.on('pagechanging', this.viewListener);
       bus.on('scalechanging', this.viewListener);
-      const refreshComments = () => this.renderCommentLayers();
-      bus.on('pagerendered', refreshComments);
-      bus.on('scalechanging', refreshComments);
-      bus.on('rotationchanging', refreshComments);
+      bus.on('pagerendered', (event: { pageNumber?: number }) =>
+        this.renderCommentLayers(event?.pageNumber),
+      );
+      bus.on('rotationchanging', () => this.renderCommentLayers());
       // Fit modes follow the reading area's size, including outline and window changes.
       let resizeFrame = 0;
       const resize = new ResizeObserver(() => {
@@ -332,6 +355,7 @@ export class Reader {
         () => {
           resize.disconnect();
           cancelAnimationFrame(resizeFrame);
+          cancelAnimationFrame(wheelFrame);
         },
         { once: true },
       );
@@ -400,35 +424,83 @@ export class Reader {
       page.style.removeProperty('--annotation-box');
     };
   }
+  setColor(value: string): boolean {
+    if (!this.scene || this.color === 'dark' || value === 'dark') return false;
+    this.color = value;
+    this.scene.container.classList.toggle('inverted', value === 'invert');
+    this.changed();
+    return true;
+  }
   setComments(
     comments: Comment[],
     selectedId: string | null,
     onselect: (id: string) => void,
   ) {
+    const visible = comments.filter(
+      (c): c is PdfComment =>
+        c.anchor.kind === 'pdf' && (c.status === 'open' || c.id === selectedId),
+    );
+    const structureKey = JSON.stringify(
+      visible.map((c) => [c.id, c.status, c.anchor]),
+    );
+    if (
+      structureKey === this.commentState.structureKey &&
+      onselect === this.commentState.onselect
+    ) {
+      if (selectedId === this.commentState.selectedId) return;
+      this.commentState.selectedId = selectedId;
+      this.syncCommentSelection(selectedId);
+      return;
+    }
+    const byPage = new Map<number, PdfComment[]>();
+    for (const comment of visible) {
+      const list = byPage.get(comment.anchor.page);
+      if (list) list.push(comment);
+      else byPage.set(comment.anchor.page, [comment]);
+    }
     this.commentState = {
-      comments: comments.filter(
-        (c): c is PdfComment =>
-          c.anchor.kind === 'pdf' &&
-          (c.status === 'open' || c.id === selectedId),
-      ),
+      comments: visible,
+      byPage,
+      structureKey,
       selectedId,
       onselect,
     };
     this.renderCommentLayers();
   }
-  private renderCommentLayers() {
+  private syncCommentSelection(selectedId: string | null) {
     const scene = this.scene;
     if (!scene) return;
-    const { comments, selectedId, onselect } = this.commentState;
+    for (const el of scene.container.querySelectorAll<HTMLElement>(
+      '.pdf-comment-highlight, .pdf-comment-badge',
+    )) {
+      el.classList.toggle(
+        'selected',
+        selectedId !== null && el.dataset.commentId === selectedId,
+      );
+    }
+  }
+  private renderCommentLayers(targetPage?: number) {
+    const scene = this.scene;
+    if (!scene) return;
+    const { byPage, selectedId, onselect } = this.commentState;
     const rot = this.rotation;
-    const pages = scene.container.querySelectorAll<HTMLElement>(
-      '.page[data-page-number]',
-    );
+    const pages =
+      targetPage !== undefined
+        ? scene.container.querySelectorAll<HTMLElement>(
+            `.page[data-page-number="${targetPage}"]`,
+          )
+        : scene.container.querySelectorAll<HTMLElement>(
+            '.page[data-page-number]',
+          );
     for (const pageEl of pages) {
-      pageEl.querySelector('.oryc-comment-layer')?.remove();
       const pageNumber = Number(pageEl.dataset.pageNumber);
-      const pageComments = comments.filter((c) => c.anchor.page === pageNumber);
-      if (!pageComments.length) continue;
+      const pageComments = byPage.get(pageNumber);
+      const existingLayer = pageEl.querySelector('.oryc-comment-layer');
+      if (!pageComments?.length) {
+        existingLayer?.remove();
+        continue;
+      }
+      existingLayer?.remove();
       const layer = document.createElement('div');
       layer.className = 'oryc-comment-layer';
       for (const comment of pageComments) {
@@ -460,6 +532,7 @@ export class Reader {
         const badge = document.createElement('button');
         badge.type = 'button';
         badge.className = 'pdf-comment-badge';
+        badge.dataset.commentId = comment.id;
         if (isSelected) badge.classList.add('selected');
         if (isResolved) badge.classList.add('resolved');
         badge.textContent = comment.id;

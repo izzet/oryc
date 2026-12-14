@@ -80,10 +80,33 @@ export class CitationResolver {
   private queue: ((acquired: boolean) => void)[] = [];
   constructor(private pdf: PDFDocumentProxy) {}
 
-  private async limited<T>(work: () => Promise<T>): Promise<T> {
+  private lruGet<K, V>(map: Map<K, V>, key: K): V | undefined {
+    const value = map.get(key);
+    if (value !== undefined) {
+      map.delete(key);
+      map.set(key, value);
+    }
+    return value;
+  }
+
+  private lruSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+    if (map.has(key)) map.delete(key);
+    map.set(key, value);
+    if (map.size > max) map.delete(map.keys().next().value!);
+  }
+
+  private async limited<T>(
+    work: () => Promise<T>,
+    highPriority = false,
+  ): Promise<T> {
     if (this.disposed) throw new Error('Citation scene disposed');
     if (this.active >= 2) {
-      if (!(await new Promise<boolean>((resolve) => this.queue.push(resolve))))
+      if (
+        !(await new Promise<boolean>((resolve) => {
+          if (highPriority) this.queue.unshift(resolve);
+          else this.queue.push(resolve);
+        }))
+      )
         throw new Error('Citation scene disposed');
     } else this.active++;
     try {
@@ -98,45 +121,48 @@ export class CitationResolver {
     }
   }
 
-  private layout(page: number): Promise<Layout> {
-    const cached = this.layouts.get(page);
+  private layout(page: number, highPriority = false): Promise<Layout> {
+    const cached = this.lruGet(this.layouts, page);
     if (cached) return cached;
-    const result = this.limited(async () =>
-      pageLayout(await this.pdf.getPage(page)),
+    const result = this.limited(
+      async () => pageLayout(await this.pdf.getPage(page)),
+      highPriority,
     );
-    this.layouts.set(page, result);
-    if (this.layouts.size > 16)
-      this.layouts.delete(this.layouts.keys().next().value!);
+    this.lruSet(this.layouts, page, result, 32);
     return result;
   }
 
-  inspect(page: number, id: string): Promise<Citation | undefined> {
+  inspect(
+    page: number,
+    id: string,
+    highPriority = true,
+  ): Promise<Citation | undefined> {
     if (this.disposed) return Promise.resolve(undefined);
     const key = `${page}:${id}`;
-    let result = this.results.get(key);
+    let result = this.lruGet(this.results, key);
     if (!result) {
-      result = this.single(page, id).then(async (citation) => {
+      result = this.single(page, id, highPriority).then(async (citation) => {
         if (!citation || this.disposed) return;
-        const group = await this.group(page, id, citation).catch(
+        const group = await this.group(page, id, citation, highPriority).catch(
           () => undefined,
         );
         return this.disposed ? undefined : { ...citation, group };
       });
-      this.results.set(key, result);
-      if (this.results.size > 512)
-        this.results.delete(this.results.keys().next().value!);
+      this.lruSet(this.results, key, result, 512);
     }
     return result;
   }
 
-  private single(page: number, id: string): Promise<Citation | undefined> {
+  private single(
+    page: number,
+    id: string,
+    highPriority = false,
+  ): Promise<Citation | undefined> {
     const key = `${page}:${id}`;
-    let result = this.singles.get(key);
+    let result = this.lruGet(this.singles, key);
     if (!result) {
-      result = this.resolve(page, id).catch(() => undefined);
-      this.singles.set(key, result);
-      if (this.singles.size > 512)
-        this.singles.delete(this.singles.keys().next().value!);
+      result = this.resolve(page, id, highPriority).catch(() => undefined);
+      this.lruSet(this.singles, key, result, 512);
     }
     return result;
   }
@@ -145,8 +171,9 @@ export class CitationResolver {
     pageNumber: number,
     id: string,
     citation: Citation,
+    highPriority = false,
   ): Promise<CitationGroup | undefined> {
-    const values = await this.annotations.get(pageNumber);
+    const values = await this.lruGet(this.annotations, pageNumber);
     if (!values || this.disposed) return;
     const source = values.find((a) => a.id === id);
     if (!source) return;
@@ -164,7 +191,7 @@ export class CitationResolver {
       };
     };
     const rect = normalizedRect(source);
-    const layout = await this.layout(pageNumber);
+    const layout = await this.layout(pageNumber, highPriority);
     if (this.disposed) return;
     const line = layout.lines.find(
       (l) =>
@@ -223,7 +250,7 @@ export class CitationResolver {
       await Promise.all(
         neighbors.map(async (a) => ({
           id: a.id,
-          citation: await this.single(pageNumber, a.id),
+          citation: await this.single(pageNumber, a.id, highPriority),
         })),
       )
     ).filter((l): l is { id: string; citation: Citation } => !!l.citation);
@@ -235,7 +262,7 @@ export class CitationResolver {
     );
     if (!matched) return;
     const key = `${pageNumber}:${matched.ids.join(',')}:${matched.group.label}`;
-    let pending = this.groups.get(key);
+    let pending = this.lruGet(this.groups, key);
     if (!pending) {
       pending = this.expandGroup(
         key,
@@ -243,10 +270,9 @@ export class CitationResolver {
         matched.group.labels,
         matched.ids,
         links.filter((l) => matched.ids.includes(l.id)).map((l) => l.citation),
+        highPriority,
       );
-      this.groups.set(key, pending);
-      if (this.groups.size > 128)
-        this.groups.delete(this.groups.keys().next().value!);
+      this.lruSet(this.groups, key, pending, 128);
     }
     return pending;
   }
@@ -257,6 +283,7 @@ export class CitationResolver {
     labels: string[],
     annotationIds: string[],
     linked: Citation[],
+    highPriority = false,
   ): Promise<CitationGroup> {
     const entries = new Map<string, CitationEntry>();
     for (const c of linked)
@@ -287,7 +314,7 @@ export class CitationResolver {
     const found = new Map<string, CitationEntry[]>();
     for (const pageNumber of pages) {
       if (this.disposed) break;
-      const layout = await this.layout(pageNumber);
+      const layout = await this.layout(pageNumber, highPriority);
       if (this.disposed) break;
       for (const number of labels) {
         if (entries.has(number)) continue;
@@ -329,18 +356,18 @@ export class CitationResolver {
   private async resolve(
     sourcePage: number,
     id: string,
+    highPriority = false,
   ): Promise<Citation | undefined> {
-    let annotations = this.annotations.get(sourcePage);
+    let annotations = this.lruGet(this.annotations, sourcePage);
     if (!annotations) {
       annotations = this.limited(
         async () =>
           (await this.pdf.getPage(sourcePage)).getAnnotations({
             intent: 'display',
           }) as Promise<Annotation[]>,
+        highPriority,
       );
-      this.annotations.set(sourcePage, annotations);
-      if (this.annotations.size > 32)
-        this.annotations.delete(this.annotations.keys().next().value!);
+      this.lruSet(this.annotations, sourcePage, annotations, 64);
     }
     const values = await annotations;
     if (this.disposed) return;
@@ -355,12 +382,10 @@ export class CitationResolver {
     const destination = annotation.dest;
     let explicit: unknown;
     if (typeof destination === 'string') {
-      let pending = this.destinations.get(destination);
+      let pending = this.lruGet(this.destinations, destination);
       if (!pending) {
         pending = this.pdf.getDestination(destination);
-        this.destinations.set(destination, pending);
-        if (this.destinations.size > 256)
-          this.destinations.delete(this.destinations.keys().next().value!);
+        this.lruSet(this.destinations, destination, pending, 256);
       }
       explicit = await pending;
     } else explicit = destination;
@@ -401,7 +426,10 @@ export class CitationResolver {
       Math.max(rect[0], rect[2]),
       Math.max(rect[1], rect[3]),
     ];
-    const labels = labelsAt(await this.layout(sourcePage), normalized);
+    const labels = labelsAt(
+      await this.layout(sourcePage, highPriority),
+      normalized,
+    );
     if (this.disposed || !labels.length) return;
     const page = index + 1;
     const target = await this.pdf.getPage(page);
@@ -429,7 +457,7 @@ export class CitationResolver {
     // The coordinate axes swap on intrinsically rotated pages. Abstain on coordinate
     // destinations there until a corpus establishes reliable entry-anchor matching.
     if (point && target.rotate % 360 !== 0) return;
-    const layout = await this.layout(page);
+    const layout = await this.layout(page, highPriority);
     const references = labels
       .map((label) =>
         extractReference(

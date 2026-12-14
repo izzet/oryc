@@ -1,3 +1,8 @@
+commit-msg:
+  commands:
+    conventional-commit:
+      run: node tools/check-commit-msg.mjs {1}
+
 pre-commit:
   commands:
     staged-quality:

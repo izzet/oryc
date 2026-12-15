@@ -601,8 +601,15 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let handle = app.handle().clone();
+            #[cfg(windows)]
+            let control_wake = Arc::new(tokio::sync::Notify::new());
+            #[cfg(windows)]
+            let state_wake = control_wake.clone();
             let notify = Arc::new(move || {
                 let _ = handle.emit("state-changed", ());
+                // Pending wait/annotate/show requests may be answerable after any state change.
+                #[cfg(windows)]
+                state_wake.notify_one();
             });
             #[cfg(windows)]
             let document_changed = {
@@ -640,12 +647,21 @@ fn main() {
                     service.enable_control(window.clone());
                     let service = Arc::downgrade(&service);
                     let handle = app.handle().clone();
+                    let watcher = {
+                        let wake = control_wake.clone();
+                        window.watch_requests(move || wake.notify_one()).ok()
+                    };
                     tauri::async_runtime::spawn(async move {
+                        let _watcher = watcher;
+                        // The poll remains a fallback if a change notification is missed.
                         let mut interval =
                             tokio::time::interval(std::time::Duration::from_millis(100));
                         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                         loop {
-                            interval.tick().await;
+                            tokio::select! {
+                                _ = interval.tick() => {}
+                                _ = control_wake.notified() => {}
+                            }
                             let Some(service) = service.upgrade() else {
                                 break;
                             };

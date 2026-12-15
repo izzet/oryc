@@ -329,6 +329,12 @@ pub struct Window {
     lease: File,
 }
 
+/// Keeps a [`Window::watch_requests`] subscription alive until dropped.
+#[cfg(feature = "backend")]
+pub struct RequestWatcher {
+    _watcher: notify::RecommendedWatcher,
+}
+
 impl Window {
     pub fn register(root: &Path) -> Result<Self> {
         let _lock = scan_lock(root)?;
@@ -365,6 +371,28 @@ impl Window {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Calls `wake` when a client publishes a request for this window, so it can
+    /// be handled without waiting for the next poll. Notifications are
+    /// best-effort (an overflowing event buffer drops them silently), so keep
+    /// polling `handle_requests` as a fallback.
+    #[cfg(feature = "backend")]
+    pub fn watch_requests(&self, wake: impl Fn() + Send + 'static) -> Result<RequestWatcher> {
+        use notify::Watcher;
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                // A watcher error may hide a request, so it wakes too.
+                let relevant = match &event {
+                    Ok(event) => announces_request(event),
+                    Err(_) => true,
+                };
+                if relevant {
+                    wake();
+                }
+            })?;
+        watcher.watch(&self.path, notify::RecursiveMode::Recursive)?;
+        Ok(RequestWatcher { _watcher: watcher })
     }
 
     pub fn handle_requests(
@@ -475,6 +503,7 @@ impl Pending {
     ) -> Result<T> {
         let deadline = Instant::now() + timeout;
         let reply = self.path.path().join(REPLY);
+        let mut delay = REPLY_POLL_MIN;
         loop {
             let status = check();
             if let Some(result) = read_optional::<Result<T, String>>(&reply)? {
@@ -483,9 +512,31 @@ impl Pending {
             ensure!(self.path.path().is_dir(), "The Oryc request was closed");
             status?;
             ensure!(Instant::now() < deadline, "{timeout_message}");
-            thread::sleep(Duration::from_millis(40));
+            thread::sleep(delay);
+            delay = next_reply_poll(delay);
         }
     }
+}
+
+/// Replies usually arrive within a few milliseconds, so poll quickly at first
+/// and back off to the steady interval for slow operations such as `wait --ready`.
+const REPLY_POLL_MIN: Duration = Duration::from_millis(1);
+const REPLY_POLL_MAX: Duration = Duration::from_millis(40);
+
+fn next_reply_poll(delay: Duration) -> Duration {
+    (delay * 2).min(REPLY_POLL_MAX)
+}
+
+/// One request produces about two dozen file events (its folder, lease, temp
+/// files, reply and cleanup); only `request.json` appearing means new work.
+#[cfg(feature = "backend")]
+fn announces_request(event: &notify::Event) -> bool {
+    !event.kind.is_remove()
+        && !event.kind.is_access()
+        && event
+            .paths
+            .iter()
+            .any(|path| path.file_name().is_some_and(|name| name == REQUEST))
 }
 
 fn pending_name(name: &str) -> bool {
@@ -589,6 +640,115 @@ mod tests {
         assert_eq!(list(root.path()).unwrap().len(), 1);
         drop((first, second));
         assert!(list(root.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn reply_polling_starts_fast_and_backs_off_to_the_steady_interval() {
+        let mut delay = REPLY_POLL_MIN;
+        let mut schedule = vec![delay];
+        for _ in 0..8 {
+            delay = next_reply_poll(delay);
+            schedule.push(delay);
+        }
+        let millis: Vec<_> = schedule.iter().map(Duration::as_millis).collect();
+        assert_eq!(millis, [1, 2, 4, 8, 16, 32, 40, 40, 40]);
+    }
+
+    #[cfg(feature = "backend")]
+    #[test]
+    fn request_watcher_wakes_the_window_for_each_request() {
+        use std::sync::mpsc;
+        let root = tempfile::tempdir().unwrap();
+        let window = Window::register(root.path()).unwrap();
+        window
+            .publish(
+                OpenDocument {
+                    id: "notes".into(),
+                    target: Target::Local {
+                        path: "notes.md".into(),
+                    },
+                },
+                "doc-1",
+            )
+            .unwrap();
+        let (woken, wakes) = mpsc::channel();
+        let _watcher = window
+            .watch_requests(move || {
+                let _ = woken.send(());
+            })
+            .unwrap();
+        let window = &window;
+        thread::scope(|scope| {
+            // Serve only when the watcher fires, so a missing notification fails the test.
+            let server = scope.spawn(move || {
+                let mut handled = Vec::new();
+                while handled.len() < 2 {
+                    wakes
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("request watcher did not fire");
+                    window
+                        .handle_requests(|request| {
+                            handled.push(request.document_id);
+                            Ok(Delivery::Done)
+                        })
+                        .unwrap();
+                }
+                handled
+            });
+            for _ in 0..2 {
+                assert!(
+                    send(root.path(), "notes".into(), Action::Focus)
+                        .unwrap()
+                        .is_none()
+                );
+            }
+            assert_eq!(server.join().unwrap(), ["doc-1", "doc-1"]);
+        });
+    }
+
+    #[cfg(feature = "backend")]
+    #[test]
+    fn only_a_published_request_wakes_the_window() {
+        use notify::event::{
+            AccessKind, CreateKind, EventKind, ModifyKind, RemoveKind, RenameMode,
+        };
+        let window = Path::new("control-v1").join("window");
+        let request = window.join("request-QBfcgqbQNzDzel2WdCoMCUbO");
+        let event = |kind, path: PathBuf| notify::Event::new(kind).add_path(path);
+        let name_to = EventKind::Modify(ModifyKind::Name(RenameMode::To));
+        let name_from = EventKind::Modify(ModifyKind::Name(RenameMode::From));
+        let modified = EventKind::Modify(ModifyKind::Any);
+        let created = EventKind::Create(CreateKind::Any);
+        let removed = EventKind::Remove(RemoveKind::Any);
+        // Event shapes recorded from one real request/reply exchange on Windows.
+        for (kind, path) in [
+            (name_to, request.join(REQUEST)),
+            (modified, request.join(REQUEST)),
+            (created, request.join(REQUEST)),
+        ] {
+            assert!(announces_request(&event(kind, path)), "{kind:?}");
+        }
+        for (kind, path) in [
+            (created, request.clone()),
+            (modified, request.clone()),
+            (removed, request.clone()),
+            (created, request.join(LEASE)),
+            (removed, request.join(LEASE)),
+            (created, request.join(".tmpT2vaoO")),
+            (modified, request.join(".tmpT2vaoO")),
+            (name_from, request.join(".tmpT2vaoO")),
+            (removed, request.join(REQUEST)),
+            (EventKind::Access(AccessKind::Any), request.join(REQUEST)),
+            (name_to, request.join(REPLY)),
+            (modified, request.join(REPLY)),
+            (removed, request.join(REPLY)),
+            (modified, window.join(DOCUMENT)),
+        ] {
+            assert!(
+                !announces_request(&event(kind, path.clone())),
+                "{kind:?} {path:?}"
+            );
+        }
     }
 
     #[test]

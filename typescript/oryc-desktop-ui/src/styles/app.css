@@ -1649,3 +1649,71 @@ button {
 .oryc-comment-quote.resolved {
   opacity: 0.65;
 }
+
+@page {
+  margin: 0.75in;
+  background: #ffffff;
+}
+
+@media print {
+  html,
+  body,
+  #app,
+  .app,
+  .document-stage,
+  .document-main,
+  .reader-body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    color-scheme: light !important;
+  }
+
+  .app {
+    --bg: #ffffff;
+    --raised: #f4f6f8;
+    --panel: #f4f6f8;
+    --hover: #eef1f5;
+    --line: #d0d7de;
+    --text: #111827;
+    --muted: #4b5563;
+    --accent: #0f6b59;
+    --accent-bg: #e6f4f0;
+    --error: #a33d20;
+    --status-warning: #8a5600;
+    --status-error: #b33c3c;
+  }
+
+  .window-header,
+  .warning-banner,
+  .error-banner,
+  .status-bar,
+  .toolbar,
+  .find-bar,
+  .outline,
+  .comments-panel,
+  .comment-selection-pill,
+  .annotation-message,
+  .modal-backdrop,
+  .oryc-heading-comment-btn,
+  .oryc-heading-comment-badge {
+    display: none !important;
+  }
+
+  .oryc-comment-heading,
+  .oryc-marked-heading {
+    border-left: 0 !important;
+    padding-left: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .oryc-comment-quote {
+    background: transparent !important;
+    border-bottom: 0 !important;
+    opacity: 1 !important;
+  }
+}

@@ -398,6 +398,165 @@ async fn save_to_local(
     result
 }
 
+fn default_pdf_name(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".pdf") {
+        name.to_owned()
+    } else if let Some(stem) = name
+        .strip_suffix(".md")
+        .or_else(|| name.strip_suffix(".MD"))
+        .or_else(|| name.strip_suffix(".markdown"))
+        .or_else(|| name.strip_suffix(".MARKDOWN"))
+        .or_else(|| {
+            lower
+                .ends_with(".md")
+                .then(|| &name[..name.len() - 3])
+                .or_else(|| {
+                    lower
+                        .ends_with(".markdown")
+                        .then(|| &name[..name.len() - 9])
+                })
+        })
+        && !stem.is_empty()
+    {
+        format!("{stem}.pdf")
+    } else if name.is_empty() {
+        "document.pdf".into()
+    } else {
+        format!("{name}.pdf")
+    }
+}
+
+#[cfg(windows)]
+pub(crate) async fn print_webview_to_pdf(
+    window: &tauri::WebviewWindow,
+    destination: &std::path::Path,
+) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::sync::{Arc, Mutex};
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_COLOR, ICoreWebView2_7, ICoreWebView2Controller2,
+            ICoreWebView2Environment6,
+        },
+        PrintToPdfCompletedHandler,
+    };
+    use windows::core::{Interface, PCWSTR};
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+    let sender = Arc::new(Mutex::new(Some(tx)));
+    let error_sender = Arc::clone(&sender);
+    let previous_bg = Arc::new(Mutex::new(None::<COREWEBVIEW2_COLOR>));
+    let saved_bg = Arc::clone(&previous_bg);
+    let destination = destination.to_path_buf();
+
+    window
+        .with_webview(move |platform| {
+            let start = (|| -> Result<(), String> {
+                unsafe {
+                    let controller = platform.controller();
+                    if let Ok(controller2) = controller.cast::<ICoreWebView2Controller2>() {
+                        let mut color = COREWEBVIEW2_COLOR::default();
+                        if controller2.DefaultBackgroundColor(&mut color).is_ok() {
+                            *saved_bg.lock().unwrap() = Some(color);
+                            let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                                A: 255,
+                                R: 255,
+                                G: 255,
+                                B: 255,
+                            });
+                        }
+                    }
+                    let core_webview = controller.CoreWebView2().map_err(error)?;
+                    let webview7: ICoreWebView2_7 = core_webview.cast().map_err(error)?;
+                    let env6: ICoreWebView2Environment6 =
+                        platform.environment().cast().map_err(error)?;
+                    let settings = env6.CreatePrintSettings().map_err(error)?;
+                    const PDF_MARGIN_INCHES: f64 = 0.75;
+                    settings.SetMarginTop(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetMarginBottom(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetMarginLeft(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetMarginRight(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetShouldPrintBackgrounds(true).map_err(error)?;
+                    settings
+                        .SetShouldPrintHeaderAndFooter(false)
+                        .map_err(error)?;
+                    settings.SetShouldPrintSelectionOnly(false).map_err(error)?;
+                    let wide_path: Vec<u16> = destination
+                        .as_os_str()
+                        .encode_wide()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    let done_sender = Arc::clone(&sender);
+                    let handler =
+                        PrintToPdfCompletedHandler::create(Box::new(move |status, ok| {
+                            let outcome = match status {
+                                Ok(()) if ok => Ok(()),
+                                Ok(()) => Err("WebView2 did not produce a PDF file".into()),
+                                Err(err) => Err(format!("Could not export PDF: {err}")),
+                            };
+                            if let Some(tx) = done_sender.lock().unwrap().take() {
+                                let _ = tx.send(outcome);
+                            }
+                            Ok(())
+                        }));
+                    webview7
+                        .PrintToPdf(PCWSTR(wide_path.as_ptr()), &settings, &handler)
+                        .map_err(error)?;
+                }
+                Ok(())
+            })();
+            if let Err(err) = start
+                && let Some(tx) = error_sender.lock().unwrap().take()
+            {
+                let _ = tx.send(Err(err));
+            }
+        })
+        .map_err(error)?;
+
+    let outcome = rx.await.map_err(error)?;
+    if let Some(color) = previous_bg.lock().unwrap().take() {
+        let _ = window.with_webview(move |platform| unsafe {
+            if let Ok(controller2) = platform.controller().cast::<ICoreWebView2Controller2>() {
+                let _ = controller2.SetDefaultBackgroundColor(color);
+            }
+        });
+    }
+    outcome
+}
+
+#[cfg(not(windows))]
+pub(crate) async fn print_webview_to_pdf(
+    _window: &tauri::WebviewWindow,
+    _destination: &std::path::Path,
+) -> Result<(), String> {
+    Err("PDF export is only supported on Windows".into())
+}
+
+#[tauri::command]
+async fn export_pdf(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    name: String,
+) -> Result<bool, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let default_name = default_pdf_name(&name);
+    app.dialog()
+        .file()
+        .set_title("Export PDF")
+        .set_file_name(&default_name)
+        .add_filter("PDF documents", &["pdf"])
+        .save_file(move |path| {
+            let _ = tx.send(path);
+        });
+    let Some(path) = rx.await.map_err(error)? else {
+        return Ok(false);
+    };
+    let destination = path.into_path().map_err(error)?;
+    print_webview_to_pdf(&window, &destination).await?;
+    Ok(true)
+}
+
 #[cfg(windows)]
 fn focus_main(app: &tauri::AppHandle) {
     reveal_main(app);
@@ -766,9 +925,11 @@ fn main() {
             cancel_operation,
             choose_local,
             save_to_local,
+            export_pdf,
             verification::test_plan,
             verification::test_step,
-            verification::test_child_report
+            verification::test_child_report,
+            verification::test_export_pdf
         ])
         .build(context)
         .expect("Could not start Oryc")

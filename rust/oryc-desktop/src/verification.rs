@@ -204,3 +204,33 @@ pub fn test_child_report() -> Option<serde_json::Value> {
         None
     }
 }
+
+#[tauri::command]
+pub async fn test_export_pdf(window: tauri::WebviewWindow, file: String) -> Result<u64, String> {
+    #[cfg(all(windows, feature = "e2e"))]
+    {
+        let directory = std::path::PathBuf::from(
+            std::env::var_os("ORYC_TEST_DATA_DIR").ok_or("No test directory")?,
+        );
+        if file.is_empty()
+            || file.contains(['/', '\\'])
+            || file == "."
+            || file == ".."
+            || !file.ends_with(".pdf")
+        {
+            return Err("Invalid PDF test filename".into());
+        }
+        let destination = directory.join(file);
+        crate::print_webview_to_pdf(&window, &destination).await?;
+        let bytes = std::fs::read(&destination).map_err(|e| e.to_string())?;
+        if !bytes.starts_with(b"%PDF-") {
+            return Err("Exported file does not start with %PDF-".into());
+        }
+        Ok(bytes.len() as u64)
+    }
+    #[cfg(not(all(windows, feature = "e2e")))]
+    {
+        let _ = (window, file);
+        Err("Verification PDF export hook is disabled".into())
+    }
+}

@@ -28,6 +28,7 @@ tauri-plugin-opener = "2.7.3"
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.10"
 tauri-plugin-single-instance = "2"
+webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
     "Win32_Security",
     "Win32_Storage_EnhancedStorage",

@@ -2175,6 +2175,24 @@ export async function verify(plan: Plan) {
       'Escape closed Markdown find bar',
     );
     check(true, 'Markdown find highlights, counts, and steps through matches');
+    const mdExportButton = mdButton('Export PDF');
+    const mdPrintButton = mdButton('Print');
+    check(
+      Boolean(
+        mdExportButton &&
+        !mdExportButton.disabled &&
+        mdPrintButton &&
+        !mdPrintButton.disabled,
+      ),
+      'Markdown toolbar exposes enabled Export PDF and Print actions',
+    );
+    const exportedPdfBytes = await invoke<number>('test_export_pdf', {
+      file: 'exported-markdown.pdf',
+    });
+    check(
+      exportedPdfBytes > 1000,
+      'Markdown Export PDF produces a valid PDF via WebView2 PrintToPdf',
+    );
     await annotate(
       '--heading',
       'Local report',

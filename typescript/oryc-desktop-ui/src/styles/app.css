@@ -1651,7 +1651,7 @@ button {
 }
 
 @page {
-  margin: 14mm;
+  margin: 0.75in;
 }
 
 @media print {

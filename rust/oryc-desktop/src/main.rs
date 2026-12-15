@@ -454,6 +454,11 @@ pub(crate) async fn print_webview_to_pdf(
                     let env6: ICoreWebView2Environment6 =
                         platform.environment().cast().map_err(error)?;
                     let settings = env6.CreatePrintSettings().map_err(error)?;
+                    const PDF_MARGIN_INCHES: f64 = 0.75;
+                    settings.SetMarginTop(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetMarginBottom(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetMarginLeft(PDF_MARGIN_INCHES).map_err(error)?;
+                    settings.SetMarginRight(PDF_MARGIN_INCHES).map_err(error)?;
                     settings.SetShouldPrintBackgrounds(true).map_err(error)?;
                     settings
                         .SetShouldPrintHeaderAndFooter(false)

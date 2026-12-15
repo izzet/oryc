@@ -395,6 +395,29 @@ try {
     for (const id of ['original', 'replacement', 'pending']) {
       cli('close', '--id', id);
     }
+    const oneshotPdf = `${directory}/cli-oneshot.pdf`;
+    cli('export', `${directory}/docs/report.md`, '-o', oneshotPdf);
+    const oneshotBytes = readFileSync(oneshotPdf);
+    if (
+      oneshotBytes.length <= 1000 ||
+      !oneshotBytes.subarray(0, 5).equals(Buffer.from('%PDF-'))
+    ) {
+      throw new Error('Expected one-shot oryc export to write a valid PDF');
+    }
+    cli('open', '--id', 'md-export', `${directory}/docs/report.md`);
+    const byIdPdf = `${directory}/cli-by-id.pdf`;
+    cli('export', '--id', 'md-export', '-o', byIdPdf);
+    const byIdBytes = readFileSync(byIdPdf);
+    if (
+      byIdBytes.length <= 1000 ||
+      !byIdBytes.subarray(0, 5).equals(Buffer.from('%PDF-'))
+    ) {
+      throw new Error('Expected oryc export --id to write a valid PDF');
+    }
+    cli('close', '--id', 'md-export');
+    console.log(
+      'Verified CLI Markdown PDF export (one-shot headless and --id).',
+    );
     cli('bridge', 'add', 'wsl-sample', '--wsl', 'Ubuntu');
     const bridgeListOut = cli('bridge', 'list');
     if (!bridgeListOut.includes('wsl-sample [wsl:Ubuntu]')) {

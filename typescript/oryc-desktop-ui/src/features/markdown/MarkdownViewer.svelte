@@ -83,6 +83,8 @@
   let findTimer: ReturnType<typeof setTimeout> | undefined;
   let copied = $state(false);
   let savingCopy = $state(false);
+  let exportingPdf = $state(false);
+  let exportedPdf = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
   const diagramSources = new SvelteMap<string, string>();
   const diagramDataUrls = new SvelteMap<string, string>();
@@ -119,6 +121,7 @@
   let navigated = '';
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
+  let exportTimer: ReturnType<typeof setTimeout>;
 
   function fraction() {
     if (!scroll) return initial.view.markdown?.fraction ?? 0;
@@ -872,11 +875,78 @@
     clearFindHighlights();
   }
 
+  async function prepareForPrint() {
+    if (!source && article) {
+      const deadline = Date.now() + 3000;
+      while (
+        active &&
+        article &&
+        article.querySelector('img[data-oryc-loading="1"]') &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (article) {
+        const images = Array.from(
+          article.querySelectorAll<HTMLImageElement>('img[src]'),
+        );
+        for (const image of images) {
+          image.loading = 'eager';
+        }
+        await Promise.race([
+          Promise.allSettled(
+            images.map((image) =>
+              image.decode ? image.decode() : Promise.resolve(),
+            ),
+          ),
+          new Promise((resolve) => setTimeout(resolve, 2000)),
+        ]);
+      }
+    }
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve()),
+    );
+  }
+
+  async function printDocument() {
+    if (!display) return;
+    await prepareForPrint();
+    if (!active) return;
+    window.print();
+  }
+
+  async function exportPdf() {
+    if (!display || exportingPdf) return;
+    exportingPdf = true;
+    try {
+      await prepareForPrint();
+      if (!active) return;
+      const saved = await invoke<boolean>('export_pdf', { name: doc.name });
+      if (saved && active) {
+        exportedPdf = true;
+        clearTimeout(exportTimer);
+        exportTimer = setTimeout(() => {
+          exportedPdf = false;
+        }, 2000);
+      }
+    } catch (error) {
+      onerror(doc.id, String(error));
+    } finally {
+      exportingPdf = false;
+    }
+  }
+
   function keyboard(event: KeyboardEvent) {
     if (expanded) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
       event.preventDefault();
       void openFind();
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === 'p'
+    ) {
+      event.preventDefault();
+      if (display) void printDocument();
     } else if (event.key === 'Escape' && showFind) {
       closeFind();
     }
@@ -928,6 +998,7 @@
     if (fullscreen) void onfullscreen(false);
     clearTimeout(saveTimer);
     clearTimeout(copyTimer);
+    clearTimeout(exportTimer);
     void save();
   });
 </script>
@@ -973,6 +1044,7 @@
     >
     <div class="toolbar-spacer"></div>
     {#if copied}<span class="muted" role="status">Copied</span>{/if}
+    {#if exportedPdf}<span class="muted" role="status">Exported PDF</span>{/if}
     <button
       disabled={!display}
       onclick={() => {
@@ -984,6 +1056,17 @@
         >Save a copy</button
       >
     {/if}
+    <button
+      disabled={!display || exportingPdf}
+      title="Export rendered document to PDF"
+      onclick={() => void exportPdf()}
+      >{exportingPdf ? 'Exporting…' : 'Export PDF'}</button
+    >
+    <button
+      disabled={!display}
+      title="Print document (Ctrl+P)"
+      onclick={() => void printDocument()}>Print</button
+    >
     <button
       class:pressed={commentsOpen}
       aria-pressed={commentsOpen}

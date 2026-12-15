@@ -362,3 +362,89 @@
 .markdown-preview .hljs-comment {
   color: var(--muted);
 }
+
+@media print {
+  .markdown-viewer,
+  .markdown-scroll {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .markdown-preview,
+  .markdown-source {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #111827;
+  }
+
+  .markdown-code button,
+  .markdown-media-expand,
+  .markdown-image-loading,
+  .markdown-lightbox {
+    display: none !important;
+  }
+
+  ::highlight(oryc-find),
+  ::highlight(oryc-find-current) {
+    background-color: transparent;
+    color: inherit;
+  }
+
+  .markdown-preview :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .markdown-preview
+    :is(
+      pre,
+      blockquote,
+      figure,
+      .markdown-code,
+      .markdown-media,
+      .markdown-diagram
+    ) {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .markdown-preview pre {
+    padding: 10px 12px !important;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: visible !important;
+  }
+
+  .markdown-preview pre,
+  .markdown-preview code,
+  .markdown-preview th,
+  .markdown-preview .markdown-diagram {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .markdown-preview table {
+    display: table !important;
+    width: 100%;
+    overflow: visible !important;
+  }
+
+  .markdown-preview thead {
+    display: table-header-group;
+  }
+
+  .markdown-preview tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .markdown-preview img,
+  .markdown-preview svg {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+}

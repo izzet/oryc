@@ -21,6 +21,8 @@ fn usage_text() -> &'static str {
      \x20      oryc close --id ID\n\
      \x20      oryc inspect --id ID [--json]\n\
      \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
+     \x20      oryc export (--id ID | LOCAL_FILE | HOST_ALIAS:/absolute/path) [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
+     \x20      oryc export --remote HOST_ALIAS /absolute/path [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
      \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
      \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | auth HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)\n\
      \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
@@ -48,6 +50,7 @@ fn is_help_request(args: &[String]) -> bool {
                     | "close"
                     | "inspect"
                     | "wait"
+                    | "export"
                     | "comment"
                     | "bridge"
             ))
@@ -80,6 +83,9 @@ fn run() -> Result<()> {
     }
     if matches!(args.first().map(String::as_str), Some("bridge")) {
         bail!("oryc bridge must run on the Windows host displaying Oryc");
+    }
+    if matches!(args.first().map(String::as_str), Some("export")) {
+        bail!("oryc export must run on the Windows host displaying Oryc");
     }
     let config = load_bridge_config()?;
     let cwd = std::env::current_dir()
@@ -660,6 +666,9 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         [action, rest @ ..] if action == "close" => {
             return window_action(rest, control::Action::Close);
         }
+        [action, rest @ ..] if action == "export" => {
+            return run_export(rest, cwd, out);
+        }
         [action, rest @ ..] if action == "comment" => {
             return run_comment(rest, cwd, out);
         }
@@ -697,6 +706,7 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
                 target,
                 root,
                 reply: pending.name()?,
+                hidden: false,
             };
             let mut command = Command::new(desktop);
             command
@@ -732,6 +742,311 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         pending.wait_for_open(desktop)?;
     }
     let _ = out;
+    Ok(())
+}
+
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+enum ExportSource {
+    Id(String),
+    Target {
+        target: Target,
+        root: Option<String>,
+    },
+}
+
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+struct ExportPlan {
+    source: ExportSource,
+    output: PathBuf,
+    timeout_seconds: u64,
+}
+
+#[cfg(windows)]
+fn default_export_pdf_name(path: &str) -> String {
+    let file_name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("document");
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".pdf") {
+        file_name.to_owned()
+    } else if lower.ends_with(".markdown") && file_name.len() > 9 {
+        format!("{}.pdf", &file_name[..file_name.len() - 9])
+    } else if lower.ends_with(".md") && file_name.len() > 3 {
+        format!("{}.pdf", &file_name[..file_name.len() - 3])
+    } else {
+        format!("{file_name}.pdf")
+    }
+}
+
+#[cfg(windows)]
+fn parse_export_plan(mut args: &[String], cwd: &Path) -> Result<ExportPlan> {
+    let mut id: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut root: Option<String> = None;
+    let mut timeout: Option<u64> = None;
+    let mut remote: Option<(String, String)> = None;
+    let mut positional: Option<String> = None;
+
+    while let [token, rest @ ..] = args {
+        match token.as_str() {
+            "--id" => {
+                let [value, rest @ ..] = rest else {
+                    bail!("Expected a value after '--id'");
+                };
+                ensure!(id.is_none(), "Repeated option '--id'");
+                control::validate_id(value)?;
+                id = Some(value.clone());
+                args = rest;
+            }
+            "-o" | "--output" => {
+                let [value, rest @ ..] = rest else {
+                    bail!("Expected a file path after '{token}'");
+                };
+                ensure!(output.is_none(), "Repeated option '--output'");
+                output = Some(value.clone());
+                args = rest;
+            }
+            value if value.starts_with("--output=") => {
+                ensure!(output.is_none(), "Repeated option '--output'");
+                output = Some(value.trim_start_matches("--output=").to_owned());
+                args = rest;
+            }
+            "--root" => {
+                let [value, rest @ ..] = rest else {
+                    bail!("Expected a directory after '--root'");
+                };
+                ensure!(root.is_none(), "Repeated option '--root'");
+                root = Some(value.clone());
+                args = rest;
+            }
+            "--timeout" => {
+                let [value, rest @ ..] = rest else {
+                    bail!("Expected a value after '--timeout'");
+                };
+                ensure!(timeout.is_none(), "Repeated option '--timeout'");
+                let seconds = value
+                    .parse::<u64>()
+                    .context("Use a timeout of 1–300 seconds")?;
+                ensure!(
+                    (1..=300).contains(&seconds),
+                    "Use a timeout of 1–300 seconds"
+                );
+                timeout = Some(seconds);
+                args = rest;
+            }
+            "--remote" => {
+                let [host, path, rest @ ..] = rest else {
+                    bail!("Expected HOST_ALIAS and /absolute/path after '--remote'");
+                };
+                ensure!(
+                    remote.is_none() && positional.is_none(),
+                    "Provide only one document to export"
+                );
+                oryc_core::launch::validate_host(host)?;
+                ensure!(path.starts_with('/'), "Remote path must be absolute");
+                remote = Some((host.clone(), path.clone()));
+                args = rest;
+            }
+            flag if flag.starts_with('-') => bail!("Unknown option '{flag}'"),
+            value => {
+                ensure!(
+                    positional.is_none() && remote.is_none(),
+                    "Provide only one document to export"
+                );
+                positional = Some(value.to_owned());
+                args = rest;
+            }
+        }
+    }
+
+    let source = if let Some(id) = id {
+        ensure!(
+            positional.is_none() && remote.is_none(),
+            "Use either --id or a file path, not both"
+        );
+        ensure!(root.is_none(), "--root cannot be used with --id");
+        ensure!(
+            output.is_some(),
+            "--output (-o) is required when exporting by --id"
+        );
+        ExportSource::Id(id)
+    } else {
+        let target = if let Some((host, path)) = remote {
+            Target::Remote {
+                host,
+                path,
+                user: None,
+                port: None,
+            }
+        } else if let Some(value) = positional {
+            oryc_core::launch::parse(&value, cwd)?
+        } else {
+            bail!("Provide --id ID or a Markdown file to export. Run oryc --help for usage.");
+        };
+        ensure!(
+            DocumentFormat::from_name(target.path()) == DocumentFormat::Markdown,
+            "oryc export currently supports Markdown files"
+        );
+        let root = if let Some(root) = root {
+            match &target {
+                Target::Remote { .. } => {
+                    ensure!(
+                        root.starts_with('/'),
+                        "Use an absolute root on the SSH host"
+                    );
+                    Some(root)
+                }
+                Target::Local { .. } => {
+                    let path = Path::new(&root);
+                    Some(
+                        if path.is_absolute() {
+                            path.to_path_buf()
+                        } else {
+                            cwd.join(path)
+                        }
+                        .to_string_lossy()
+                        .into_owned(),
+                    )
+                }
+            }
+        } else {
+            None
+        };
+        ExportSource::Target { target, root }
+    };
+
+    let output = match output {
+        Some(raw) => {
+            ensure!(
+                !raw.trim().is_empty() && !raw.ends_with(['/', '\\']),
+                "Output path must be a PDF file path, not a directory"
+            );
+            let path = PathBuf::from(&raw);
+            if path.is_absolute() {
+                path
+            } else {
+                cwd.join(path)
+            }
+        }
+        None => match &source {
+            ExportSource::Target { target, .. } => cwd.join(default_export_pdf_name(target.path())),
+            ExportSource::Id(_) => unreachable!(),
+        },
+    };
+
+    Ok(ExportPlan {
+        source,
+        output,
+        timeout_seconds: timeout.unwrap_or(60),
+    })
+}
+
+#[cfg(windows)]
+fn resolve_desktop_exe() -> Result<PathBuf> {
+    let sibling = std::env::current_exe()?
+        .parent()
+        .context("Cannot find install directory")?
+        .join("oryc-desktop.exe");
+    Ok(std::env::var_os("ORYC_DESKTOP_PATH")
+        .map(PathBuf::from)
+        .unwrap_or(sibling))
+}
+
+#[cfg(windows)]
+struct CloseWindowOnDrop {
+    directory: PathBuf,
+    id: String,
+}
+
+#[cfg(windows)]
+impl Drop for CloseWindowOnDrop {
+    fn drop(&mut self) {
+        let _ = control::send(&self.directory, self.id.clone(), control::Action::Close);
+    }
+}
+
+#[cfg(windows)]
+fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
+    let plan = parse_export_plan(args, cwd)?;
+    ensure!(
+        !plan.output.is_dir(),
+        "Output path '{}' is a directory",
+        plan.output.display()
+    );
+    if let Some(parent) = plan.output.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        ensure!(
+            parent.is_dir(),
+            "Output directory '{}' does not exist",
+            parent.display()
+        );
+    }
+    let destination = plan.output.to_string_lossy().into_owned();
+    let directory = control_dir()?;
+    match plan.source {
+        ExportSource::Id(id) => {
+            control::send(
+                &directory,
+                id,
+                control::Action::ExportPdf {
+                    destination: destination.clone(),
+                    timeout_seconds: plan.timeout_seconds,
+                },
+            )?;
+        }
+        ExportSource::Target { target, root } => {
+            let desktop = resolve_desktop_exe()?;
+            ensure!(
+                desktop.is_file(),
+                "Desktop application not found at {}. Install Oryc or build the desktop app.",
+                desktop.display()
+            );
+            let id = control::ephemeral_id("export");
+            let pending = control::begin_open(&directory)?;
+            let request = control::OpenRequest {
+                id: id.clone(),
+                target,
+                root,
+                reply: pending.name()?,
+                hidden: true,
+            };
+            let mut command = Command::new(desktop);
+            command
+                .arg("--agent-open")
+                .arg(serde_json::to_string(&request)?)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            {
+                use std::os::windows::process::CommandExt;
+                use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+                detach_launcher_handles();
+                command.creation_flags(CREATE_NO_WINDOW);
+            }
+            let child = command
+                .spawn()
+                .context("Could not launch the Oryc desktop application")?;
+            pending.wait_for_open(child)?;
+            let _cleanup = CloseWindowOnDrop {
+                directory: directory.clone(),
+                id: id.clone(),
+            };
+            control::send(
+                &directory,
+                id,
+                control::Action::ExportPdf {
+                    destination: destination.clone(),
+                    timeout_seconds: plan.timeout_seconds,
+                },
+            )?;
+        }
+    }
+    writeln!(out, "{destination}")?;
     Ok(())
 }
 
@@ -1558,5 +1873,68 @@ mod tests {
             )
         );
         assert!(parse_bridge_host_args(&owned(&["cluster", "--wsl", "-bad"])).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_export_plans() {
+        let cwd = Path::new(r"C:\work\docs");
+        assert_eq!(
+            parse_export_plan(&owned(&["notes.md"]), cwd).unwrap(),
+            ExportPlan {
+                source: ExportSource::Target {
+                    target: Target::Local {
+                        path: r"C:\work\docs\notes.md".into(),
+                    },
+                    root: None,
+                },
+                output: PathBuf::from(r"C:\work\docs\notes.pdf"),
+                timeout_seconds: 60,
+            }
+        );
+        assert_eq!(
+            parse_export_plan(
+                &owned(&["--id", "doc-1", "-o", "out.pdf", "--timeout", "90"]),
+                cwd,
+            )
+            .unwrap(),
+            ExportPlan {
+                source: ExportSource::Id("doc-1".into()),
+                output: PathBuf::from(r"C:\work\docs\out.pdf"),
+                timeout_seconds: 90,
+            }
+        );
+        assert_eq!(
+            parse_export_plan(
+                &owned(&[
+                    "--remote",
+                    "lab",
+                    "/tmp/readme.markdown",
+                    "--root",
+                    "/tmp",
+                    "--output=readme-out.pdf",
+                ]),
+                cwd,
+            )
+            .unwrap(),
+            ExportPlan {
+                source: ExportSource::Target {
+                    target: Target::Remote {
+                        host: "lab".into(),
+                        path: "/tmp/readme.markdown".into(),
+                        user: None,
+                        port: None,
+                    },
+                    root: Some("/tmp".into()),
+                },
+                output: PathBuf::from(r"C:\work\docs\readme-out.pdf"),
+                timeout_seconds: 60,
+            }
+        );
+        assert!(parse_export_plan(&owned(&["--id", "doc-1"]), cwd).is_err());
+        assert!(parse_export_plan(&owned(&["paper.pdf", "-o", "out.pdf"]), cwd).is_err());
+        assert!(
+            parse_export_plan(&owned(&["--id", "doc-1", "notes.md", "-o", "a.pdf"]), cwd).is_err()
+        );
     }
 }

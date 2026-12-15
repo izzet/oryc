@@ -2,6 +2,7 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import {
     commentAnchorSummary,
     commentDraftPreview,
@@ -122,6 +123,7 @@
   let saveTimer: ReturnType<typeof setTimeout>;
   let copyTimer: ReturnType<typeof setTimeout>;
   let exportTimer: ReturnType<typeof setTimeout>;
+  let previewReady: Promise<void> = Promise.resolve();
 
   function fraction() {
     if (!scroll) return initial.view.markdown?.fraction ?? 0;
@@ -667,11 +669,14 @@
       }
     }
     target.addEventListener('click', activate);
-    void loadImages();
-    void loadDiagrams().catch((error) => {
+    const imagesDone = loadImages();
+    const diagramsDone = loadDiagrams().catch((error) => {
       if (!cancelled)
         onerror(initial.id, `Could not render diagrams: ${String(error)}`);
     });
+    previewReady = Promise.allSettled([imagesDone, diagramsDone]).then(
+      () => {},
+    );
     return () => {
       cancelled = true;
       target.removeEventListener('click', activate);
@@ -877,6 +882,10 @@
 
   async function prepareForPrint() {
     if (!source && article) {
+      await Promise.race([
+        previewReady,
+        new Promise((resolve) => setTimeout(resolve, 10000)),
+      ]);
       const deadline = Date.now() + 3000;
       while (
         active &&
@@ -903,10 +912,34 @@
         ]);
       }
     }
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => resolve()),
-    );
+    await Promise.race([
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      new Promise<void>((resolve) => setTimeout(resolve, 50)),
+    ]);
   }
+
+  $effect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void listen<string>('prepare-export-pdf', (event) => {
+      void (async () => {
+        try {
+          await prepareForPrint();
+        } finally {
+          await invoke('finish_prepare_export', {
+            token: event.payload,
+          }).catch(() => {});
+        }
+      })();
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  });
 
   async function printDocument() {
     if (!display) return;

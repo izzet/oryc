@@ -26,6 +26,11 @@ const LIGHT_BG: Color = Color(0xf3, 0xf5, 0xf8, 0xff);
 const REVEAL_FALLBACK_MS: u64 = 2_000;
 struct WindowReveal(AtomicBool);
 #[cfg(windows)]
+#[derive(Default)]
+struct ExportPrepWaiters(
+    std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>,
+);
+#[cfg(windows)]
 struct ControlDirectory(std::path::PathBuf);
 
 fn configured_theme(theme: &str) -> Option<Theme> {
@@ -534,6 +539,19 @@ pub(crate) async fn print_webview_to_pdf(
 }
 
 #[tauri::command]
+fn finish_prepare_export(
+    token: String,
+    #[cfg(windows)] waiters: tauri::State<'_, ExportPrepWaiters>,
+) {
+    #[cfg(windows)]
+    if let Some(tx) = waiters.0.lock().unwrap().remove(&token) {
+        let _ = tx.send(());
+    }
+    #[cfg(not(windows))]
+    let _ = token;
+}
+
+#[tauri::command]
 async fn export_pdf(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
@@ -609,6 +627,58 @@ fn control_request(
         }
         Action::RefreshComments => {
             service.refresh_comments(&id, &document_id)?;
+            Ok(Delivery::Done)
+        }
+        Action::ExportPdf {
+            destination,
+            timeout_seconds,
+        } => {
+            use anyhow::Context;
+            let inspection = service.inspect(&id, &document_id)?;
+            anyhow::ensure!(
+                inspection.format == DocumentFormat::Markdown,
+                "PDF export is currently supported for Markdown documents"
+            );
+            if !inspection.ready {
+                if matches!(
+                    inspection.status,
+                    oryc_core::DocumentStatus::Disconnected
+                        | oryc_core::DocumentStatus::Unavailable
+                        | oryc_core::DocumentStatus::Invalid
+                ) {
+                    anyhow::bail!(
+                        "{}",
+                        if inspection.detail.is_empty() {
+                            "Could not load Markdown document for PDF export"
+                        } else {
+                            inspection.detail.as_str()
+                        }
+                    );
+                }
+                return Ok(Delivery::Pending);
+            }
+            let window = app
+                .get_webview_window("main")
+                .context("The Oryc window was closed")?;
+            let token = control::ephemeral_id("export");
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            app.state::<ExportPrepWaiters>()
+                .0
+                .lock()
+                .unwrap()
+                .insert(token.clone(), tx);
+            let _ = app.emit("prepare-export-pdf", &token);
+            let wait_limit = std::time::Duration::from_secs(timeout_seconds.clamp(5, 60));
+            let exported = tauri::async_runtime::block_on(async {
+                let _ = tokio::time::timeout(wait_limit, rx).await;
+                print_webview_to_pdf(&window, Path::new(&destination)).await
+            });
+            app.state::<ExportPrepWaiters>()
+                .0
+                .lock()
+                .unwrap()
+                .remove(&token);
+            exported.map_err(anyhow::Error::msg)?;
             Ok(Delivery::Done)
         }
         Action::Focus | Action::Close => {
@@ -708,6 +778,11 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
 }
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    let hidden_window = args.get(1).is_some_and(|arg| arg == AGENT_OPEN)
+        && args
+            .get(2)
+            .and_then(|raw| serde_json::from_str::<control::OpenRequest>(raw).ok())
+            .is_some_and(|request| request.hidden);
     #[cfg(windows)]
     let (separate_window, explorer_lock) = {
         let flag = args.get(1).map(String::as_str);
@@ -838,12 +913,14 @@ fn main() {
                 app.manage(ControlDirectory(control_dir));
             }
             let initial_theme = service.state().settings.theme;
-            app.manage(WindowReveal(AtomicBool::new(false)));
+            app.manage(WindowReveal(AtomicBool::new(hidden_window)));
+            #[cfg(windows)]
+            app.manage(ExportPrepWaiters::default());
             app.manage(service);
             #[cfg(windows)]
             app.manage(document_windows::Registration::default());
             #[cfg(windows)]
-            if integrate_taskbar {
+            if integrate_taskbar && !hidden_window {
                 app.manage(jump_list::State::new(jump_list_lock));
                 jump_list::schedule(app.handle());
             }
@@ -926,6 +1003,7 @@ fn main() {
             choose_local,
             save_to_local,
             export_pdf,
+            finish_prepare_export,
             verification::test_plan,
             verification::test_step,
             verification::test_child_report,

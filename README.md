@@ -92,6 +92,14 @@ oryc inspect --id paper --json
 oryc wait --id paper --ready --timeout 30
 ```
 
+`export` renders a Markdown file to PDF on Windows—either headlessly in one shot
+or from an already-open Oryc window:
+
+```powershell
+oryc export docs/notes.md -o notes.pdf
+oryc export --id notes -o notes.pdf
+```
+
 ```powershell
 npx skills add izzet/oryc --skill oryc -g
 ```

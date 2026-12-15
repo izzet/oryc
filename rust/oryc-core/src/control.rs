@@ -25,6 +25,8 @@ pub struct OpenRequest {
     pub target: Target,
     pub root: Option<String>,
     pub reply: String,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -218,6 +220,10 @@ pub enum Action {
     Wait {
         timeout_seconds: u64,
     },
+    ExportPdf {
+        destination: String,
+        timeout_seconds: u64,
+    },
     Focus,
     Close,
 }
@@ -227,6 +233,11 @@ pub enum Delivery {
     Done,
     Inspection(Inspection),
     AfterReply(Box<dyn FnOnce()>),
+}
+
+pub fn ephemeral_id(prefix: &str) -> String {
+    let raw = Uuid::new_v4().simple().to_string();
+    format!("{prefix}-{}", &raw[..12])
 }
 
 pub fn validate_id(id: &str) -> Result<()> {
@@ -594,6 +605,12 @@ pub fn send(root: &Path, id: String, action: Action) -> Result<Option<Inspection
         Action::Wait { timeout_seconds } => (
             timeout_seconds,
             "Timed out waiting for Oryc to render the document",
+        ),
+        Action::ExportPdf {
+            timeout_seconds, ..
+        } => (
+            timeout_seconds,
+            "Timed out waiting for Oryc to export the PDF",
         ),
         Action::ClearAnnotation
         | Action::Focus

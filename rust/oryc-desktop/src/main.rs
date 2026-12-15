@@ -435,7 +435,10 @@ pub(crate) async fn print_webview_to_pdf(
     use std::os::windows::ffi::OsStrExt;
     use std::sync::{Arc, Mutex};
     use webview2_com::{
-        Microsoft::Web::WebView2::Win32::{ICoreWebView2_7, ICoreWebView2Environment6},
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_COLOR, ICoreWebView2_7, ICoreWebView2Controller2,
+            ICoreWebView2Environment6,
+        },
         PrintToPdfCompletedHandler,
     };
     use windows::core::{Interface, PCWSTR};
@@ -443,13 +446,28 @@ pub(crate) async fn print_webview_to_pdf(
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
     let sender = Arc::new(Mutex::new(Some(tx)));
     let error_sender = Arc::clone(&sender);
+    let previous_bg = Arc::new(Mutex::new(None::<COREWEBVIEW2_COLOR>));
+    let saved_bg = Arc::clone(&previous_bg);
     let destination = destination.to_path_buf();
 
     window
         .with_webview(move |platform| {
             let start = (|| -> Result<(), String> {
                 unsafe {
-                    let core_webview = platform.controller().CoreWebView2().map_err(error)?;
+                    let controller = platform.controller();
+                    if let Ok(controller2) = controller.cast::<ICoreWebView2Controller2>() {
+                        let mut color = COREWEBVIEW2_COLOR::default();
+                        if controller2.DefaultBackgroundColor(&mut color).is_ok() {
+                            *saved_bg.lock().unwrap() = Some(color);
+                            let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                                A: 255,
+                                R: 255,
+                                G: 255,
+                                B: 255,
+                            });
+                        }
+                    }
+                    let core_webview = controller.CoreWebView2().map_err(error)?;
                     let webview7: ICoreWebView2_7 = core_webview.cast().map_err(error)?;
                     let env6: ICoreWebView2Environment6 =
                         platform.environment().cast().map_err(error)?;
@@ -496,7 +514,15 @@ pub(crate) async fn print_webview_to_pdf(
         })
         .map_err(error)?;
 
-    rx.await.map_err(error)?
+    let outcome = rx.await.map_err(error)?;
+    if let Some(color) = previous_bg.lock().unwrap().take() {
+        let _ = window.with_webview(move |platform| unsafe {
+            if let Ok(controller2) = platform.controller().cast::<ICoreWebView2Controller2>() {
+                let _ = controller2.SetDefaultBackgroundColor(color);
+            }
+        });
+    }
+    outcome
 }
 
 #[cfg(not(windows))]

@@ -330,7 +330,7 @@ pub struct Window {
 }
 
 /// Keeps a [`Window::watch_requests`] subscription alive until dropped.
-#[cfg(feature = "backend")]
+#[cfg(all(windows, feature = "backend"))]
 pub struct RequestWatcher {
     _watcher: notify::RecommendedWatcher,
 }
@@ -377,7 +377,12 @@ impl Window {
     /// be handled without waiting for the next poll. Notifications are
     /// best-effort (an overflowing event buffer drops them silently), so keep
     /// polling `handle_requests` as a fallback.
-    #[cfg(feature = "backend")]
+    ///
+    /// Windows-only, like the control channel itself: ReadDirectoryChangesW
+    /// reports files in newly created request folders, whereas inotify only
+    /// watches a new subfolder after its creation event arrives, by which time
+    /// the client has usually already published `request.json`.
+    #[cfg(all(windows, feature = "backend"))]
     pub fn watch_requests(&self, wake: impl Fn() + Send + 'static) -> Result<RequestWatcher> {
         use notify::Watcher;
         let mut watcher =
@@ -529,7 +534,7 @@ fn next_reply_poll(delay: Duration) -> Duration {
 
 /// One request produces about two dozen file events (its folder, lease, temp
 /// files, reply and cleanup); only `request.json` appearing means new work.
-#[cfg(feature = "backend")]
+#[cfg(all(windows, feature = "backend"))]
 fn announces_request(event: &notify::Event) -> bool {
     !event.kind.is_remove()
         && !event.kind.is_access()
@@ -654,7 +659,7 @@ mod tests {
         assert_eq!(millis, [1, 2, 4, 8, 16, 32, 40, 40, 40]);
     }
 
-    #[cfg(feature = "backend")]
+    #[cfg(all(windows, feature = "backend"))]
     #[test]
     fn request_watcher_wakes_the_window_for_each_request() {
         use std::sync::mpsc;
@@ -706,7 +711,7 @@ mod tests {
         });
     }
 
-    #[cfg(feature = "backend")]
+    #[cfg(all(windows, feature = "backend"))]
     #[test]
     fn only_a_published_request_wakes_the_window() {
         use notify::event::{

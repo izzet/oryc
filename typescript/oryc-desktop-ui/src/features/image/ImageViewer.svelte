@@ -73,6 +73,10 @@
   let imageBytes = $state(0);
   let displayedSnapshot = $state('');
   let savingCopy = $state(false);
+  let printing = $state(false);
+  let printUrl = $state<string>();
+  let printImg = $state<HTMLImageElement>();
+  let afterPrintListener: (() => void) | undefined;
   let sampler: PixelSampler;
   let active = true;
   let requested = '';
@@ -175,6 +179,7 @@
       )
         selection = undefined;
       bitmap?.close();
+      clearPrint();
       bitmap = candidate;
       candidate = undefined;
       hover = undefined;
@@ -292,6 +297,7 @@
 
   onDestroy(() => {
     active = false;
+    clearPrint();
     clearTimeout(saveTimer);
     clearTimeout(copyTimer);
     if (sampleFrame !== undefined) cancelAnimationFrame(sampleFrame);
@@ -299,6 +305,54 @@
     void save();
     bitmap?.close();
   });
+
+  function clearPrint() {
+    if (afterPrintListener) {
+      window.removeEventListener('afterprint', afterPrintListener);
+      afterPrintListener = undefined;
+    }
+    if (printUrl) {
+      URL.revokeObjectURL(printUrl);
+      printUrl = undefined;
+    }
+  }
+
+  async function printImage() {
+    if (!bitmap || printing) return;
+    clearPrint();
+    printing = true;
+    const current = bitmap;
+    try {
+      const blob = await bitmapToPngBlob(current);
+      if (!active || bitmap !== current) return;
+      const url = URL.createObjectURL(blob);
+      printUrl = url;
+      await tick();
+      if (!active || printUrl !== url) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      if (printImg?.decode) {
+        await printImg.decode().catch(() => {});
+      }
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+      if (!active || printUrl !== url) return;
+      const cleanup = () => {
+        if (printUrl === url) clearPrint();
+      };
+      afterPrintListener = cleanup;
+      window.addEventListener('afterprint', cleanup, { once: true });
+      printing = false;
+      window.print();
+    } catch (error) {
+      clearPrint();
+      onerror(doc.id, `Could not prepare image for printing: ${String(error)}`);
+    } finally {
+      printing = false;
+    }
+  }
 
   export async function save() {
     if (!dirty || !view) return;
@@ -483,6 +537,11 @@
   }
 
   function keyboard(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      if (bitmap) void printImage();
+      return;
+    }
     if (event.key === 'F11') {
       event.preventDefault();
       void onfullscreen(!fullscreen);
@@ -604,6 +663,12 @@
           onclick={saveCopy}
           disabled={!displayedSnapshot || savingCopy}>Save a copy</button
         >{/if}
+      <button
+        disabled={!bitmap || printing}
+        title="Print image (Ctrl+P)"
+        onclick={() => void printImage()}
+        >{printing ? 'Preparing…' : 'Print'}</button
+      >
       <button
         class:pressed={crosshair}
         aria-pressed={crosshair}
@@ -815,6 +880,16 @@
         </span>{/if}
       {#if selection}<span>Selection {selectionText(selection)}</span>{/if}
       {#if copied}<span role="status">Copied</span>{/if}
+    </div>
+  {/if}
+  {#if printUrl}
+    <div class="image-print-page" aria-hidden="true">
+      <img
+        bind:this={printImg}
+        class="image-print-target"
+        src={printUrl}
+        alt={doc.name}
+      />
     </div>
   {/if}
 </section>

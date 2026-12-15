@@ -28,6 +28,13 @@ export interface Outline {
   dest: unknown;
   items: Outline[];
 }
+export interface PrintJob {
+  pages: number;
+  cleanup: () => void;
+}
+const PRINT_DPI = 150;
+const PRINT_SCALE = PRINT_DPI / 72;
+const MAX_PRINT_CANVAS_PIXELS = 16 * 1024 * 1024;
 interface Scene {
   container: HTMLDivElement;
   viewer: PDFViewer;
@@ -590,6 +597,89 @@ export class Reader {
     else if (action === 'dismiss') citations?.dismiss();
     else if (action === 'go') citations?.go(label);
     else citations?.[action]();
+  }
+  async preparePrint(
+    container: HTMLElement,
+    onProgress: (current: number, total: number) => void,
+    signal: AbortSignal,
+  ): Promise<PrintJob> {
+    const scene = this.scene;
+    if (!scene) throw new Error('No PDF document loaded');
+    const pdf = scene.pdf;
+    const total = pdf.numPages;
+    const userRotation = scene.viewer.pagesRotation;
+    const canvas = document.createElement('canvas');
+    const urls: string[] = [];
+    const cleanup = () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.length = 0;
+      container.replaceChildren();
+    };
+    const abortError = () => new DOMException('Print cancelled', 'AbortError');
+    try {
+      container.replaceChildren();
+      for (let pageNumber = 1; pageNumber <= total; pageNumber++) {
+        if (signal.aborted || this.scene !== scene) throw abortError();
+        onProgress(pageNumber, total);
+        const page = await pdf.getPage(pageNumber);
+        if (signal.aborted || this.scene !== scene) throw abortError();
+        const pageRotation = (page.rotate + userRotation) % 360;
+        const unit = page.getViewport({ scale: 1, rotation: pageRotation });
+        const maxScale = Math.sqrt(
+          MAX_PRINT_CANVAS_PIXELS / Math.max(1, unit.width * unit.height),
+        );
+        const viewport = page.getViewport({
+          scale: Math.min(PRINT_SCALE, maxScale),
+          rotation: pageRotation,
+        });
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const renderTask = page.render({
+          canvas,
+          viewport,
+          intent: 'print',
+          background: '#ffffff',
+        });
+        const cancel = () => renderTask.cancel();
+        signal.addEventListener('abort', cancel, { once: true });
+        try {
+          await renderTask.promise;
+        } finally {
+          signal.removeEventListener('abort', cancel);
+        }
+        if (signal.aborted || this.scene !== scene) throw abortError();
+        const blob = await new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob(
+            (value) =>
+              value
+                ? resolve(value)
+                : reject(new Error(`Could not encode PDF page ${pageNumber}`)),
+            'image/png',
+          ),
+        );
+        if (signal.aborted || this.scene !== scene) throw abortError();
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        const sheet = document.createElement('div');
+        sheet.className = 'pdf-print-sheet';
+        const img = document.createElement('img');
+        img.className = 'pdf-print-page';
+        img.alt = `Page ${pageNumber}`;
+        img.src = url;
+        sheet.append(img);
+        container.append(sheet);
+        await img.decode().catch(() => {});
+      }
+      await frame();
+      if (signal.aborted || this.scene !== scene) throw abortError();
+      return { pages: total, cleanup };
+    } catch (error) {
+      cleanup();
+      throw error;
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
   async clear() {
     ++this.ticket;

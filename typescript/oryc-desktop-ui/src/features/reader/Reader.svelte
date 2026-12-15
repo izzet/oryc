@@ -11,7 +11,11 @@
     pdfTextSelectionFromDom,
     type PdfSelectionDraft,
   } from '../../lib/pdf/comments';
-  import { Reader as Engine, type Outline } from '../../lib/pdf/reader';
+  import {
+    Reader as Engine,
+    type Outline,
+    type PrintJob,
+  } from '../../lib/pdf/reader';
   import type { DocumentInfo, View } from '../../lib/types';
   import CitationPreview from './CitationPreview.svelte';
   import type { CitationPreview as Preview } from '../../lib/pdf/citations';
@@ -35,8 +39,13 @@
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
   let host = $state<HTMLDivElement>()!;
+  let printPages = $state<HTMLDivElement>()!;
   let preview = $state<Preview>();
   let engine: Engine | undefined;
+  let printProgress = $state<{ current: number; total: number }>();
+  let printAbort: AbortController | undefined;
+  let printJob: PrintJob | undefined;
+  let afterPrintListener: (() => void) | undefined;
   let mounted = $state(false),
     page = $state(1),
     count = $state(0),
@@ -106,6 +115,7 @@
     if (!engine) return;
     if (!t.snapshot) {
       if (currentId !== t.id) {
+        cancelPrint();
         ++running;
         await save();
         await engine.clear();
@@ -120,6 +130,7 @@
     }
     const key = `${t.id}:${t.snapshot}:${color}`;
     if (!force && key === currentKey) return;
+    cancelPrint();
     currentKey = key;
     const sequence = ++running;
     onerror(t.id, '');
@@ -324,12 +335,73 @@
     mounted = true;
   });
   onDestroy(() => {
+    cancelPrint();
     clearTimeout(timer);
     void save();
     running++;
     onbusy(currentId, false);
     void engine?.clear();
   });
+  function clearPrintJob() {
+    if (afterPrintListener) {
+      window.removeEventListener('afterprint', afterPrintListener);
+      afterPrintListener = undefined;
+    }
+    printJob?.cleanup();
+    printJob = undefined;
+  }
+  function cancelPrint() {
+    printAbort?.abort();
+    printAbort = undefined;
+    printProgress = undefined;
+    clearPrintJob();
+  }
+  async function printDocument() {
+    if (!engine || !count || !printPages || printAbort) return;
+    clearPrintJob();
+    const abort = new AbortController();
+    printAbort = abort;
+    printProgress = { current: 1, total: count };
+    try {
+      const job = await engine.preparePrint(
+        printPages,
+        (current, total) => {
+          if (!abort.signal.aborted) printProgress = { current, total };
+        },
+        abort.signal,
+      );
+      if (abort.signal.aborted) {
+        job.cleanup();
+        return;
+      }
+      printAbort = undefined;
+      printProgress = undefined;
+      printJob = job;
+      const cleanup = () => {
+        if (printJob === job) clearPrintJob();
+      };
+      afterPrintListener = cleanup;
+      window.addEventListener('afterprint', cleanup, { once: true });
+      window.print();
+    } catch (error) {
+      if (
+        !abort.signal.aborted &&
+        !(
+          error instanceof Error && error.name === 'RenderingCancelledException'
+        )
+      ) {
+        onerror(
+          currentId,
+          `Could not prepare PDF for printing: ${String(error)}`,
+        );
+      }
+    } finally {
+      if (printAbort === abort) {
+        printAbort = undefined;
+        printProgress = undefined;
+      }
+    }
+  }
   function pageColor(value: string) {
     color = value;
     if (displayedSnapshot && engine?.setColor(value)) {
@@ -365,6 +437,10 @@
       event.preventDefault();
       engine?.back();
     }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      if (count) void printDocument();
+    }
     if (event.ctrlKey && event.key === 'f') {
       event.preventDefault();
       showFind = true;
@@ -382,6 +458,7 @@
       engine?.zoom(String(Math.max(0.25, scale / 1.1)));
     }
     if (event.key === 'Escape') {
+      if (printAbort) cancelPrint();
       showFind = false;
       boxMode = false;
       boxDrag = undefined;
@@ -477,6 +554,12 @@
         >Save a copy</button
       >
     {/if}
+    <button
+      disabled={!count || !!printProgress}
+      title="Print document (Ctrl+P)"
+      onclick={() => void printDocument()}
+      >{printProgress ? 'Preparing…' : 'Print'}</button
+    >
     <select
       aria-label="PDF appearance"
       value={color}
@@ -512,6 +595,14 @@
         aria-label="Close search">×</button
       >
     </form>{/if}
+  {#if printProgress}
+    <div class="pdf-print-status" role="status">
+      <span
+        >Preparing page {printProgress.current} of {printProgress.total} for print…</span
+      >
+      <button type="button" onclick={cancelPrint}>Cancel</button>
+    </div>
+  {/if}
   <div class="reader-body">
     {#if showOutline}<aside class="outline">
         <h3>Document outline</h3>
@@ -583,4 +674,5 @@
         </div>{/if}
     </div>
   </div>
+  <div class="pdf-print-pages" aria-hidden="true" bind:this={printPages}></div>
 </section>

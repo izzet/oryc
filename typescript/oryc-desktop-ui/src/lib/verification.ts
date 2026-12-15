@@ -196,6 +196,61 @@ export async function verify(plan: Plan) {
       'fit width with outline closed',
     );
     check(true, 'Fit width follows reading-area resizing');
+    const pdfPrintButton = document.querySelector<HTMLButtonElement>(
+      '.reader .toolbar button[title="Print document (Ctrl+P)"]',
+    );
+    check(
+      Boolean(pdfPrintButton && !pdfPrintButton.disabled),
+      'PDF toolbar exposes an enabled Print action',
+    );
+    {
+      const originalPrint = window.print;
+      let printCalls = 0;
+      window.print = () => {
+        printCalls += 1;
+      };
+      try {
+        pdfPrintButton!.click();
+        await until(() => printCalls === 1, 'PDF print pages prepared');
+        const expectedPages = Number(
+          document
+            .querySelector<HTMLInputElement>('input[aria-label="Page number"]')!
+            .getAttribute('max'),
+        );
+        const printImages = Array.from(
+          document.querySelectorAll<HTMLImageElement>(
+            '.pdf-print-pages .pdf-print-sheet img.pdf-print-page',
+          ),
+        );
+        check(
+          expectedPages > 1 &&
+            printImages.length === expectedPages &&
+            printImages.every(
+              (img) =>
+                img.complete && img.naturalWidth > 0 && img.naturalHeight > 0,
+            ),
+          'PDF Print renders every page at print resolution before invoking window.print()',
+        );
+        const printedPdfBytes = await invoke<number>('test_export_pdf', {
+          file: 'printed-pdf.pdf',
+        });
+        check(
+          printedPdfBytes > 1000,
+          'PDF print layout produces a valid PDF via WebView2 PrintToPdf',
+        );
+        window.dispatchEvent(new Event('afterprint'));
+        await until(
+          () =>
+            document.querySelectorAll('.pdf-print-pages .pdf-print-sheet')
+              .length === 0,
+          'PDF print pages cleaned up after printing',
+        );
+        check(true, 'PDF print cleans up temporary page images on afterprint');
+      } finally {
+        window.print = originalPrint;
+        window.dispatchEvent(new Event('afterprint'));
+      }
+    }
     await progress('Checking citation previews');
     // Recents deliberately survive earlier harness runs in the isolated test profile.
     input('Page number', '1');
@@ -1535,6 +1590,55 @@ export async function verify(plan: Plan) {
         2,
       'Fit width fills the viewport',
     );
+    const imagePrintButton = document.querySelector<HTMLButtonElement>(
+      '.image-toolbar button[title="Print image (Ctrl+P)"]',
+    );
+    check(
+      Boolean(imagePrintButton && !imagePrintButton.disabled),
+      'Image toolbar exposes an enabled Print action',
+    );
+    {
+      const originalPrint = window.print;
+      let printCalls = 0;
+      window.print = () => {
+        printCalls += 1;
+      };
+      try {
+        imagePrintButton!.click();
+        await until(() => printCalls === 1, 'Image print target prepared');
+        const printTarget = document.querySelector<HTMLImageElement>(
+          '.image-print-page img.image-print-target',
+        );
+        check(
+          Boolean(
+            printTarget &&
+            printTarget.complete &&
+            printTarget.naturalWidth === 48 &&
+            printTarget.naturalHeight === 32,
+          ),
+          'Image Print mounts the full-resolution source image before invoking window.print()',
+        );
+        const printedImageBytes = await invoke<number>('test_export_pdf', {
+          file: 'printed-image.pdf',
+        });
+        check(
+          printedImageBytes > 1000,
+          'Image print layout produces a valid PDF via WebView2 PrintToPdf',
+        );
+        window.dispatchEvent(new Event('afterprint'));
+        await until(
+          () => !document.querySelector('.image-print-target'),
+          'Image print target cleaned up after printing',
+        );
+        check(
+          true,
+          'Image print revokes and cleans up its target on afterprint',
+        );
+      } finally {
+        window.print = originalPrint;
+        window.dispatchEvent(new Event('afterprint'));
+      }
+    }
     function atPixel(x: number, y: number) {
       const rect = overlay.getBoundingClientRect();
       return {

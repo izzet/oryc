@@ -273,18 +273,18 @@ export function applyMarkdownComments(
   article: HTMLElement,
   comments: Comment[],
   selectedId: string | null,
-  onstartheading: (heading: string) => void,
   onselect: (commentId: string) => void,
 ): () => void {
-  const createdUi: HTMLElement[] = [];
-  const wrappedMarks: HTMLElement[] = [];
-  const decoratedHeadings: HTMLElement[] = [];
-
   const visible = comments.filter(
     (c): c is MarkdownComment =>
       c.anchor.kind === 'markdown' &&
       (c.status === 'open' || c.id === selectedId),
   );
+  if (!visible.length) return () => {};
+
+  const createdUi: HTMLElement[] = [];
+  const wrappedMarks: HTMLElement[] = [];
+  const decoratedHeadings: HTMLElement[] = [];
 
   const headingOnlyByTitle = new Map<string, MarkdownComment[]>();
   for (const comment of visible) {
@@ -302,20 +302,6 @@ export function applyMarkdownComments(
     if (!headingsByTitle.has(title)) {
       headingsByTitle.set(title, headingEl);
     }
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'oryc-heading-comment-btn';
-    btn.dataset.orycUi = 'comment-btn';
-    btn.setAttribute('aria-label', `Comment on ${title}`);
-    btn.title = `Comment on ${title}`;
-    btn.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onstartheading(title);
-    });
-    headingEl.append(btn);
-    createdUi.push(btn);
 
     const headingOnly = headingOnlyByTitle.get(title);
     if (headingOnly?.length) {

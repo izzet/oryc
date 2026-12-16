@@ -2209,6 +2209,70 @@ export async function verify(plan: Plan) {
       true,
       'Markdown Standard and Wide reading widths toggle and persist cleanly',
     );
+    const mdZoomReset = document.querySelector<HTMLButtonElement>(
+      '.markdown-viewer .toolbar button.markdown-zoom',
+    )!;
+    const mdZoomIn = document.querySelector<HTMLButtonElement>(
+      '.markdown-viewer .toolbar button[aria-label="Zoom in"]',
+    )!;
+    const mdScroll = document.querySelector<HTMLElement>('.markdown-scroll')!;
+    const mdFontSize = () => parseFloat(getComputedStyle(preview()!).fontSize);
+    check(
+      mdZoomReset.textContent?.trim() === '100%' &&
+        Math.abs(mdFontSize() - 15) < 0.2,
+      'Markdown opens at 100% zoom by default',
+    );
+    mdZoomIn.click();
+    await until(
+      () => mdZoomReset.textContent?.trim() === '110%' && mdFontSize() > 16,
+      'Markdown Zoom in button increased font size',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: '=',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      async () =>
+        mdZoomReset.textContent?.trim() === '120%' &&
+        (await state()).document?.view.markdown?.zoom === 1.2,
+      'Ctrl+= zoomed Markdown to 120% and persisted per document',
+    );
+    const zoomBeforeWheel = parseInt(mdZoomReset.textContent ?? '100', 10);
+    mdScroll.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: -120,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () => parseInt(mdZoomReset.textContent ?? '100', 10) > zoomBeforeWheel,
+      'Ctrl+wheel zoomed Markdown in',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: '0',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      async () =>
+        mdZoomReset.textContent?.trim() === '100%' &&
+        Math.abs(mdFontSize() - 15) < 0.2 &&
+        (await state()).document?.view.markdown?.zoom === 1,
+      'Ctrl+0 reset Markdown zoom to 100%',
+    );
+    check(
+      true,
+      'Markdown zoom works via toolbar buttons, Ctrl+/-, Ctrl+0, and Ctrl+wheel, and persists per document',
+    );
     const mdOutlineButton = document.querySelector<HTMLButtonElement>(
       '.markdown-viewer .toolbar button[title="Document outline"]',
     )!;

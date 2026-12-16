@@ -12,6 +12,7 @@ export interface MarkdownView {
   source: boolean;
   fraction: number;
   wide?: boolean;
+  zoom?: number;
 }
 export type ImageZoomMode =
   'fit_width' | 'fit_image' | 'fill' | 'actual' | 'custom';

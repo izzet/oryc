@@ -70,12 +70,28 @@ impl DocumentFormat {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+fn default_markdown_zoom() -> f64 {
+    1.0
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MarkdownView {
     pub source: bool,
     pub fraction: f64,
     #[serde(default)]
     pub wide: bool,
+    #[serde(default = "default_markdown_zoom")]
+    pub zoom: f64,
+}
+impl Default for MarkdownView {
+    fn default() -> Self {
+        Self {
+            source: false,
+            fraction: 0.0,
+            wide: false,
+            zoom: default_markdown_zoom(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -152,6 +168,11 @@ impl View {
                 markdown.fraction.clamp(0.0, 1.0)
             } else {
                 0.0
+            };
+            markdown.zoom = if markdown.zoom.is_finite() && markdown.zoom > 0.0 {
+                markdown.zoom.clamp(0.5, 2.5)
+            } else {
+                default_markdown_zoom()
             };
         }
         self
@@ -255,6 +276,55 @@ pub struct Challenge {
     pub title: String,
     pub detail: String,
     pub prompts: Vec<Prompt>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_view_defaults_and_sanitizes_zoom() {
+        let legacy: MarkdownView =
+            serde_json::from_str(r#"{"source":false,"fraction":0.25,"wide":true}"#).unwrap();
+        assert_eq!(legacy.zoom, 1.0);
+        assert_eq!(MarkdownView::default().zoom, 1.0);
+
+        let sanitized_low = View {
+            markdown: Some(MarkdownView {
+                source: false,
+                fraction: 0.5,
+                wide: false,
+                zoom: 0.1,
+            }),
+            ..View::default()
+        }
+        .sanitize();
+        assert_eq!(sanitized_low.markdown.unwrap().zoom, 0.5);
+
+        let sanitized_high = View {
+            markdown: Some(MarkdownView {
+                source: false,
+                fraction: 0.5,
+                wide: false,
+                zoom: 8.0,
+            }),
+            ..View::default()
+        }
+        .sanitize();
+        assert_eq!(sanitized_high.markdown.unwrap().zoom, 2.5);
+
+        let sanitized_nan = View {
+            markdown: Some(MarkdownView {
+                source: false,
+                fraction: 0.5,
+                wide: false,
+                zoom: f64::NAN,
+            }),
+            ..View::default()
+        }
+        .sanitize();
+        assert_eq!(sanitized_nan.markdown.unwrap().zoom, 1.0);
+    }
 }
 #[derive(Clone, Serialize)]
 pub struct RemoteEntry {

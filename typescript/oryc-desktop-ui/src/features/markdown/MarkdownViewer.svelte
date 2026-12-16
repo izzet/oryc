@@ -60,6 +60,11 @@
   const maxInlineAssets = 32;
   const maxInlineBytes = 32 * 1024 ** 2;
   const maxInlinePixels = 32 * 1024 ** 2;
+  const minZoom = 0.5;
+  const maxZoom = 2.5;
+  const zoomStep = 0.1;
+  const clampZoom = (value: number) =>
+    Math.min(maxZoom, Math.max(minZoom, Math.round(value * 100) / 100));
   let parser: typeof import('../../lib/markdown/render') | undefined;
   let scroll = $state<HTMLElement>();
   let article = $state<HTMLElement>();
@@ -67,6 +72,15 @@
   let display = $state<{ html: string; text: string; snapshot: string }>();
   let source = $state(initial.view.markdown?.source ?? false);
   let wide = $state(initial.view.markdown?.wide ?? false);
+  let zoom = $state(
+    clampZoom(
+      initial.view.markdown?.zoom &&
+        Number.isFinite(initial.view.markdown.zoom) &&
+        initial.view.markdown.zoom > 0
+        ? initial.view.markdown.zoom
+        : 1,
+    ),
+  );
   let showOutline = $state(false);
   let outline = $state<MarkdownOutlineItem[]>([]);
   let minOutlineLevel = $derived(
@@ -143,7 +157,7 @@
       id: initial.id,
       view: {
         ...initial.view,
-        markdown: { source, fraction: fraction(), wide },
+        markdown: { source, fraction: fraction(), wide, zoom },
       },
     }).catch(() => {});
   }
@@ -167,6 +181,17 @@
     if (value === wide) return;
     const at = fraction();
     wide = value;
+    await tick();
+    restore(at);
+    scheduleSave();
+  }
+
+  async function changeZoom(value: number) {
+    const next = clampZoom(value);
+    if (next === zoom) return;
+    const at = fraction();
+    zoom = next;
+    selectionDraft = undefined;
     await tick();
     restore(at);
     scheduleSave();
@@ -980,10 +1005,62 @@
     ) {
       event.preventDefault();
       if (display) void printDocument();
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd')
+    ) {
+      event.preventDefault();
+      if (display) void changeZoom(zoom + zoomStep);
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      (event.key === '-' ||
+        event.key === '_' ||
+        event.code === 'NumpadSubtract')
+    ) {
+      event.preventDefault();
+      if (display) void changeZoom(zoom - zoomStep);
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      (event.key === '0' || event.code === 'Numpad0')
+    ) {
+      event.preventDefault();
+      if (display) void changeZoom(1);
     } else if (event.key === 'Escape' && showFind) {
       closeFind();
     }
   }
+
+  $effect(() => {
+    const scroller = scroll;
+    if (!scroller) return;
+    let wheelFrame = 0;
+    let pendingDelta = 0;
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
+      event.preventDefault();
+      if (!display) return;
+      pendingDelta +=
+        event.deltaY *
+        (event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? scroller.clientHeight
+            : 1);
+      if (wheelFrame) return;
+      wheelFrame = requestAnimationFrame(() => {
+        wheelFrame = 0;
+        const delta = pendingDelta;
+        pendingDelta = 0;
+        if (!delta || !active) return;
+        void changeZoom(zoom * Math.exp(-delta * 0.001));
+      });
+    };
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      scroller.removeEventListener('wheel', onWheel);
+      cancelAnimationFrame(wheelFrame);
+    };
+  });
 
   $effect(() => {
     const visible = showFind;
@@ -1075,6 +1152,26 @@
       title="Wide reading width"
       onclick={() => void changeWidth(true)}>Wide</button
     >
+    <div class="separator"></div>
+    <button
+      disabled={!display || zoom <= minZoom}
+      title="Zoom out (Ctrl+-)"
+      aria-label="Zoom out"
+      onclick={() => void changeZoom(zoom - zoomStep)}>−</button
+    >
+    <button
+      class="markdown-zoom"
+      disabled={!display}
+      title="Reset zoom (Ctrl+0)"
+      aria-label="Reset zoom"
+      onclick={() => void changeZoom(1)}>{Math.round(zoom * 100)}%</button
+    >
+    <button
+      disabled={!display || zoom >= maxZoom}
+      title="Zoom in (Ctrl++)"
+      aria-label="Zoom in"
+      onclick={() => void changeZoom(zoom + zoomStep)}>+</button
+    >
     <div class="toolbar-spacer"></div>
     {#if copied}<span class="muted" role="status">Copied</span>{/if}
     {#if exportedPdf}<span class="muted" role="status">Exported PDF</span>{/if}
@@ -1162,6 +1259,7 @@
     {/if}
     <div
       class="markdown-scroll"
+      style:--md-zoom={zoom}
       bind:this={scroll}
       onscroll={() => {
         scheduleSave();

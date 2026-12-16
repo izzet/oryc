@@ -13,6 +13,12 @@
   position: relative;
 }
 
+.markdown-zoom {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .find-count {
   align-self: center;
   font-size: 11px;
@@ -37,7 +43,7 @@
   margin: 0 auto;
   padding: 32px clamp(18px, 4vw, 44px) 64px;
   line-height: 1.65;
-  font-size: 15px;
+  font-size: calc(15px * var(--md-zoom, 1));
 }
 
 .markdown-source {
@@ -45,7 +51,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.55;
-  font-size: 13px;
+  font-size: calc(13px * var(--md-zoom, 1));
 }
 
 .markdown-preview.wide,
@@ -370,6 +376,7 @@
     min-height: 0 !important;
     overflow: visible !important;
     display: block !important;
+    --md-zoom: 1 !important;
   }
 
   .markdown-preview,

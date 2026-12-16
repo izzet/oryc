@@ -1589,26 +1589,6 @@ button {
 .markdown-preview :is(h1, h2, h3, h4, h5, h6) {
   position: relative;
 }
-.oryc-heading-comment-btn {
-  margin-left: 10px;
-  padding: 2px 7px;
-  font-size: 11px;
-  font-weight: 500;
-  vertical-align: middle;
-  opacity: 0.28;
-  transition:
-    opacity 0.12s,
-    background 0.12s;
-}
-.oryc-heading-comment-btn::after {
-  content: 'Comment';
-}
-.markdown-preview
-  :is(h1, h2, h3, h4, h5, h6):is(:hover, :focus-within)
-  .oryc-heading-comment-btn,
-.oryc-heading-comment-btn:focus-visible {
-  opacity: 1;
-}
 .oryc-heading-comment-badge {
   margin-left: 6px;
   padding: 1px 6px;
@@ -1729,7 +1709,6 @@ button {
   .comment-selection-pill,
   .annotation-message,
   .modal-backdrop,
-  .oryc-heading-comment-btn,
   .oryc-heading-comment-badge,
   .reader > .reader-body,
   .pdf-host,

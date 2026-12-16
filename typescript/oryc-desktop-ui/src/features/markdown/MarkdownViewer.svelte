@@ -285,19 +285,6 @@
   function headingElement(title: string) {
     return article && findHeadingElement(article, title);
   }
-  function startHeadingComment(heading: string) {
-    const anchor = {
-      kind: 'markdown' as const,
-      heading,
-      quote: null,
-      occurrence: null,
-    };
-    selectionDraft = undefined;
-    onstartcomment({
-      anchor,
-      summary: commentAnchorSummary(anchor),
-    });
-  }
   function updateSelectionPill() {
     if (source || !article || !scroll) {
       selectionDraft = undefined;
@@ -468,7 +455,6 @@
           target,
           doc.comments,
           selectedCommentId,
-          startHeadingComment,
           onselectcomment,
         ),
       );

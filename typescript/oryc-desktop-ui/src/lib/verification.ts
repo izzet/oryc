@@ -2379,26 +2379,55 @@ export async function verify(plan: Plan) {
       'CLI cleared the Markdown highlight',
     );
     check(true, 'CLI annotated and cleared a Markdown heading');
-    preview()!
-      .querySelector<HTMLButtonElement>('h1 .oryc-heading-comment-btn')!
-      .click();
-    await until(
-      () => !!document.querySelector('.comment-composer'),
-      'Markdown heading comment composer',
+    check(
+      !preview()?.querySelector('.oryc-heading-comment-btn'),
+      'Markdown headings do not render hovering Comment buttons',
     );
-    await submitCommentComposer('Expand summary heading');
+    await commentCommand(
+      'add',
+      '--heading',
+      'Local report',
+      '--message',
+      'Expand summary heading',
+    );
     await until(
       () =>
         !!preview()?.querySelector(
           'h1.oryc-comment-heading [data-comment-badge="c1"]',
         ) && preview()?.querySelector('h1')?.textContent === 'Local report',
-      'Markdown heading comment badge and preserved heading text',
+      'Markdown CLI heading comment badge and preserved heading text',
+    );
+    const headingNode = preview()?.querySelector('h1')?.firstChild;
+    if (!headingNode) throw new Error('Missing Markdown heading text');
+    const headingRange = document.createRange();
+    headingRange.selectNodeContents(headingNode);
+    const mdSelection = window.getSelection();
+    mdSelection?.removeAllRanges();
+    mdSelection?.addRange(headingRange);
+    preview()!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await until(
+      () => !!document.querySelector('.comment-selection-pill'),
+      'Markdown heading selection Add comment pill',
+    );
+    document
+      .querySelector<HTMLButtonElement>('.comment-selection-pill')!
+      .click();
+    await until(
+      () => !!document.querySelector('.comment-composer'),
+      'Markdown heading selection comment composer',
+    );
+    await submitCommentComposer('Tighten title');
+    await until(
+      () =>
+        preview()?.querySelector(
+          'h1 mark.oryc-comment-quote[data-comment-id="c2"]',
+        )?.textContent === 'Local report',
+      'Markdown heading selection quote highlight mark',
     );
     const cellNode = preview()?.querySelector('td')?.firstChild;
     if (!cellNode) throw new Error('Missing Markdown table cell text');
     const textRange = document.createRange();
     textRange.selectNodeContents(cellNode);
-    const mdSelection = window.getSelection();
     mdSelection?.removeAllRanges();
     mdSelection?.addRange(textRange);
     preview()!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
@@ -2417,15 +2446,15 @@ export async function verify(plan: Plan) {
     await until(
       () =>
         preview()?.querySelector(
-          'mark.oryc-comment-quote[data-comment-id="c2"]',
+          'mark.oryc-comment-quote[data-comment-id="c3"]',
         )?.textContent === 'PNG',
       'Markdown quote highlight mark',
     );
     check(
       true,
-      'Markdown heading and quote comments highlight cleanly without altering heading text',
+      'Markdown heading selection, CLI heading comments, and quote comments highlight cleanly without altering heading text',
     );
-    for (const commentId of ['c1', 'c2']) {
+    for (const commentId of ['c1', 'c2', 'c3']) {
       await commentCommand('delete', '--comment', commentId);
     }
     await until(

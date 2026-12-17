@@ -86,6 +86,19 @@ button {
   --error: #f3b18f;
   --status-warning: #e4a943;
   --status-error: #ed8b8b;
+  --syn-keyword: #c792ea;
+  --syn-string: #98c379;
+  --syn-number: #d19a66;
+  --syn-title: #61afef;
+  --syn-type: #e5c07b;
+  --syn-attr: #56b6c2;
+  --syn-variable: #e06c75;
+  --syn-meta: #7aa2f7;
+  --syn-comment: #7f8ca0;
+  --syn-addition: #7ee787;
+  --syn-addition-bg: rgb(46 160 67 / 0.16);
+  --syn-deletion: #ff8b8b;
+  --syn-deletion-bg: rgb(248 81 73 / 0.16);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -105,6 +118,19 @@ button {
   --error: #a33d20;
   --status-warning: #916000;
   --status-error: #b33c3c;
+  --syn-keyword: #8250df;
+  --syn-string: #116329;
+  --syn-number: #953800;
+  --syn-title: #0550ae;
+  --syn-type: #7c4a03;
+  --syn-attr: #0a6c74;
+  --syn-variable: #cf222e;
+  --syn-meta: #1f55a5;
+  --syn-comment: #57606a;
+  --syn-addition: #116329;
+  --syn-addition-bg: rgb(46 160 67 / 0.14);
+  --syn-deletion: #a40e26;
+  --syn-deletion-bg: rgb(207 34 46 / 0.12);
 }
 @media (prefers-color-scheme: light) {
   .follow-system {
@@ -120,6 +146,19 @@ button {
     --error: #a33d20;
     --status-warning: #916000;
     --status-error: #b33c3c;
+    --syn-keyword: #8250df;
+    --syn-string: #116329;
+    --syn-number: #953800;
+    --syn-title: #0550ae;
+    --syn-type: #7c4a03;
+    --syn-attr: #0a6c74;
+    --syn-variable: #cf222e;
+    --syn-meta: #1f55a5;
+    --syn-comment: #57606a;
+    --syn-addition: #116329;
+    --syn-addition-bg: rgb(46 160 67 / 0.14);
+    --syn-deletion: #a40e26;
+    --syn-deletion-bg: rgb(207 34 46 / 0.12);
   }
 }
 .muted {
@@ -1696,6 +1735,19 @@ button {
     --error: #a33d20;
     --status-warning: #8a5600;
     --status-error: #b33c3c;
+    --syn-keyword: #8250df;
+    --syn-string: #116329;
+    --syn-number: #953800;
+    --syn-title: #0550ae;
+    --syn-type: #7c4a03;
+    --syn-attr: #0a6c74;
+    --syn-variable: #cf222e;
+    --syn-meta: #1f55a5;
+    --syn-comment: #57606a;
+    --syn-addition: #116329;
+    --syn-addition-bg: rgb(46 160 67 / 0.14);
+    --syn-deletion: #a40e26;
+    --syn-deletion-bg: rgb(207 34 46 / 0.12);
   }
 
   .window-header,

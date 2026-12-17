@@ -2135,11 +2135,55 @@ export async function verify(plan: Plan) {
         !!preview()?.querySelector('.markdown-diagram-error'),
       'Markdown preview, image, and Pele diagram',
     );
+    const codeBlocks = Array.from(
+      preview()!.querySelectorAll<HTMLElement>('.markdown-code'),
+    );
+    const codeLabels = codeBlocks.map((block) =>
+      block.querySelector('.markdown-code-lang')?.textContent?.trim(),
+    );
+    const jsKeyword =
+      codeBlocks[0]?.querySelector<HTMLElement>('.hljs-keyword');
+    const jsNumber = codeBlocks[0]?.querySelector<HTMLElement>('.hljs-number');
+    const cmakeKeyword =
+      codeBlocks[1]?.querySelector<HTMLElement>('.hljs-keyword');
     check(
       !!preview()?.querySelector('table') &&
-        !!preview()?.querySelector('.hljs-keyword'),
-      'Markdown preview renders tables and highlighted fenced code',
+        codeLabels[0] === 'js' &&
+        codeLabels[1] === 'cmake' &&
+        !!jsKeyword &&
+        !!jsNumber &&
+        !!cmakeKeyword &&
+        getComputedStyle(jsKeyword).color !== getComputedStyle(jsNumber).color,
+      'Markdown preview renders tables, language labels, extra languages, and multi-color syntax highlighting',
     );
+    {
+      const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+        navigator,
+        'clipboard',
+      );
+      let copiedCode = '';
+      try {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (text: string) => {
+              copiedCode = text;
+            },
+          },
+        });
+        codeBlocks[0]!
+          .querySelector<HTMLButtonElement>('button[data-oryc-copy]')!
+          .click();
+        await until(
+          () => copiedCode === 'const result = 42;\n',
+          'Copy code copied only the code content without language label',
+        );
+      } finally {
+        if (clipboardDescriptor)
+          Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    }
     check(
       !!preview()?.querySelector('img.markdown-diagram[src^="blob:"]') &&
         !!preview()?.querySelector('pre[data-oryc-diagram]'),

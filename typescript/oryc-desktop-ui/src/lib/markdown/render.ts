@@ -1,7 +1,45 @@
 import MarkdownIt from 'markdown-it';
 import hljs from 'highlight.js/lib/common';
+import awk from 'highlight.js/lib/languages/awk';
+import cmake from 'highlight.js/lib/languages/cmake';
+import dockerfile from 'highlight.js/lib/languages/dockerfile';
+import fortran from 'highlight.js/lib/languages/fortran';
+import glsl from 'highlight.js/lib/languages/glsl';
+import http from 'highlight.js/lib/languages/http';
+import julia from 'highlight.js/lib/languages/julia';
+import latex from 'highlight.js/lib/languages/latex';
+import llvm from 'highlight.js/lib/languages/llvm';
+import matlab from 'highlight.js/lib/languages/matlab';
+import nginx from 'highlight.js/lib/languages/nginx';
+import nix from 'highlight.js/lib/languages/nix';
+import powershell from 'highlight.js/lib/languages/powershell';
+import properties from 'highlight.js/lib/languages/properties';
+import protobuf from 'highlight.js/lib/languages/protobuf';
+import tcl from 'highlight.js/lib/languages/tcl';
 import type { ImageFormat } from '../image/pixels';
 import type { MarkdownOutlineItem } from './find';
+
+hljs.registerLanguage('awk', awk);
+hljs.registerLanguage('cmake', cmake);
+hljs.registerLanguage('dockerfile', dockerfile);
+hljs.registerLanguage('fortran', fortran);
+hljs.registerLanguage('glsl', glsl);
+hljs.registerLanguage('http', http);
+hljs.registerLanguage('julia', julia);
+hljs.registerLanguage('latex', latex);
+hljs.registerLanguage('llvm', llvm);
+hljs.registerLanguage('matlab', matlab);
+hljs.registerLanguage('nginx', nginx);
+hljs.registerLanguage('nix', nix);
+hljs.registerLanguage('powershell', powershell);
+hljs.registerLanguage('properties', properties);
+hljs.registerLanguage('protobuf', protobuf);
+hljs.registerLanguage('tcl', tcl);
+hljs.registerAliases(['cuda', 'cu', 'cuh'], { languageName: 'cpp' });
+hljs.registerAliases(['slurm', 'sbatch', 'zsh'], { languageName: 'bash' });
+hljs.registerAliases(['svelte'], { languageName: 'xml' });
+hljs.registerAliases(['jsonc', 'jsonl'], { languageName: 'json' });
+hljs.registerAliases(['log', 'text', 'txt'], { languageName: 'plaintext' });
 
 const markdown = new MarkdownIt({
   html: false,
@@ -118,7 +156,10 @@ markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {
   if (language === 'mermaid') {
     return `<pre data-oryc-diagram aria-label="Mermaid source"><code>${markdown.utils.escapeHtml(token.content)}</code></pre>\n`;
   }
-  return `<div class="markdown-code"><button type="button" data-oryc-copy>Copy code</button>${renderFence(tokens, index, options, env, renderer)}</div>\n`;
+  const label = language
+    ? `<span class="markdown-code-lang">${markdown.utils.escapeHtml(language)}</span>`
+    : '<span class="markdown-code-lang"></span>';
+  return `<div class="markdown-code"><div class="markdown-code-bar" data-oryc-ui="code-bar">${label}<button type="button" data-oryc-copy>Copy code</button></div>${renderFence(tokens, index, options, env, renderer)}</div>\n`;
 };
 
 export function renderMarkdownDocument(source: string): {

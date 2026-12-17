@@ -724,7 +724,9 @@
   function activate(event: MouseEvent) {
     if (!(event.target instanceof Element)) return;
     const copyButton = event.target.closest('[data-oryc-copy]');
-    const code = copyButton?.parentElement?.querySelector('code')?.textContent;
+    const code = copyButton
+      ?.closest('.markdown-code')
+      ?.querySelector('code')?.textContent;
     if (code !== undefined) {
       void copy(code);
       return;

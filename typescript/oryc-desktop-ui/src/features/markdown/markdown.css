@@ -37,6 +37,11 @@
   color: #111;
 }
 
+::highlight(oryc-code-match) {
+  background-color: rgb(64 196 170 / 0.34);
+  color: inherit;
+}
+
 .markdown-preview,
 .markdown-source {
   width: min(100%, 88ch);
@@ -115,6 +120,10 @@
   overflow: hidden;
 }
 
+.markdown-code[data-oryc-select-mode='1'] {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+
 .markdown-code-bar {
   display: flex;
   align-items: center;
@@ -123,6 +132,12 @@
   padding: 5px 8px 5px 12px;
   background: color-mix(in srgb, var(--panel) 72%, var(--raised));
   border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+.markdown-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .markdown-code-lang {
@@ -143,6 +158,12 @@
 .markdown-code button {
   font-size: 11px;
   padding: 2px 8px;
+}
+
+.markdown-code button[data-oryc-select][aria-pressed='true'] {
+  background: var(--accent-bg);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--text);
 }
 
 .markdown-preview table {
@@ -478,7 +499,8 @@
   }
 
   ::highlight(oryc-find),
-  ::highlight(oryc-find-current) {
+  ::highlight(oryc-find-current),
+  ::highlight(oryc-code-match) {
     background-color: transparent;
     color: inherit;
   }

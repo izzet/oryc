@@ -36,6 +36,14 @@ const BLOCK_TAGS = new Set([
 ]);
 const HIGHLIGHT_ALL = 'oryc-find';
 const HIGHLIGHT_CURRENT = 'oryc-find-current';
+const HIGHLIGHT_CODE_MATCH = 'oryc-code-match';
+const WORD_CHAR = /[A-Za-z0-9_$]/;
+const WORD_ONLY = /^[A-Za-z0-9_$]+$/;
+
+export interface CodeTextIndex {
+  text: string;
+  segments: TextSegment[];
+}
 
 export function extractMarkdownOutline(
   root: HTMLElement | DocumentFragment,
@@ -237,4 +245,160 @@ export function scrollRangeIntoView(
     scrollContainer.clientHeight / 2 +
     rect.height / 2;
   scrollContainer.scrollTop = Math.max(0, targetTop);
+}
+
+export function buildCodeTextIndex(codeEl: HTMLElement): CodeTextIndex {
+  const walker = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
+  const segments: TextSegment[] = [];
+  let text = '';
+  let current: Node | null;
+  while ((current = walker.nextNode())) {
+    const node = current as Text;
+    const content = node.textContent ?? '';
+    if (!content) continue;
+    const start = text.length;
+    const end = start + content.length;
+    segments.push({ node, start, end });
+    text += content;
+  }
+  return { text, segments };
+}
+
+function offsetInSegments(
+  segments: TextSegment[],
+  node: Node,
+  offset: number,
+): number | null {
+  for (const seg of segments) {
+    if (seg.node === node) return seg.start + offset;
+  }
+  const probe = document.createRange();
+  for (const seg of segments) {
+    probe.setStart(seg.node, 0);
+    if (probe.comparePoint(node, offset) <= 0) {
+      return seg.start;
+    }
+  }
+  return segments.length ? segments[segments.length - 1]!.end : null;
+}
+
+export function matchCodeSelection(
+  index: CodeTextIndex,
+  selection: Selection | null,
+  codeEl: HTMLElement,
+  limit = 500,
+): { total: number; others: Range[] } {
+  if (!selection || selection.isCollapsed || !selection.rangeCount) {
+    return { total: 0, others: [] };
+  }
+  const range = selection.getRangeAt(0);
+  if (
+    !codeEl.contains(range.startContainer) ||
+    !codeEl.contains(range.endContainer)
+  ) {
+    return { total: 0, others: [] };
+  }
+  const raw = selection.toString();
+  if (!raw || /[\r\n]/.test(raw)) return { total: 0, others: [] };
+  const needle = raw.trim();
+  if (!needle || needle.length > 120) return { total: 0, others: [] };
+
+  const rawStart = offsetInSegments(
+    index.segments,
+    range.startContainer,
+    range.startOffset,
+  );
+  const rawEnd = offsetInSegments(
+    index.segments,
+    range.endContainer,
+    range.endOffset,
+  );
+  const leadingTrim = raw.indexOf(needle);
+  const selStart = rawStart !== null ? rawStart + Math.max(0, leadingTrim) : -1;
+  const selEnd =
+    selStart >= 0 ? selStart + needle.length : rawEnd !== null ? rawEnd : -1;
+
+  const { text, segments } = index;
+  const isWordSelection =
+    WORD_ONLY.test(needle) &&
+    (selStart <= 0 || !WORD_CHAR.test(text[selStart - 1] ?? '')) &&
+    (selEnd < 0 ||
+      selEnd >= text.length ||
+      !WORD_CHAR.test(text[selEnd] ?? ''));
+
+  const others: Range[] = [];
+  let total = 0;
+  let cursor = 0;
+  let segIndex = 0;
+
+  while (cursor <= text.length - needle.length && others.length < limit) {
+    const matchStart = text.indexOf(needle, cursor);
+    if (matchStart === -1) break;
+    const matchEnd = matchStart + needle.length;
+    cursor = matchStart + Math.max(1, needle.length);
+
+    if (isWordSelection) {
+      if (matchStart > 0 && WORD_CHAR.test(text[matchStart - 1] ?? '')) {
+        continue;
+      }
+      if (matchEnd < text.length && WORD_CHAR.test(text[matchEnd] ?? '')) {
+        continue;
+      }
+    }
+
+    total += 1;
+    if (selStart >= 0 && matchStart < selEnd && matchEnd > selStart) {
+      continue;
+    }
+
+    while (
+      segIndex < segments.length &&
+      segments[segIndex]!.end <= matchStart
+    ) {
+      segIndex += 1;
+    }
+    if (segIndex >= segments.length) break;
+    const startSeg = segments[segIndex]!;
+    if (startSeg.start > matchStart) continue;
+
+    let endSegIndex = segIndex;
+    while (
+      endSegIndex < segments.length &&
+      segments[endSegIndex]!.end < matchEnd
+    ) {
+      endSegIndex += 1;
+    }
+    if (endSegIndex >= segments.length) break;
+
+    const endSeg = segments[endSegIndex]!;
+    const matchRange = document.createRange();
+    matchRange.setStart(startSeg.node, matchStart - startSeg.start);
+    matchRange.setEnd(
+      endSeg.node,
+      Math.min(endSeg.node.length, Math.max(0, matchEnd - endSeg.start)),
+    );
+    others.push(matchRange);
+  }
+
+  return { total, others };
+}
+
+export function clearCodeMatchHighlights(): void {
+  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+  CSS.highlights.delete(HIGHLIGHT_CODE_MATCH);
+}
+
+export function applyCodeMatchHighlights(ranges: Range[]): void {
+  if (
+    typeof CSS === 'undefined' ||
+    !('highlights' in CSS) ||
+    typeof Highlight === 'undefined'
+  ) {
+    return;
+  }
+  if (!ranges.length) {
+    clearCodeMatchHighlights();
+    return;
+  }
+  CSS.highlights.set(HIGHLIGHT_CODE_MATCH, new Highlight(...ranges));
 }

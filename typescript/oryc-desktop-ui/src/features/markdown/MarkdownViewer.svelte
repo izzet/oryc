@@ -298,10 +298,22 @@
   }
   function clearCodeSelectMode() {
     if (selectMode) {
-      delete selectMode.block.dataset.orycSelectMode;
-      selectMode.button.setAttribute('aria-pressed', 'false');
-      selectMode.button.textContent = 'Select';
+      const { block, button } = selectMode;
+      delete block.dataset.orycSelectMode;
+      button.setAttribute('aria-pressed', 'false');
+      button.textContent = 'Select';
       selectMode = undefined;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.rangeCount) {
+        const range = selection.getRangeAt(0);
+        if (
+          block.contains(range.startContainer) ||
+          block.contains(range.endContainer)
+        ) {
+          selection.removeAllRanges();
+        }
+      }
+      selectionDraft = undefined;
     }
     clearCodeMatchHighlights();
   }

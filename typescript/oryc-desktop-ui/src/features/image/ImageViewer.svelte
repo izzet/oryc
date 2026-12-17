@@ -537,7 +537,12 @@
   }
 
   function keyboard(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'p'
+    ) {
       event.preventDefault();
       if (bitmap) void printImage();
       return;
@@ -682,6 +687,7 @@
       <button
         class:pressed={commentsOpen}
         aria-pressed={commentsOpen}
+        title="Comments (Alt+C)"
         onclick={ontogglecomments}
         >{openCommentsCount
           ? `Comments (${openCommentsCount})`

@@ -437,7 +437,21 @@
       event.preventDefault();
       engine?.back();
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'b'
+    ) {
+      event.preventDefault();
+      showOutline = !showOutline;
+    }
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'p'
+    ) {
       event.preventDefault();
       if (count) void printDocument();
     }
@@ -473,7 +487,7 @@
     <button
       class:pressed={showOutline}
       onclick={() => (showOutline = !showOutline)}
-      title="Document outline">☷ <span>Outline</span></button
+      title="Document outline (Ctrl+B)">☷ <span>Outline</span></button
     >
     <button
       class:pressed={showFind}
@@ -544,6 +558,7 @@
     <button
       class:pressed={commentsOpen}
       aria-pressed={commentsOpen}
+      title="Comments (Alt+C)"
       onclick={ontogglecomments}
       >{openCommentsCount
         ? `Comments (${openCommentsCount})`

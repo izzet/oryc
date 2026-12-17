@@ -987,10 +987,22 @@
       void openFind();
     } else if (
       (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'b'
+    ) {
+      event.preventDefault();
+      showOutline = !showOutline;
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
       event.key.toLowerCase() === 'p'
     ) {
       event.preventDefault();
-      if (display) void printDocument();
+      if (display) {
+        if (event.shiftKey) void exportPdf();
+        else void printDocument();
+      }
     } else if (
       (event.ctrlKey || event.metaKey) &&
       (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd')
@@ -1106,7 +1118,7 @@
       class:pressed={showOutline}
       aria-pressed={showOutline}
       onclick={() => (showOutline = !showOutline)}
-      title="Document outline">☷ <span>Outline</span></button
+      title="Document outline (Ctrl+B)">☷ <span>Outline</span></button
     >
     <button
       class:pressed={showFind}
@@ -1174,7 +1186,7 @@
     {/if}
     <button
       disabled={!display || exportingPdf}
-      title="Export rendered document to PDF"
+      title="Export rendered document to PDF (Ctrl+Shift+P)"
       onclick={() => void exportPdf()}
       >{exportingPdf ? 'Exporting…' : 'Export PDF'}</button
     >
@@ -1186,6 +1198,7 @@
     <button
       class:pressed={commentsOpen}
       aria-pressed={commentsOpen}
+      title="Comments (Alt+C)"
       onclick={ontogglecomments}
       >{openCommentsCount
         ? `Comments (${openCommentsCount})`

@@ -2232,6 +2232,35 @@ export async function verify(plan: Plan) {
         !document.querySelector('.comment-selection-pill'),
         'Code block Select mode suppresses the Add comment pill inside the active block',
       );
+      selectButton.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true }),
+      );
+      selectButton.click();
+      await until(
+        () =>
+          selectButton.getAttribute('aria-pressed') === 'false' &&
+          selectButton.textContent?.trim() === 'Select' &&
+          !CSS.highlights.has('oryc-code-match') &&
+          window.getSelection()?.isCollapsed !== false,
+        'Toggling Select off cleared the selection and highlights',
+      );
+      await wait(80);
+      check(
+        !document.querySelector('.comment-selection-pill'),
+        'Toggling Select off clears the selection without showing the Add comment pill',
+      );
+      selectButton.click();
+      await until(
+        () => selectButton.getAttribute('aria-pressed') === 'true',
+        'Re-enabled Select mode for Escape check',
+      );
+      sel?.removeAllRanges();
+      sel?.addRange(tokenRange);
+      document.dispatchEvent(new Event('selectionchange'));
+      await until(
+        () => CSS.highlights.get('oryc-code-match')?.size === 1,
+        'Highlighted repeat before Escape',
+      );
       window.dispatchEvent(
         new KeyboardEvent('keydown', {
           key: 'Escape',
@@ -2243,10 +2272,10 @@ export async function verify(plan: Plan) {
         () =>
           selectButton.getAttribute('aria-pressed') === 'false' &&
           selectButton.textContent?.trim() === 'Select' &&
-          !CSS.highlights.has('oryc-code-match'),
-        'Escape exited code block Select mode and cleared highlights',
+          !CSS.highlights.has('oryc-code-match') &&
+          window.getSelection()?.isCollapsed !== false,
+        'Escape exited code block Select mode and cleared selection and highlights',
       );
-      sel?.removeAllRanges();
       check(
         true,
         'Code block Select button toggles whole-word occurrence highlighting cleanly',

@@ -175,7 +175,7 @@ export async function verify(plan: Plan) {
       'Continuous pages fill the reading width with a small gap and no borders or shadows',
     );
     const outlineToggle = document.querySelector<HTMLButtonElement>(
-      'button[title="Document outline"]',
+      'button[title="Document outline (Ctrl+B)"]',
     )!;
     const fullWidth = firstPage.getBoundingClientRect().width;
     outlineToggle.click();
@@ -196,6 +196,31 @@ export async function verify(plan: Plan) {
       'fit width with outline closed',
     );
     check(true, 'Fit width follows reading-area resizing');
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'b',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () => !!document.querySelector('.reader .outline'),
+      'Ctrl+B opened PDF outline',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'b',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () => !document.querySelector('.reader .outline'),
+      'Ctrl+B closed PDF outline',
+    );
+    check(true, 'Ctrl+B toggles the PDF outline sidebar');
     const pdfPrintButton = document.querySelector<HTMLButtonElement>(
       '.reader .toolbar button[title="Print document (Ctrl+P)"]',
     );
@@ -894,11 +919,30 @@ export async function verify(plan: Plan) {
           '.pdf-scroller:not(.staged) .page[data-page-number="1"] .pdf-comment-highlight',
         ) &&
         document.querySelector('.pdf-comment-badge')?.textContent?.trim() ===
-          'c1' &&
-        !!document.querySelector('.comments-panel [data-comment-card="c1"]'),
-      'PDF box comment highlight and card',
+          'c1',
+      'PDF box comment highlight created quietly',
     );
-    check(true, 'PDF box-drag creates an overlay highlight and thread card');
+    check(
+      !document.querySelector('.comments-panel'),
+      'Posting a comment keeps the Comments sidebar closed by default',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () =>
+        !!document.querySelector('.comments-panel [data-comment-card="c1"]'),
+      'Alt+C opened Comments sidebar with thread card',
+    );
+    check(
+      true,
+      'PDF box-drag creates an overlay highlight and Alt+C opens the Comments sidebar',
+    );
     Array.from(
       document.querySelectorAll<HTMLButtonElement>(
         '.comments-panel [data-comment-card="c1"] .comment-card-actions button',
@@ -910,9 +954,18 @@ export async function verify(plan: Plan) {
       () => !document.querySelector('[data-comment-card="c1"]'),
       'deleted PDF comment',
     );
-    document
-      .querySelector<HTMLButtonElement>('[aria-label="Close comments panel"]')!
-      .click();
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () => !document.querySelector('.comments-panel'),
+      'Alt+C closed Comments sidebar',
+    );
     input('Page number', '5');
     await wait(900);
     await invoke('close_document', { id });
@@ -1877,6 +1930,23 @@ export async function verify(plan: Plan) {
           ?.textContent?.includes('Comments (1)') === true,
       'image comment created and overlay shown',
     );
+    check(
+      !document.querySelector('.comments-panel'),
+      'Image comment posting keeps Comments sidebar closed by default',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () =>
+        !!document.querySelector('.comments-panel [data-comment-card="c1"]'),
+      'Alt+C opened image Comments sidebar',
+    );
     const originalImage = (await state()).document!.confirmed;
     await invoke('test_step', { action: 'image_invalid', report: null });
     await until(
@@ -2274,7 +2344,7 @@ export async function verify(plan: Plan) {
       'Markdown zoom works via toolbar buttons, Ctrl+/-, Ctrl+0, and Ctrl+wheel, and persists per document',
     );
     const mdOutlineButton = document.querySelector<HTMLButtonElement>(
-      '.markdown-viewer .toolbar button[title="Document outline"]',
+      '.markdown-viewer .toolbar button[title="Document outline (Ctrl+B)"]',
     )!;
     mdOutlineButton.click();
     await until(
@@ -2289,12 +2359,22 @@ export async function verify(plan: Plan) {
     document
       .querySelector<HTMLButtonElement>('.markdown-viewer .outline button')!
       .click();
-    mdOutlineButton.click();
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'b',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await until(
       () => !document.querySelector('.markdown-viewer .outline'),
-      'Markdown outline closed',
+      'Ctrl+B closed Markdown outline',
     );
-    check(true, 'Markdown outline toggles and navigates headings');
+    check(
+      true,
+      'Markdown outline toggles (including Ctrl+B) and navigates headings',
+    );
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'f',
@@ -2424,6 +2504,10 @@ export async function verify(plan: Plan) {
         )?.textContent === 'Local report',
       'Markdown heading selection quote highlight mark',
     );
+    check(
+      !document.querySelector('.comments-panel'),
+      'Markdown comment posting keeps Comments sidebar closed by default',
+    );
     const cellNode = preview()?.querySelector('td')?.firstChild;
     if (!cellNode) throw new Error('Missing Markdown table cell text');
     const textRange = document.createRange();
@@ -2449,6 +2533,23 @@ export async function verify(plan: Plan) {
           'mark.oryc-comment-quote[data-comment-id="c3"]',
         )?.textContent === 'PNG',
       'Markdown quote highlight mark',
+    );
+    check(
+      !document.querySelector('.comments-panel'),
+      'Markdown quote comment posting also keeps Comments sidebar closed',
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await until(
+      () =>
+        !!document.querySelector('.comments-panel [data-comment-card="c3"]'),
+      'Alt+C opened Markdown Comments sidebar',
     );
     check(
       true,

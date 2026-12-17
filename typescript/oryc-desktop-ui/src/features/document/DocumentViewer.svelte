@@ -79,12 +79,24 @@
     try {
       const created = await addComment(doc.id, draft.anchor, body);
       draft = undefined;
-      commentsOpen = true;
       selectedCommentId = created.id;
     } catch (error) {
       composerError = String(error);
     } finally {
       submitting = false;
+    }
+  }
+  function keyboard(event: KeyboardEvent) {
+    if (draft || fullscreen) return;
+    if (
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'c'
+    ) {
+      event.preventDefault();
+      commentsOpen = !commentsOpen;
     }
   }
   async function handleSelectFromPanel(comment: Comment) {
@@ -125,6 +137,7 @@
   }
 </script>
 
+<svelte:window onkeydown={keyboard} />
 <div class="document-stage">
   <div class="document-main">
     {#if doc.format === 'pdf'}

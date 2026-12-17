@@ -56,6 +56,7 @@ writeFileSync(
     '',
     '```js',
     'const result = 42;',
+    'const resultCount = result + 1;',
     '```',
     '',
     '```cmake',

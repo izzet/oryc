@@ -159,7 +159,7 @@ markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {
   const label = language
     ? `<span class="markdown-code-lang">${markdown.utils.escapeHtml(language)}</span>`
     : '<span class="markdown-code-lang"></span>';
-  return `<div class="markdown-code"><div class="markdown-code-bar" data-oryc-ui="code-bar">${label}<button type="button" data-oryc-copy>Copy code</button></div>${renderFence(tokens, index, options, env, renderer)}</div>\n`;
+  return `<div class="markdown-code"><div class="markdown-code-bar" data-oryc-ui="code-bar">${label}<div class="markdown-code-actions"><button type="button" data-oryc-select aria-pressed="false" title="Highlight matching occurrences on selection (disables comment popover in this block)">Select</button><button type="button" data-oryc-copy>Copy code</button></div></div>${renderFence(tokens, index, options, env, renderer)}</div>\n`;
 };
 
 export function renderMarkdownDocument(source: string): {

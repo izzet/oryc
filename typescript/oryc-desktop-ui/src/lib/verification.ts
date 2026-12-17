@@ -2175,7 +2175,9 @@ export async function verify(plan: Plan) {
           .querySelector<HTMLButtonElement>('button[data-oryc-copy]')!
           .click();
         await until(
-          () => copiedCode === 'const result = 42;\n',
+          () =>
+            copiedCode ===
+            'const result = 42;\nconst resultCount = result + 1;\n',
           'Copy code copied only the code content without language label',
         );
       } finally {
@@ -2183,6 +2185,72 @@ export async function verify(plan: Plan) {
           Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
         else Reflect.deleteProperty(navigator, 'clipboard');
       }
+    }
+    {
+      const selectButton = codeBlocks[0]!.querySelector<HTMLButtonElement>(
+        'button[data-oryc-select]',
+      )!;
+      selectButton.click();
+      await until(
+        () =>
+          selectButton.getAttribute('aria-pressed') === 'true' &&
+          codeBlocks[0]!.dataset.orycSelectMode === '1',
+        'Code block Select mode enabled',
+      );
+      const codeEl = codeBlocks[0]!.querySelector<HTMLElement>('code')!;
+      const walker = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
+      let tokenNode: Text | undefined;
+      let tokenOffset = -1;
+      let current: Node | null;
+      while ((current = walker.nextNode())) {
+        const idx = (current.textContent ?? '').indexOf('result');
+        if (idx !== -1) {
+          tokenNode = current as Text;
+          tokenOffset = idx;
+          break;
+        }
+      }
+      if (!tokenNode) throw new Error('Missing result token in JS code block');
+      const tokenRange = document.createRange();
+      tokenRange.setStart(tokenNode, tokenOffset);
+      tokenRange.setEnd(tokenNode, tokenOffset + 'result'.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(tokenRange);
+      document.dispatchEvent(new Event('selectionchange'));
+      preview()!.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true }),
+      );
+      await until(
+        () =>
+          selectButton.textContent?.trim() === 'Select (2)' &&
+          CSS.highlights.get('oryc-code-match')?.size === 1,
+        'Code block Select mode highlighted whole-word repeat without matching resultCount',
+      );
+      await wait(80);
+      check(
+        !document.querySelector('.comment-selection-pill'),
+        'Code block Select mode suppresses the Add comment pill inside the active block',
+      );
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await until(
+        () =>
+          selectButton.getAttribute('aria-pressed') === 'false' &&
+          selectButton.textContent?.trim() === 'Select' &&
+          !CSS.highlights.has('oryc-code-match'),
+        'Escape exited code block Select mode and cleared highlights',
+      );
+      sel?.removeAllRanges();
+      check(
+        true,
+        'Code block Select button toggles whole-word occurrence highlighting cleanly',
+      );
     }
     check(
       !!preview()?.querySelector('img.markdown-diagram[src^="blob:"]') &&

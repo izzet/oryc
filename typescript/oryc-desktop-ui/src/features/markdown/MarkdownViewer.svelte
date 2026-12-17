@@ -18,12 +18,17 @@
     type MarkdownSelectionDraft,
   } from '../../lib/markdown/comments';
   import {
+    applyCodeMatchHighlights,
     applyFindHighlights,
+    buildCodeTextIndex,
     buildFindIndex,
+    clearCodeMatchHighlights,
     clearFindHighlights,
+    matchCodeSelection,
     scrollRangeIntoView,
     searchFindIndex,
     updateActiveFindHighlight,
+    type CodeTextIndex,
     type FindTextIndex,
     type MarkdownOutlineItem,
   } from '../../lib/markdown/find';
@@ -101,6 +106,12 @@
   let exportingPdf = $state(false);
   let exportedPdf = $state(false);
   let selectionDraft = $state<MarkdownSelectionDraft>();
+  let selectMode = $state<{
+    block: HTMLElement;
+    button: HTMLButtonElement;
+    code: HTMLElement;
+    index: CodeTextIndex;
+  }>();
   const diagramSources = new SvelteMap<string, string>();
   const diagramDataUrls = new SvelteMap<string, string>();
   let expanded = $state<{
@@ -285,14 +296,63 @@
   function headingElement(title: string) {
     return article && findHeadingElement(article, title);
   }
+  function clearCodeSelectMode() {
+    if (selectMode) {
+      delete selectMode.block.dataset.orycSelectMode;
+      selectMode.button.setAttribute('aria-pressed', 'false');
+      selectMode.button.textContent = 'Select';
+      selectMode = undefined;
+    }
+    clearCodeMatchHighlights();
+  }
+  function updateCodeMatchHighlights() {
+    if (!selectMode) return;
+    const { total, others } = matchCodeSelection(
+      selectMode.index,
+      window.getSelection(),
+      selectMode.code,
+    );
+    applyCodeMatchHighlights(others);
+    selectMode.button.textContent = total > 1 ? `Select (${total})` : 'Select';
+  }
+  function toggleCodeSelectMode(button: HTMLButtonElement) {
+    const block = button.closest<HTMLElement>('.markdown-code');
+    const code = block?.querySelector<HTMLElement>('code');
+    if (!block || !code) return;
+    if (selectMode?.block === block) {
+      clearCodeSelectMode();
+      return;
+    }
+    clearCodeSelectMode();
+    block.dataset.orycSelectMode = '1';
+    button.setAttribute('aria-pressed', 'true');
+    selectMode = {
+      block,
+      button,
+      code,
+      index: buildCodeTextIndex(code),
+    };
+    selectionDraft = undefined;
+    updateCodeMatchHighlights();
+  }
   function updateSelectionPill() {
     if (source || !article || !scroll) {
       selectionDraft = undefined;
       return;
     }
+    const selection = window.getSelection();
+    if (selectMode && selection && selection.rangeCount) {
+      const range = selection.getRangeAt(0);
+      if (
+        selectMode.block.contains(range.startContainer) ||
+        selectMode.block.contains(range.endContainer)
+      ) {
+        selectionDraft = undefined;
+        return;
+      }
+    }
     selectionDraft =
-      markdownSelectionFromDom(window.getSelection(), article, scroll) ??
-      undefined;
+      markdownSelectionFromDom(selection, article, scroll) ?? undefined;
   }
   function triggerSelectionComment() {
     if (!selectionDraft) return;
@@ -723,6 +783,15 @@
 
   function activate(event: MouseEvent) {
     if (!(event.target instanceof Element)) return;
+    const selectButton = event.target.closest<HTMLButtonElement>(
+      'button[data-oryc-select]',
+    );
+    if (selectButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleCodeSelectMode(selectButton);
+      return;
+    }
     const copyButton = event.target.closest('[data-oryc-copy]');
     const code = copyButton
       ?.closest('.markdown-code')
@@ -1025,10 +1094,31 @@
     ) {
       event.preventDefault();
       if (display) void changeZoom(1);
-    } else if (event.key === 'Escape' && showFind) {
-      closeFind();
+    } else if (event.key === 'Escape') {
+      if (showFind) closeFind();
+      else if (selectMode) clearCodeSelectMode();
     }
   }
+
+  $effect(() => {
+    const mode = selectMode;
+    const inSource = source;
+    const target = article;
+    const commentsSig = commentsStructureKey;
+    if (!mode || inSource || !target || !target.contains(mode.block)) {
+      untrack(() => clearCodeSelectMode());
+      return;
+    }
+    if (commentsSig) {
+      mode.index = buildCodeTextIndex(mode.code);
+      untrack(() => updateCodeMatchHighlights());
+    }
+    const onSelectionChange = () => updateCodeMatchHighlights();
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  });
 
   $effect(() => {
     const scroller = scroll;
@@ -1103,6 +1193,7 @@
     active = false;
     clearTimeout(findTimer);
     clearFindHighlights();
+    clearCodeSelectMode();
     diagramSources.clear();
     diagramDataUrls.clear();
     if (fullscreen) void onfullscreen(false);

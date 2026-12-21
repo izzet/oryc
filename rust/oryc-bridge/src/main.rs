@@ -576,28 +576,41 @@ mod windows_daemon {
                 (bridge::classify_ssh_failure(&detail), detail)
             })?;
 
-        if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
-            // Try non-interactive master setup once for key-auth WSL hosts;
-            // password/MFA hosts fail with Permission denied -> auth_needed.
-            let mut master = wsl_ssh_cmd(distro);
-            master
-                .args([
-                    "-M",
-                    "-N",
-                    "-f",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    "ConnectTimeout=10",
-                ])
-                .args(wsl_control.ssh_mux_args(true))
-                .arg(&spec.ssh_target);
-            run_wsl_ssh_output(spec, master)?;
-            if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
-                return Err((
-                    SshFailureKind::Transient,
-                    "WSL SSH ControlMaster did not stay active".into(),
-                ));
+        match bridge::check_wsl_control_master(distro, &wsl_control, &spec.ssh_target, true) {
+            Ok(bridge::WslControlMasterState::Active) => {}
+            Ok(state) => {
+                if let bridge::WslControlMasterState::StaleSocketRemoved(path) = state {
+                    log_line(&format!(
+                        "[oryc-bridge] Removed stale WSL SSH control socket for {}: {path}",
+                        spec.alias
+                    ));
+                }
+                // Try non-interactive master setup once for key-auth WSL hosts;
+                // password/MFA hosts fail with Permission denied -> auth_needed.
+                let mut master = wsl_ssh_cmd(distro);
+                master
+                    .args([
+                        "-M",
+                        "-N",
+                        "-f",
+                        "-o",
+                        "BatchMode=yes",
+                        "-o",
+                        "ConnectTimeout=10",
+                    ])
+                    .args(wsl_control.ssh_mux_args(true))
+                    .arg(&spec.ssh_target);
+                run_wsl_ssh_output(spec, master)?;
+                if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
+                    return Err((
+                        SshFailureKind::Transient,
+                        "WSL SSH ControlMaster did not stay active".into(),
+                    ));
+                }
+            }
+            Err(error) => {
+                let detail = format!("{error:#}");
+                return Err((bridge::classify_ssh_failure(&detail), detail));
             }
         }
 

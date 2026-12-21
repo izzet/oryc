@@ -401,6 +401,91 @@ fn ensure_wsl_ssh_ready_internal(
     Ok(options)
 }
 
+pub fn parse_stale_control_socket_path(stderr: &str) -> Option<String> {
+    for line in stderr.lines() {
+        let Some(rest) = line.trim().strip_prefix("Control socket connect(") else {
+            continue;
+        };
+        let Some((path, reason)) = rest.rsplit_once("): ") else {
+            continue;
+        };
+        let reason_lower = reason.trim().to_ascii_lowercase();
+        let is_stale = reason_lower.contains("connection refused")
+            || reason_lower.contains("connection reset");
+        if is_stale && path.starts_with('/') && !path.contains('\0') {
+            return Some(path.to_owned());
+        }
+    }
+    None
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WslControlMasterState {
+    Active,
+    Inactive,
+    StaleSocketRemoved(String),
+}
+
+#[cfg(windows)]
+fn cleanup_wsl_stale_control_socket(distro: Option<&str>, socket_path: &str) -> Result<bool> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let status = Command::new("wsl.exe")
+        .env("WSL_UTF8", "1")
+        .args(wsl_exec_prefix(distro))
+        .args([
+            "sh",
+            "-c",
+            "if [ -S \"$1\" ]; then rm -f -- \"$1\"; exit 0; fi; exit 1",
+            "oryc",
+            socket_path,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x08000000)
+        .status()
+        .context("Failed to remove stale WSL SSH control socket")?;
+    Ok(status.success())
+}
+
+#[cfg(windows)]
+pub fn check_wsl_control_master(
+    distro: Option<&str>,
+    control: &WslControlOptions,
+    host: &str,
+    cleanup_stale: bool,
+) -> Result<WslControlMasterState> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let output = Command::new("wsl.exe")
+        .env("WSL_UTF8", "1")
+        .args(wsl_exec_prefix(distro))
+        .args(["env", "LC_ALL=C", "ssh", "-O", "check"])
+        .args(control.check_args())
+        .arg(host)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(0x08000000)
+        .output()
+        .context("Failed to check WSL SSH ControlMaster status")?;
+    if output.status.success() {
+        return Ok(WslControlMasterState::Active);
+    }
+    if cleanup_stale {
+        let stderr = decode_wsl_output(&output.stderr);
+        if let Some(socket_path) = parse_stale_control_socket_path(&stderr)
+            && cleanup_wsl_stale_control_socket(distro, &socket_path).unwrap_or(false)
+        {
+            return Ok(WslControlMasterState::StaleSocketRemoved(socket_path));
+        }
+    }
+    Ok(WslControlMasterState::Inactive)
+}
+
 #[cfg(windows)]
 pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
     ensure_wsl_ssh_ready_internal(distro, None).map(|_| ())
@@ -1136,6 +1221,44 @@ mod tests {
                 "-o",
                 "TCPKeepAlive=yes",
             ]
+        );
+    }
+
+    #[test]
+    fn parses_stale_control_socket_paths_from_ssh_check_stderr() {
+        assert_eq!(
+            parse_stale_control_socket_path(
+                "Control socket connect(/home/izzet/.ssh/cm-43af9414882c0d659a50ba7dfc8396b8fcb8a857): Connection refused\n"
+            ),
+            Some("/home/izzet/.ssh/cm-43af9414882c0d659a50ba7dfc8396b8fcb8a857".into())
+        );
+        assert_eq!(
+            parse_stale_control_socket_path(
+                "Control socket connect(/home/user/.oryc/ssh-cm-abc): Connection reset by peer"
+            ),
+            Some("/home/user/.oryc/ssh-cm-abc".into())
+        );
+        assert_eq!(
+            parse_stale_control_socket_path(
+                "Control socket connect(/home/user/.ssh/cm-123): No such file or directory"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_stale_control_socket_path(
+                "Control socket connect(/home/user/.ssh/cm-123): Permission denied"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_stale_control_socket_path(
+                "Control socket connect(relative/path): Connection refused"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_stale_control_socket_path("Master running (pid=12345)"),
+            None
         );
     }
 }

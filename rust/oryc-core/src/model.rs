@@ -278,6 +278,28 @@ pub struct Challenge {
     pub prompts: Vec<Prompt>,
 }
 
+#[derive(Clone, Serialize)]
+pub struct RemoteEntry {
+    pub name: String,
+    pub path: String,
+    pub directory: bool,
+    pub size: Option<u64>,
+}
+#[derive(Clone, Serialize)]
+pub struct Browser {
+    pub id: String,
+    pub host: String,
+    pub path: String,
+}
+#[derive(Clone, Serialize)]
+pub struct State {
+    pub document: Option<DocumentInfo>,
+    pub challenges: Vec<Challenge>,
+    pub recents: Vec<Recent>,
+    pub settings: Settings,
+    pub warning: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,25 +347,4 @@ mod tests {
         .sanitize();
         assert_eq!(sanitized_nan.markdown.unwrap().zoom, 1.0);
     }
-}
-#[derive(Clone, Serialize)]
-pub struct RemoteEntry {
-    pub name: String,
-    pub path: String,
-    pub directory: bool,
-    pub size: Option<u64>,
-}
-#[derive(Clone, Serialize)]
-pub struct Browser {
-    pub id: String,
-    pub host: String,
-    pub path: String,
-}
-#[derive(Clone, Serialize)]
-pub struct State {
-    pub document: Option<DocumentInfo>,
-    pub challenges: Vec<Challenge>,
-    pub recents: Vec<Recent>,
-    pub settings: Settings,
-    pub warning: Option<String>,
 }

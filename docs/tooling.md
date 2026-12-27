@@ -1,7 +1,7 @@
 # Development tooling and CI
 
 Use Node 24 (also recorded in `.node-version`), pnpm 10.19.0 from `packageManager`,
-and Rust stable with the Rustfmt/Clippy components in `rust-toolchain.toml`.
+and the Rust version and Rustfmt/Clippy components pinned in `rust-toolchain.toml`.
 Commit the root Cargo and pnpm lockfiles. Installs in CI use frozen lockfiles;
 generated lockfiles are not rewritten by Prettier.
 

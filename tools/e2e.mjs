@@ -445,7 +445,7 @@ try {
     cli('bridge', 'add', 'wsl-missing', '--wsl', 'NoSuchDistro');
     let missingDistroErr = '';
     try {
-      cli('bridge', 'auth', 'wsl-missing');
+      cli('bridge', 'reconnect', 'wsl-missing');
     } catch (error) {
       missingDistroErr = String(error);
     }

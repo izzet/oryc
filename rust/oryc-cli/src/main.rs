@@ -24,7 +24,7 @@ fn usage_text() -> &'static str {
      \x20      oryc export (--id ID | LOCAL_FILE | HOST_ALIAS:/absolute/path) [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
      \x20      oryc export --remote HOST_ALIAS /absolute/path [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
      \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
-     \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | auth HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)\n\
+     \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | reconnect HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)\n\
      \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
      \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
      \x20      oryc --version\n\n\
@@ -265,9 +265,12 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
             };
             let detail = if host.state == "auth_needed" {
                 if host.detail.is_empty() {
-                    format!(" — run `oryc bridge auth {}`", host.alias)
+                    format!(" — run `oryc bridge reconnect {}`", host.alias)
                 } else {
-                    format!(" — {}; run `oryc bridge auth {}`", host.detail, host.alias)
+                    format!(
+                        " — {}; run `oryc bridge reconnect {}`",
+                        host.detail, host.alias
+                    )
                 }
             } else if host.detail.is_empty() {
                 String::new()
@@ -477,24 +480,26 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 );
             }
         }
-        [sub, rest @ ..] if sub == "auth" => {
-            let (host, parsed_transport, wsl_explicit) = parse_bridge_host_args(rest)
-                .map_err(|_| anyhow::anyhow!("Usage: oryc bridge auth HOST [--wsl [DISTRO]]"))?;
+        [sub, rest @ ..] if sub == "reconnect" => {
+            let (host, parsed_transport, wsl_explicit) =
+                parse_bridge_host_args(rest).map_err(|_| {
+                    anyhow::anyhow!("Usage: oryc bridge reconnect HOST [--wsl [DISTRO]]")
+                })?;
             let config = bridge::load_hosts(&home_dir)?;
-            let distro = if wsl_explicit {
-                parsed_transport.distro().map(str::to_owned)
+            let wsl_distro = if wsl_explicit {
+                Some(parsed_transport.distro().map(str::to_owned))
             } else if let Some(configured) = config.wsl_distro(&host) {
-                configured.map(str::to_owned)
+                Some(configured.map(str::to_owned))
             } else if config.entry(&host).is_some() {
-                bail!(
-                    "Host '{host}' uses standard ssh.exe transport. Re-add with `oryc bridge add {host} --wsl` to use persistent WSL ControlMaster authentication."
-                );
+                None
             } else {
                 bail!(
-                    "Host '{host}' is not configured for WSL. Add it first with `oryc bridge add {host} --wsl`."
+                    "Host '{host}' is not configured in Oryc bridge. Add it first with `oryc bridge add {host}` (or `oryc bridge add {host} --wsl`)."
                 );
             };
-            authenticate_wsl_host(&host, distro.as_deref())?;
+            if let Some(distro) = wsl_distro {
+                authenticate_wsl_host(&host, distro.as_deref())?;
+            }
             let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
             ensure!(resp.ok, "{}", resp.error);
@@ -553,7 +558,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             println!("Herdr machine sync: {mode}.");
         }
         _ => bail!(
-            "Usage: oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | auth HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)"
+            "Usage: oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | reconnect HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)"
         ),
     }
     Ok(())

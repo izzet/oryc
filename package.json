@@ -24,9 +24,11 @@
     "test": "cargo test -p oryc-core --locked",
     "test:citations": "node tools/citations.test.mjs",
     "test:comments": "node tools/comments.test.mjs",
+    "tokens:check": "node tools/generate-design-tokens.mjs --check",
+    "tokens:generate": "node tools/generate-design-tokens.mjs",
     "ui:build": "pnpm --filter @oryc/desktop-ui build",
     "ui:dev": "pnpm --filter @oryc/desktop-ui dev",
-    "validate": "pnpm format:check && pnpm lint && pnpm syncpack:check && pnpm knip && pnpm cargo:order && pnpm version:check && pnpm check && pnpm test:citations && pnpm test:comments && pnpm rust:fmt && pnpm test",
+    "validate": "pnpm format:check && pnpm lint && pnpm syncpack:check && pnpm knip && pnpm cargo:order && pnpm version:check && pnpm tokens:check && pnpm check && pnpm test:citations && pnpm test:comments && pnpm rust:fmt && pnpm test",
     "version:check": "node tools/check-versions.mjs",
     "website:build": "pnpm --filter @oryc/website build",
     "website:dev": "pnpm --filter @oryc/website dev"

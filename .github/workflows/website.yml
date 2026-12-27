@@ -7,6 +7,7 @@ on:
       - typescript/website/**
       - docs/**
       - brand/**
+      - design-tokens.json
       - .github/workflows/website.yml
   workflow_dispatch:
 

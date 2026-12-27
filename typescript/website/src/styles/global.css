@@ -1,32 +1,11 @@
+@import './tokens.css';
+
 :root {
-  --moss: #233b36;
-  --pit: #121a18;
-  --bone: #f6efde;
-  --mint: #82d9c4;
-
-  --ground: #fcfaf3;
-  --text: #1b2a26;
-  --muted: #53625c;
-  --line: #dad2be;
-  --tint: #f3ecdb;
-  --link: #11705d;
-
   --fold: 4.5rem;
   --display: 'Chakra Petch', 'Segoe UI', sans-serif;
   --body: 'Inter Variable', 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #121a18;
-    --text: #f6efde;
-    --muted: #a7b5ae;
-    --line: #2e3f39;
-    --tint: #1d2a26;
-    --link: #82d9c4;
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -84,13 +63,8 @@ pre {
   padding: 1rem 1.25rem;
   overflow-x: auto;
   color: var(--bone);
-  background: var(--pit) !important;
+  background: var(--code-ground) !important;
   line-height: 1.7;
-}
-@media (prefers-color-scheme: dark) {
-  pre {
-    background: #0b1110 !important;
-  }
 }
 pre code {
   font-size: inherit;
@@ -187,11 +161,11 @@ pre code {
   );
 }
 .button:hover {
-  background: #fff;
+  background: var(--white);
 }
 .button:focus-visible {
   outline-offset: -5px;
-  outline-color: #147c68;
+  outline-color: var(--teal);
 }
 
 .platforms {
@@ -220,7 +194,7 @@ pre code {
   max-width: none;
 }
 .terminal .host {
-  color: #a7b5ae;
+  color: var(--muted-on-dark);
 }
 .terminal .result {
   color: var(--mint);
@@ -236,13 +210,13 @@ pre code {
   cursor: pointer;
 }
 .terminal button:hover {
-  background: #a3e6d5;
+  background: var(--mint-hover);
 }
 .terminal button:focus-visible {
   outline-color: var(--bone);
 }
 .terminal button:disabled {
-  color: #a7b5ae;
+  color: var(--muted-on-dark);
   background: var(--moss);
   cursor: progress;
 }

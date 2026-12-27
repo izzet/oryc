@@ -174,7 +174,3 @@ export function renderMarkdownDocument(source: string): {
   });
   return { html, headings: outline };
 }
-
-export function renderMarkdown(source: string) {
-  return renderMarkdownDocument(source).html;
-}

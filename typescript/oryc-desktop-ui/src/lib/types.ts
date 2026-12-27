@@ -32,13 +32,6 @@ export interface View {
   image?: ImageView;
   markdown?: MarkdownView;
 }
-export const defaultView = (): View => ({
-  page: 1,
-  fraction: 0,
-  zoom: 'page-width',
-  rotation: 0,
-  color: 'original',
-});
 export type DocumentStatus =
   | 'opening'
   | 'connecting'

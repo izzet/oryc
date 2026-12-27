@@ -1,5 +1,3 @@
-import { articleHeadings, headingTitle } from './comments';
-
 export interface MarkdownOutlineItem {
   id: string;
   title: string;
@@ -43,24 +41,6 @@ const WORD_ONLY = /^[A-Za-z0-9_$]+$/;
 export interface CodeTextIndex {
   text: string;
   segments: TextSegment[];
-}
-
-export function extractMarkdownOutline(
-  root: HTMLElement | DocumentFragment,
-): MarkdownOutlineItem[] {
-  const headings = articleHeadings(root);
-  const items: MarkdownOutlineItem[] = [];
-  for (const [index, heading] of headings.entries()) {
-    const title = headingTitle(heading);
-    if (!title) continue;
-    items.push({
-      id: heading.id,
-      title,
-      level: Number(heading.tagName.slice(1)) || 1,
-      index,
-    });
-  }
-  return items;
 }
 
 function isIgnoredUiElement(element: Element): boolean {
@@ -174,15 +154,6 @@ export function searchFindIndex(
   }
 
   return ranges;
-}
-
-export function collectFindRanges(
-  container: HTMLElement,
-  rawQuery: string,
-  limit = 2000,
-): Range[] {
-  if (!rawQuery) return [];
-  return searchFindIndex(buildFindIndex(container), rawQuery, limit);
 }
 
 export function clearFindHighlights(): void {

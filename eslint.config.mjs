@@ -14,8 +14,6 @@ export default defineConfig([
     '**/gen/**',
     '**/.astro/**',
     '.verification/**',
-    'tools/ssh-verify/**',
-    'tools/viewer-verify/**',
   ]),
   js.configs.recommended,
   ts.configs.recommended,

@@ -12,6 +12,8 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm format`                             | Apply Prettier to supported source, config, and documentation files                                  |
 | `pnpm format:check`                       | Check formatting without changing files                                                              |
 | `pnpm lint` / `pnpm lint:fix`             | ESLint for production Svelte/TypeScript and Node helpers                                             |
+| `pnpm syncpack:check`                     | Check that `package.json` files are sorted and agree on versions                                     |
+| `pnpm knip`                               | Find unused files, dependencies and exports                                                          |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |
@@ -21,11 +23,6 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm build`                              | Build the desktop app, command line and embedded frontend                                            |
 | `pnpm rust:lint`                          | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |
 | `pnpm e2e`                                | Build and exercise the actual WebView2 app with local fixture PDFs                                   |
-
-The original standalone feasibility harnesses remain archived under
-`tools/ssh-verify` and `tools/viewer-verify`. Production ESLint/Clippy checks do not
-claim to lint those independent projects; their frontend text files still follow
-Prettier. Python fixture utilities are exercised by the Windows GUI test path.
 
 `.editorconfig` and `.gitattributes` establish UTF-8, LF line endings, and normal
 indentation across platforms. Executables, generated PDF.js assets, build outputs,

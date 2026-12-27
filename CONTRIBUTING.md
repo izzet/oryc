@@ -13,7 +13,7 @@ Report security problems [privately](SECURITY.md), not in an issue.
 
 ## Set up
 
-You need Rust, Node.js 24, pnpm 10 and [just](https://just.systems). On Windows, also
+You need Rust, Node.js 24 and pnpm 10. On Windows, also
 install the Rust MSVC toolchain, the Visual Studio C++ build tools and WebView2.
 
 ```sh

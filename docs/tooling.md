@@ -16,8 +16,8 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm knip`                               | Find unused files, dependencies and exports                                                          |
 | `pnpm cargo:order`                        | Check that Cargo dependencies are in alphabetical order                                              |
 | `pnpm version:check`                      | Check that versioned files agree with the released version                                           |
-| `pnpm tokens:generate`                    | Rewrite the color files from `design-tokens.json`                                                    |
-| `pnpm tokens:check`                       | Check those files are current and no stylesheet types its own color                                  |
+| `pnpm design-tokens:generate`             | Rewrite the color files from `design-tokens.json`                                                    |
+| `pnpm design-tokens:check`                | Check those files are current and no stylesheet types its own color                                  |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |
@@ -47,7 +47,7 @@ Shared colors are under `palette`, and each side names what it uses them for. A
 token takes one value, or a `dark` and a `light` one, and `$print` where printing
 needs another.
 
-After editing it, run `pnpm tokens:generate`. That writes a `tokens.css` for the
+After editing it, run `pnpm design-tokens:generate`. That writes a `tokens.css` for the
 app and one for the website, and the window color in `index.html` and
 `tauri.conf.json`. Commit the results. The SVG and icon files in `brand/` are
 artwork and keep their own colors.

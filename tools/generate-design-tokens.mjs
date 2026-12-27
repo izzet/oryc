@@ -110,7 +110,7 @@ for (const [path, text] of Object.entries(outputs)) {
     current = undefined;
   }
   if (current !== text) {
-    problems.push(`${path} is out of date: run pnpm tokens:generate`);
+    problems.push(`${path} is out of date: run pnpm design-tokens:generate`);
   }
 }
 

@@ -24,7 +24,7 @@ also verifies that a closed transport is discarded.
 
 | Capability                                                           | Implementation / verification                                                                                                                             |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Direct SSH alias resolution                                          | Local `ssh -G`; actual iit-ares opened and rendered in Windows app                                                                                        |
+| Direct SSH alias resolution                                          | Local `ssh -G`; verified against a real Linux SSH alias opened and rendered in Windows app                                                                |
 | Alias discovery                                                      | Simple named Host entries and bounded Include traversal; ssh -G resolves effective settings                                                               |
 | Custom hostname/user/port                                            | Implemented; password fixture used 127.0.0.1 with nondefault port                                                                                         |
 | SFTP listing/stat/read                                               | Verified on actual Linux OpenSSH and disposable Linux Paramiko fixture                                                                                    |

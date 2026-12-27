@@ -1140,9 +1140,9 @@ mod windows_daemon {
         #[test]
         fn extracts_only_enabled_safe_herdr_targets() {
             let json = br#"[
-                {"id":"1","label":"hetzner","target":"hetzner-basintaraf","enabled":true},
+                {"id":"1","label":"prod","target":"build-server","enabled":true},
                 {"id":"2","label":"off","target":"disabled-host","enabled":false},
-                {"id":"3","label":"uri","target":"ssh://izzet@devbox:2222","enabled":true},
+                {"id":"3","label":"uri","target":"ssh://alice@devbox:2222","enabled":true},
                 {"id":"4","label":"bad","target":"bad;rm -rf /","enabled":true}
             ]"#;
             let specs = extract_herdr_targets(json);
@@ -1150,14 +1150,14 @@ mod windows_daemon {
                 specs,
                 vec![
                     TargetSpec {
-                        alias: "hetzner-basintaraf".into(),
-                        ssh_target: "hetzner-basintaraf".into(),
+                        alias: "build-server".into(),
+                        ssh_target: "build-server".into(),
                         source: "herdr".into(),
                         transport: HostTransport::Ssh,
                     },
                     TargetSpec {
                         alias: "devbox".into(),
-                        ssh_target: "ssh://izzet@devbox:2222".into(),
+                        ssh_target: "ssh://alice@devbox:2222".into(),
                         source: "herdr".into(),
                         transport: HostTransport::Ssh,
                     },

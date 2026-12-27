@@ -100,7 +100,16 @@ writeFileSync(
 for (const name of ['report.json', 'progress.log', 'child-report.json'])
   rmSync(`${directory}/${name}`, { force: true });
 rmSync(`${directory}/home/comments`, { recursive: true, force: true });
-const remotePath = 'iit-ares:/home/iyildirim/projects/sshpdf/fixture.pdf';
+const remoteHost = process.env.ORYC_E2E_REMOTE_HOST ?? '';
+const remoteDir = (process.env.ORYC_E2E_REMOTE_DIR ?? '').replace(/\/+$/, '');
+if (remote && (!remoteHost || !remoteDir)) {
+  throw new Error(
+    'Remote E2E requires ORYC_E2E_REMOTE_HOST and ORYC_E2E_REMOTE_DIR to be set',
+  );
+}
+const remoteFixture = `${remoteDir}/fixture.pdf`;
+const remoteNextFixture = `${remoteDir}/fixture-next.pdf`;
+const remotePath = `${remoteHost}:${remoteFixture}`;
 if (
   readFileSync(`${directory}/revision-1.pdf`).length !==
   readFileSync(`${directory}/revision-2.pdf`).length
@@ -109,8 +118,8 @@ if (
 const timestamp = [
   '-o',
   'BatchMode=yes',
-  'iit-ares',
-  `python3 -c "import os; os.utime('/home/iyildirim/projects/sshpdf/fixture.pdf', (1700000000,1700000000))"`,
+  remoteHost,
+  `python3 -c "import os; os.utime(${JSON.stringify(remoteFixture)}, (1700000000,1700000000))"`,
 ];
 if (remote) {
   run('scp', [
@@ -131,6 +140,8 @@ const app = spawn(
       ...process.env,
       ORYC_TEST_DATA_DIR: directory,
       ORYC_E2E_REMOTE: remote ? '1' : '0',
+      ORYC_E2E_REMOTE_HOST: remoteHost,
+      ORYC_E2E_REMOTE_DIR: remoteDir,
     },
   },
 );
@@ -149,13 +160,13 @@ while (!existsSync(`${directory}/report.json`) && Date.now() < deadline) {
       '-o',
       'BatchMode=yes',
       `${directory}/revision-2.pdf`,
-      'iit-ares:/home/iyildirim/projects/sshpdf/fixture-next.pdf',
+      `${remoteHost}:${remoteNextFixture}`,
     ]);
     run('ssh', [
       '-o',
       'BatchMode=yes',
-      'iit-ares',
-      `python3 -c "import os; p='/home/iyildirim/projects/sshpdf/fixture-next.pdf'; os.utime(p,(1700000000,1700000000)); os.replace(p,'/home/iyildirim/projects/sshpdf/fixture.pdf')"`,
+      remoteHost,
+      `python3 -c "import os; p=${JSON.stringify(remoteNextFixture)}; os.utime(p,(1700000000,1700000000)); os.replace(p,${JSON.stringify(remoteFixture)})"`,
     ]);
     replaced = true;
   }

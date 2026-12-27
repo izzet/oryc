@@ -55,6 +55,17 @@ The installer works for your user account only. It adds `oryc` to your `PATH`, a
 Oryc to **Open with**, and starts the [bridge](docs/security.md#the-bridge) when you
 sign in. Your default apps do not change.
 
+You can install with [Scoop](https://scoop.sh) instead:
+
+```powershell
+scoop bucket add izzet https://github.com/izzet/scoop-bucket
+scoop install izzet/oryc
+```
+
+Scoop installs the same programs but does not add **Open with** entries or start the
+bridge at sign-in. For files over SSH or WSL, run `oryc bridge start`. Scoop will not
+update Oryc while the bridge is running, so run `oryc bridge stop` first.
+
 ### From source
 
 See [Contributing](CONTRIBUTING.md) for the tools you need, then run `pnpm app:install`.

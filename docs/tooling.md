@@ -79,7 +79,8 @@ build time without turning pull-request caches into trusted main-branch caches.
 1. **Quality and core tests (Ubuntu):** formatting, ESLint, Svelte/TypeScript,
    Rustfmt, frontend build and portable core tests.
 2. **Windows build and GUI tests:** build the normal executables, run Clippy with
-   all targets/features and warnings denied, run Windows core tests, then execute
+   all targets/features and warnings denied, run every Rust test in the workspace
+   with coverage, upload it to [Codecov](https://codecov.io/gh/izzet/oryc), then execute
    local-only WebView2 scenarios. Test reports are retained for seven days, even
    on failure when reports were produced.
 3. **CI gate:** always evaluate both prerequisite results and succeed only when

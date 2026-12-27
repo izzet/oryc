@@ -5,6 +5,7 @@
 </h1>
 
 [![ci](https://github.com/izzet/oryc/actions/workflows/ci.yml/badge.svg)](https://github.com/izzet/oryc/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/izzet/oryc/graph/badge.svg)](https://codecov.io/gh/izzet/oryc)
 [![release](https://img.shields.io/github/v/release/izzet/oryc)](https://github.com/izzet/oryc/releases)
 [![license](https://img.shields.io/github/license/izzet/oryc)](LICENSE)
 

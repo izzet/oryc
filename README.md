@@ -12,7 +12,7 @@
 
 Oryc is a desktop viewer for PDFs, images and Markdown, on your computer or over SSH. When a build, script or coding agent changes the file, Oryc updates it in place and keeps your position.
 
-[Website](https://izzet.github.io/oryc/) · [Download](https://github.com/izzet/oryc/releases/latest) · [Documentation](#documentation)
+[Website](https://oryc.app/) · [Download](https://github.com/izzet/oryc/releases/latest) · [Documentation](#documentation)
 
 ![Oryc showing a figure in a remote PDF](docs/images/oryc-pdf.png)
 

@@ -7,7 +7,7 @@ export const guides = [
   { file: 'security', slug: 'security', title: 'Security' },
 ];
 
-/** Prefix a site path with the base, so links work under /oryc/. */
+/** Prefix a site path with the configured Astro base URL. */
 export function path(target = ''): string {
   return `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${target}`;
 }

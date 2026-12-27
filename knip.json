@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": {
+    "interface": true,
+    "type": true
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["tools/*.mjs"],
+      "ignoreDependencies": ["@tauri-apps/cli", "pdfjs-dist"],
+      "ignoreBinaries": ["rustc"]
+    }
+  }
+}

@@ -56,7 +56,7 @@ sign in. Your default apps do not change.
 
 ### From source
 
-See [Contributing](CONTRIBUTING.md) for the tools you need, then run `just install`.
+See [Contributing](CONTRIBUTING.md) for the tools you need, then run `pnpm app:install`.
 
 ## Use
 

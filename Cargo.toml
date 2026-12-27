@@ -1,6 +1,5 @@
 [workspace]
 members = ["rust/oryc-core", "rust/oryc-cli", "rust/oryc-bridge", "rust/oryc-desktop"]
-exclude = ["tools/ssh-verify", "tools/viewer-verify/src-tauri"]
 resolver = "3"
 
 [workspace.package]

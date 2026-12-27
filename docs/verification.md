@@ -44,8 +44,3 @@ CI never runs it.
 - the bridge against a real remote host
 
 If you change one of these areas, try it by hand and say so in the pull request.
-
-## Early prototypes
-
-`tools/ssh-verify` and `tools/viewer-verify` tested the SSH and PDF approach before the
-app existed. They are not part of the product and are kept for reference.

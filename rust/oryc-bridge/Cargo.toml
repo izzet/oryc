@@ -9,8 +9,8 @@ name = "oryc-bridge"
 path = "src/main.rs"
 
 [dependencies]
-oryc-core = { path = "../oryc-core", default-features = false }
 anyhow.workspace = true
+oryc-core = { path = "../oryc-core", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 

@@ -35,7 +35,7 @@ const BLOCK_TAGS = new Set([
   'DD',
 ]);
 
-export function headingTitle(heading: HTMLElement): string {
+function headingTitle(heading: HTMLElement): string {
   const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
@@ -66,7 +66,7 @@ export function findHeadingElement(
   return articleHeadings(article).find((node) => headingTitle(node) === title);
 }
 
-export function nearestHeadingForNode(
+function nearestHeadingForNode(
   article: HTMLElement,
   node: Node,
 ): HTMLElement | null {

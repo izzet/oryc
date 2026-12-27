@@ -22,7 +22,7 @@ export interface ReferenceText {
   label: string;
   rectangles: { x: number; y: number; width: number; height: number }[];
 }
-export const numericLabel = (text: string): string | undefined =>
+const numericLabel = (text: string): string | undefined =>
   /^\s*\[?\s*(\d{1,4})\s*[\].)]?\s*$/.exec(text)?.[1];
 
 export function reconstructLines(

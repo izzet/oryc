@@ -1,0 +1,50 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { guides, path, repository, resolveLinks } from '../../guides';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('docs');
+  return guides.map((guide) => {
+    const entry = entries.find((item) => item.id === guide.file);
+    if (!entry?.rendered) throw new Error(`Missing guide: ${guide.file}`);
+    return {
+      params: { slug: guide.slug },
+      props: { guide, html: resolveLinks(entry.rendered.html) },
+    };
+  });
+}
+
+const { guide, html } = Astro.props;
+---
+
+<Base title={`${guide.title} | Oryc`} description={`${guide.title}: Oryc documentation.`}>
+  <div class="sheet docs">
+    <div class="wrap">
+      <nav aria-label="Documentation">
+        <ul>
+          {
+            guides.map((item) => (
+              <li>
+                <a
+                  href={path(`docs/${item.slug}/`)}
+                  aria-current={item.slug === guide.slug ? 'page' : undefined}
+                >
+                  {item.title}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+      <article>
+        <Fragment set:html={html} />
+        <p class="edit">
+          <a href={`${repository}/edit/main/docs/${guide.file}.md`}
+            >Suggest a change to this page</a
+          >
+        </p>
+      </article>
+    </div>
+  </div>
+</Base>

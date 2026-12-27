@@ -1,0 +1,107 @@
+# Using Oryc
+
+Oryc opens PDFs, images and Markdown files from your computer or an SSH host, and
+updates them when the file changes.
+
+## Open a file
+
+From a terminal:
+
+```sh
+oryc
+oryc papers/main.pdf
+oryc devbox:/home/alice/paper/main.pdf
+oryc --remote devbox "/home/alice/papers with spaces/main.pdf"
+```
+
+`oryc` on its own opens Home, where you can open a file, connect over SSH, or
+return to a recent file. You can also drop a file on the window, or use **Open
+with** in your file manager.
+
+`devbox` stands for a host alias from your SSH config. Remote paths must be
+absolute. Oryc does not expand `~`.
+
+Each file gets its own window. Opening the same file again brings its window
+forward. Add `--id NAME` to give a window a name you can use in other commands.
+
+## Live reload
+
+Oryc watches the original file. When it changes, Oryc loads the new version in
+the background and swaps it in once it renders. Your page, zoom and scroll
+position stay put. If a build fails or a file is only half written, the last good
+version stays on screen.
+
+Remote files are checked every second for a new size or time, and every 15 seconds
+by content. You can change both in Settings. Checking more often uses more
+bandwidth.
+
+The status at the bottom right shows whether Oryc is watching, updating or
+reconnecting. Click it for details.
+
+## PDFs
+
+- **Outline** and **Find** open from the toolbar. Text can be selected.
+- Hover over a linked numeric citation to read the reference without leaving the
+  page. For a group such as `[1–8]`, the preview steps through each entry.
+- After following an internal link, **Back** returns you to where you were.
+- Choose **Document colors**, **Dark background** or **Inverted colors**. Inverting
+  also changes the colors in figures.
+
+## Images
+
+PNG, JPEG and WebP images open at 1:1 if they fit, and are otherwise scaled to the
+window.
+
+| Action                    | How                      |
+| ------------------------- | ------------------------ |
+| Zoom                      | `Ctrl` + wheel           |
+| Pan                       | `Space` + drag           |
+| Pin a pixel's color       | Click                    |
+| Measure or select         | Right-drag               |
+| Copy a selection or pixel | Right-click for the menu |
+
+**Inspector** shows the image size, the pixel under the pointer, your selection
+and recent colors.
+
+## Markdown
+
+Switch between **Preview** and **Source**, and between **Standard** and **Wide**.
+Code blocks are highlighted, and Mermaid diagrams are drawn without a network
+connection. **Select** on a code block highlights every match of the text you
+select in it.
+
+Images and links are resolved relative to the document. To reach files outside
+its folder, such as `../assets`, pass the project folder:
+
+```sh
+oryc devbox:/project/docs/report.md --root /project
+```
+
+**Export PDF** saves the preview as a PDF. The same works from a terminal, without
+opening a window:
+
+```sh
+oryc export docs/notes.md -o notes.pdf
+```
+
+## Comments
+
+You can comment on text or a box in a PDF, a region of an image, or text in
+Markdown. Comments stay on your computer in `~/.oryc/comments`; the document
+itself is not changed. Coding agents can read and answer them. See
+[Oryc with coding agents](agents.md).
+
+## Keyboard shortcuts
+
+| Shortcut                       | Action                                      |
+| ------------------------------ | ------------------------------------------- |
+| `Ctrl+O`                       | Open a local file                           |
+| `Ctrl+W`                       | Close the document and return Home          |
+| `Ctrl+F`                       | Find (PDF and Markdown)                     |
+| `Ctrl+B`                       | Show or hide the outline (PDF and Markdown) |
+| `Alt+C`                        | Show or hide comments                       |
+| `Ctrl+P`                       | Print                                       |
+| `Ctrl+Shift+P`                 | Export Markdown to PDF                      |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in, out or reset                       |
+| `Alt+Left`                     | Go back after following a link in a PDF     |
+| `F11`                          | Fullscreen (images)                         |

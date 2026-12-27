@@ -1,0 +1,78 @@
+---
+import '@fontsource-variable/inter';
+import '@fontsource/chakra-petch/latin-600.css';
+import '@fontsource/chakra-petch/latin-700.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
+import '../styles/global.css';
+import icon from '../../../../brand/icon/oryc-icon.svg?url';
+import social from '../../../../brand/social-preview.png?url';
+import mark from '../../../../brand/logo/oryc-mark-bone.svg?raw';
+import lockup from '../../../../brand/logo/oryc-lockup-bone.svg?raw';
+import { path, repository } from '../guides';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#233b36" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href={icon} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(social, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="home" href={path()} aria-label="Oryc home" set:html={lockup} />
+        <nav aria-label="Main">
+          <a href={path('docs/usage/')}>Docs</a>
+          <a href={repository}>GitHub</a>
+          <a href={`${repository}/releases/latest`}>Download</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span class="footer-mark" aria-hidden="true" set:html={mark} />
+        <div class="story">
+          <h2>Why Oryc?</h2>
+          <p>
+            It is short for <em>Oryctodromeus</em>, a small dinosaur whose name
+            means “digging runner”. It dug burrows. This one digs up your files,
+            tunnels included.
+          </p>
+        </div>
+        <ul>
+          <li><a href={path('docs/usage/')}>Using Oryc</a></li>
+          <li><a href={path('docs/agents/')}>Coding agents</a></li>
+          <li><a href={path('docs/ssh/')}>SSH support</a></li>
+          <li><a href={path('docs/security/')}>Security</a></li>
+        </ul>
+        <ul>
+          <li><a href={repository}>Source code</a></li>
+          <li><a href={`${repository}/issues`}>Report a problem</a></li>
+          <li><a href={`${repository}/blob/main/CONTRIBUTING.md`}>Contribute</a></li>
+          <li><a href={`${repository}/blob/main/LICENSE`}>MIT license</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

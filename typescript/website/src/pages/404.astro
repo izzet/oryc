@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro';
+import { path } from '../guides';
+---
+
+<Base title="Page not found | Oryc" description="This page does not exist.">
+  <div class="sheet missing">
+    <div class="wrap">
+      <h1>Nothing buried here</h1>
+      <p>
+        This page does not exist. Try the <a href={path()}>home page</a> or the <a
+          href={path('docs/usage/')}>docs</a
+        >.
+      </p>
+    </div>
+  </div>
+</Base>

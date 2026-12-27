@@ -7,19 +7,20 @@ generated lockfiles are not rewritten by Prettier.
 
 ## Local commands
 
-| Command                       | Purpose                                                                                              |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `pnpm format`                 | Apply Prettier to supported source, config, and documentation files                                  |
-| `pnpm format:check`           | Check formatting without changing files                                                              |
-| `pnpm lint` / `pnpm lint:fix` | ESLint for production Svelte/TypeScript and Node helpers                                             |
-| `pnpm check`                  | Svelte/TypeScript diagnostics                                                                        |
-| `pnpm rust:fmt`               | Rustfmt check across the production Rust workspace                                                   |
-| `pnpm test`                   | Locked core Rust unit/integration tests; no SSH host required                                        |
-| `pnpm test:citations`         | Local PDF citation extraction and lifecycle regression tests; requires Python and no network         |
-| `pnpm validate`               | All of the fast checks above                                                                         |
-| `pnpm build`                  | Build both Windows executables and the embedded frontend                                             |
-| `pnpm rust:lint`              | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |
-| `pnpm e2e`                    | Build and exercise the actual WebView2 app with local fixture PDFs                                   |
+| Command                                   | Purpose                                                                                              |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm format`                             | Apply Prettier to supported source, config, and documentation files                                  |
+| `pnpm format:check`                       | Check formatting without changing files                                                              |
+| `pnpm lint` / `pnpm lint:fix`             | ESLint for production Svelte/TypeScript and Node helpers                                             |
+| `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
+| `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
+| `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |
+| `pnpm test:citations`                     | Local PDF citation extraction and lifecycle regression tests; requires Python and no network         |
+| `pnpm website:dev` / `pnpm website:build` | Preview or build the website                                                                         |
+| `pnpm validate`                           | All of the fast checks above                                                                         |
+| `pnpm build`                              | Build the desktop app, command line and embedded frontend                                            |
+| `pnpm rust:lint`                          | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |
+| `pnpm e2e`                                | Build and exercise the actual WebView2 app with local fixture PDFs                                   |
 
 The original standalone feasibility harnesses remain archived under
 `tools/ssh-verify` and `tools/viewer-verify`. Production ESLint/Clippy checks do not
@@ -28,7 +29,14 @@ Prettier. Python fixture utilities are exercised by the Windows GUI test path.
 
 `.editorconfig` and `.gitattributes` establish UTF-8, LF line endings, and normal
 indentation across platforms. Executables, generated PDF.js assets, build outputs,
-test data, and the local handoff document stay out of commits.
+and test data stay out of commits.
+
+## Website
+
+`typescript/website/` is an [Astro](https://astro.build) site. It publishes `usage.md`,
+`agents.md`, `ssh-support-matrix.md` and `security.md` from this folder, so edit those
+files here. The website workflow deploys to GitHub Pages when `typescript/website/`, `docs/` or
+`brand/` changes on `main`. It is skipped while the repository is private.
 
 ## Lefthook
 
@@ -79,7 +87,7 @@ build time without turning pull-request caches into trusted main-branch caches.
 3. **CI gate:** always evaluate both prerequisite results and succeed only when
    both succeeded. Configure this stable name as the required main-branch check.
 
-No Ares/VPN access, personal SSH credentials, signing keys, release publication,
+No private hosts or VPN access, personal SSH credentials, signing keys, release publication,
 or installer execution is part of PR CI. The explicit `--remote` experiment option
 is never invoked by this workflow. The native GUI test build is not distributed
 as a production artifact.
@@ -89,7 +97,4 @@ For local validation while an existing preview is running, set
 The helper scripts honor it so validation does not overwrite a running desktop
 executable. The default remains `target/`.
 
-Required-check enforcement is repository configuration, not something a YAML file
-alone can guarantee. The tooling PR must establish green checks before making
-`CI gate` required. PRs created before the workflow was added to main must update
-their base/branch to receive the new checks.
+Making `CI gate` a required check is a repository setting. The workflow cannot enforce it.

@@ -1,5 +1,5 @@
 // Exercises the built Windows app through its opt-in in-process test harness.
-// No browser debugging listener. --remote explicitly uses the authorized Ares fixture.
+// No browser debugging listener. --remote uses the SSH host set in ORYC_E2E_REMOTE_HOST.
 import { spawn, spawnSync } from 'node:child_process';
 import {
   mkdirSync,

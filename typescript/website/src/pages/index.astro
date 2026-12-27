@@ -1,0 +1,136 @@
+---
+import Base from '../layouts/Base.astro';
+import RebuildDemo from '../components/RebuildDemo.astro';
+import Files from '../components/Files.astro';
+import { path, repository } from '../guides';
+
+const release = `${repository}/releases/latest`;
+---
+
+<Base
+  title="Oryc: a viewer for local and remote PDFs, images and Markdown"
+  description="Oryc is a desktop viewer for PDFs, images and Markdown, on your computer or over SSH. It reloads files in place when they change."
+>
+  <div class="hero">
+    <div class="wrap">
+      <h1>Local files.<br />Remote machines.<br />One reader.</h1>
+      <div class="lead">
+        <p>
+          Oryc opens PDFs, images and Markdown from your computer or over SSH, and
+          updates them in place when a build, a script or an agent changes the
+          file.
+        </p>
+        <p class="actions">
+          <a class="button" href={release}>Download Oryc</a>
+          <a href={path('docs/usage/')}>Read the docs</a>
+        </p>
+        <p class="platforms">
+          Available for Windows. macOS and Linux are planned.
+        </p>
+      </div>
+      <RebuildDemo />
+    </div>
+  </div>
+
+  <div class="sheet">
+    <div class="wrap">
+      <section>
+        <h2>Three kinds of file, one window</h2>
+        <Files />
+      </section>
+
+      <section class="split">
+        <div>
+          <h2>Reads over SSH</h2>
+          <p>
+            Use a host alias from your SSH config. Oryc reads the file over SFTP,
+            so there is nothing to mount or install to open it.
+          </p>
+          <pre><code>oryc devbox:/home/alice/paper/paper.pdf</code></pre>
+        </div>
+        <dl>
+          <div>
+            <dt>Signing in</dt>
+            <dd>
+              SSH keys, your SSH agent, passwords and one-time codes.
+              Passwords are never saved.
+            </dd>
+          </div>
+          <div>
+            <dt>Jump hosts</dt>
+            <dd>
+              On Windows, Oryc can use OpenSSH inside WSL for hosts that need{' '}
+              <code>ProxyJump</code> or a session that stays signed in.
+            </dd>
+          </div>
+          <div>
+            <dt>Failed builds</dt>
+            <dd>
+              The last good version stays on screen until a new one renders.
+            </dd>
+          </div>
+          <div>
+            <dt>Privacy</dt>
+            <dd>
+              No account, cloud service or telemetry. <a
+                href={path('docs/security/')}>How Oryc handles security</a
+              >
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="agents">
+        <div>
+          <h2>Give your agent somewhere to point</h2>
+          <p>
+            A coding agent can open what it made, highlight part of it, and
+            answer the comments you leave. An agent on a remote host can do the
+            same through the optional bridge.
+          </p>
+          <pre><code>oryc open --id notes ./notes.md
+oryc comment list --id notes --json
+oryc comment reply --id notes --comment c1 \
+  --message "Added a sentence under the table"</code></pre>
+          <p><a href={path('docs/agents/')}>Set up Oryc with an agent</a></p>
+        </div>
+        <img
+          src={path('shots/comments.webp')}
+          alt="The comments panel in Oryc. You asked how 4 MiB was picked, and the agent has replied."
+          width="495"
+          height="637"
+          loading="lazy"
+          decoding="async"
+        />
+      </section>
+
+      <section class="install" id="install">
+        <h2>Install</h2>
+        <p>
+          Oryc is available for 64-bit Windows today. macOS and Linux are
+          planned.
+        </p>
+        <ol>
+          <li>
+            Download the setup file from the <a href={release}>latest release</a
+            >.
+          </li>
+          <li>
+            Run it. The installer is not code-signed yet, so Windows may show a
+            warning. Compare the file with the SHA-256 file in the release, then
+            choose <b>More info</b> and <b>Run anyway</b>.
+          </li>
+          <li>
+            Open a file with <code>oryc</code> in a terminal, or with{' '}
+            <b>Open with</b> in your file manager.
+          </li>
+        </ol>
+        <p>
+          To build Oryc yourself, see <a
+            href={`${repository}/blob/main/CONTRIBUTING.md`}>Contributing</a
+          >.
+        </p>
+      </section>
+    </div>
+  </div>
+</Base>

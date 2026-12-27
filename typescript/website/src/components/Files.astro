@@ -1,0 +1,94 @@
+---
+import Shot from './Shot.astro';
+import pdf from '../../../../brand/file-icons/pdf.svg?url';
+import image from '../../../../brand/file-icons/image.svg?url';
+import markdown from '../../../../brand/file-icons/markdown.svg?url';
+
+const files = [
+  {
+    id: 'pdf',
+    name: 'paper.pdf',
+    icon: pdf,
+    shot: { name: 'outline' },
+    alt: 'A PDF in Oryc with the outline open and a dark page background',
+    text: 'Search it, jump around by outline, and hover over a citation to read the reference. Pages can go dark too.',
+  },
+  {
+    id: 'image',
+    name: 'latency.png',
+    icon: image,
+    shot: { name: 'figure' },
+    alt: 'A chart in Oryc with a selected region and the Inspector listing pixel colors',
+    text: 'Check a plot down to the pixel. Pick colors, measure a region, and copy the part you need.',
+  },
+  {
+    id: 'markdown',
+    name: 'notes.md',
+    icon: markdown,
+    shot: { name: 'notes' },
+    alt: 'A Markdown file in Oryc with a table and highlighted code',
+    text: 'Read the rendered page or the source. Code is highlighted, Mermaid diagrams are drawn, and the result exports to PDF.',
+  },
+];
+---
+
+<div class="files">
+  <div class="file-list" role="tablist" aria-label="File types">
+    {
+      files.map((file, index) => (
+        <button
+          type="button"
+          role="tab"
+          id={`tab-${file.id}`}
+          aria-controls={`panel-${file.id}`}
+          aria-selected={index === 0 ? 'true' : 'false'}
+          tabindex={index === 0 ? 0 : -1}
+        >
+          <img src={file.icon} alt="" width="34" height="34" />
+          {file.name}
+        </button>
+      ))
+    }
+  </div>
+  {
+    files.map((file) => (
+      <div
+        class="file-panel"
+        role="tabpanel"
+        id={`panel-${file.id}`}
+        aria-labelledby={`tab-${file.id}`}
+      >
+        <p>{file.text}</p>
+        <div class="frame">
+          <Shot {...file.shot} alt={file.alt} />
+        </div>
+      </div>
+    ))
+  }
+</div>
+
+<script>
+  const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const select = (tab: HTMLButtonElement, focus = false) => {
+    for (const item of tabs) {
+      const on = item === tab;
+      item.setAttribute('aria-selected', String(on));
+      item.tabIndex = on ? 0 : -1;
+      const panel = document.getElementById(item.getAttribute('aria-controls')!);
+      if (panel) panel.hidden = !on;
+    }
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', (event) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[
+        event.key
+      ];
+      if (!step) return;
+      event.preventDefault();
+      select(tabs[(index + step + tabs.length) % tabs.length], true);
+    });
+  });
+  if (tabs[0]) select(tabs[0]);
+</script>

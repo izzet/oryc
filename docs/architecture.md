@@ -1,174 +1,82 @@
-# Oryc architecture
+# Architecture
 
-Status: initial implementation, 2026-11-07. See [UX](ux.md),
-[verification](verification.md), and [SSH support](ssh-support-matrix.md).
+Oryc is a Rust and [Tauri 2](https://v2.tauri.app) desktop app with a Svelte
+interface. PDFs are drawn by [PDF.js](https://mozilla.github.io/pdf.js/), which ships
+with the app.
 
-## Product decisions
+## Parts
 
-- Windows first; Rust, Tauri 2, Svelte + TypeScript + Vite, bundled PDF.js.
-- Windows launches reuse the running Oryc window when available.
-- One document per window, without tabs.
-- A window may replace its document through Open, SSH browsing, or recents.
-- Local and SSH/SFTP documents use the same immutable-snapshot reload pipeline.
-- No remote daemon, remote shell, mounts, accounts, telemetry, or saved credentials.
-- Dark application chrome; original page colors by default.
+| Part                         | What it is                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| `rust/oryc-core`             | Opening, watching and caching files, SSH, comments and settings                      |
+| `rust/oryc-desktop`          | The desktop app, `oryc-desktop`: windows, printing, installer and system integration |
+| `rust/oryc-cli`              | The command line, `oryc`                                                             |
+| `rust/oryc-bridge`           | The background process that lets remote hosts call `oryc`                            |
+| `typescript/oryc-desktop-ui` | The interface: PDF, image and Markdown viewers, SSH browser and comments             |
+| `integrations/herdr`         | The Herdr plugin and the Python client the bridge installs on remote hosts           |
+| `skills/oryc`                | Instructions for coding agents                                                       |
+| `typescript/website`         | The website, which also publishes the user guides from `docs`                        |
+| `tools`                      | Build, test and release helpers, and two early prototypes kept for reference         |
 
-## Packages and outputs
+Inside `oryc-core`:
 
-```text
-oryc/
-├── Cargo.toml                         # Rust workspace
-├── Cargo.lock
-├── package.json                       # root commands
-├── pnpm-workspace.yaml
-├── pnpm-lock.yaml
-├── rust/
-│   ├── oryc-cli/                    # console binary: oryc.exe
-│   │   └── src/main.rs
-│   ├── oryc-desktop/                # GUI binary: oryc-desktop.exe
-│   │   ├── Cargo.toml
-│   │   ├── build.rs
-│   │   ├── tauri.conf.json
-│   │   ├── capabilities/
-│   │   ├── icons/
-│   │   └── src/
-│   │       ├── main.rs                # desktop setup, commands, launch request
-│   │       └── verification.rs        # opt-in built-app test hooks
-│   └── oryc-core/
-│       └── src/
-│           ├── lib.rs
-│           ├── model.rs               # wire types / preferences
-│           ├── launch.rs              # local vs alias:path parsing
-│           ├── app.rs                 # document ownership / refresh controller
-│           ├── ssh.rs                 # profiles, authentication, trust, SFTP
-│           ├── auth.rs                # cancellable UI challenge broker
-│           ├── cache.rs               # per-process cache and stale cleanup
-│           └── persistence.rs         # locked atomic settings transactions
-├── typescript/oryc-desktop-ui/
-│   ├── package.json
-│   ├── vite.config.ts
-│   ├── tsconfig.json
-│   ├── svelte.config.js
-│   └── src/
-│       ├── App.svelte                 # Home / document / dialog composition
-│       ├── main.ts
-│       ├── features/
-│       │   ├── connection/            # connect, SFTP browser, auth / trust UI
-│       │   └── reader/                # toolbar, outline, find, reading state
-│       ├── lib/
-│       │   ├── types.ts
-│       │   ├── verification.ts        # frontend built-app test scenarios
-│       │   └── pdf/reader.ts          # version-specific PDF.js adapter
-│       └── styles/app.css
-├── tools/                             # build/test helpers and original spikes
-└── docs/
-```
+| File             | Responsibility                                                  |
+| ---------------- | --------------------------------------------------------------- |
+| `launch.rs`      | Tells local paths from `host:/path` and validates both          |
+| `app.rs`         | Owns the open document and its refresh loop                     |
+| `ssh.rs`         | SSH config, authentication, host keys and SFTP                  |
+| `auth.rs`        | Passes sign-in questions to the window and answers back         |
+| `cache.rs`       | Temporary copies of documents, and cleanup after a crash        |
+| `control.rs`     | Lets the command line find and control open windows             |
+| `comments.rs`    | Stores comments                                                 |
+| `bridge.rs`      | The bridge protocol and the rules for what remote hosts may ask |
+| `persistence.rs` | Reads and writes settings under a file lock                     |
 
-Files are split further when their responsibilities warrant it, rather than
-creating empty modules. Both workspaces have root lockfiles. The UI package owns
-its frontend dependencies and Vite/TypeScript configuration. Tauri embeds its
-production output from `typescript/oryc-desktop-ui/dist/`.
+The command line uses `oryc-core` without its SSH and async features, so it starts
+quickly and never opens a connection itself.
 
-The CLI depends on core with backend features disabled. It does not initialize
-Tauri, SSH, PDF.js or an async runtime. The desktop enables the core backend.
-
-## Launch flow
+## Opening a file
 
 ```mermaid
 flowchart LR
-  Terminal[oryc.exe] --> Parse[Parse / resolve caller-relative path]
-  Parse --> Spawn[Start sibling oryc-desktop.exe]
-  Spawn --> Request[Structured JSON open request]
-  Request --> Controller[Document controller]
-  Home[Home / recents / file browser] --> Controller
-  Controller --> Source[Local or native SSH/SFTP source]
-  Source --> Snapshot[Immutable cache snapshot]
-  Snapshot --> Viewer[PDF.js viewer adapter]
-  Viewer --> Confirm[Render confirmation / rejection]
-  Confirm --> Controller
+  CLI[oryc] --> Desktop[oryc-desktop]
+  Home[Home, recent files, SSH browser] --> Desktop
+  Desktop --> Source[Local file or SFTP]
+  Source --> Snapshot[Temporary copy]
+  Snapshot --> Viewer[PDF, image or Markdown viewer]
+  Viewer -->|rendered or rejected| Desktop
 ```
 
-The launcher accepts no argument, one local/remote document argument, or explicit
-`--remote HOST PATH`. It resolves local relative paths against the caller's current
-directory, serializes a typed request as one process argument, starts its sibling
-GUI executable, and exits. Each invocation creates a separate process, even when
-another window is showing the same file. Console help and launch errors remain
-in the terminal; authentication happens exclusively in the GUI.
+`oryc` checks its arguments, resolves relative paths, starts the desktop app
+beside it, and exits. Sign-in questions always appear in the window, not in the
+terminal.
 
-The build helper builds the launcher before the desktop and supplies it as a
-bundled companion executable. Installer distribution must keep the two binaries
-together. PATH registration is a separate installation concern; builds do not
-change the developer's user PATH.
+Each window is its own process and shows one document. Replacing or closing the
+document cancels its watcher, its connection and any open question. Every document
+and version has an ID, so a late result for an old one is ignored.
 
-## Document lifecycle and ownership
+## Updating a file
 
-Each desktop process owns one document controller. Replacing or closing its
-source cancels the old watcher, pending challenges and connection. Each new source
-has a unique document ID; revision and generation values protect acknowledgements.
-Late results cannot replace a newer source or access its cache.
+1. Local files use file system notifications and polling. Remote files are polled
+   over SFTP for size and modification time.
+2. Two matching readings in a row mean the writer has finished. A periodic download
+   and hash catches changes that keep the same size and time.
+3. The new version is copied to a separate temporary file. The interface receives an
+   ID for that copy, not a path.
+4. The viewer renders it out of sight and restores the page, position, zoom and
+   rotation.
+5. If rendering succeeds, the new version replaces the old one. If it fails, the old
+   one stays.
 
-The controller owns source metadata, connection state, update scheduling and the
-snapshot registry. Rust owns filesystem/SSH access. Svelte owns dialogs and UI
-state. The PDF adapter alone owns PDF.js loading tasks, layout, rendering, find,
-outline and captured reading position.
+Successful rendering is what counts as valid, not the file name or header. After a
+network error, Oryc keeps the current version and retries with increasing delays. It
+does not retry on its own after a refused host key or failed sign-in.
 
-SFTP browsing creates a cancellable connection attempt. On successful file open,
-the existing authenticated session transfers to the document controller. Invalid
-paths are validated before consuming the browser session, allowing recovery.
+## Files shared by several windows
 
-## Update protocol
+Settings and recent files are shared. Every change takes a file lock, reads the
+current version, and replaces the file in one step, so windows do not overwrite each
+other. Each process has its own cache folder. Cleanup removes only folders whose
+process is gone.
 
-1. Local files use parent-directory notifications plus metadata polling. Remote
-   files use SFTP size/mtime polling (default 1s).
-2. Two matching metadata observations 250ms apart debounce writes. A forced
-   download/hash check every 15s catches same-size/coarse-timestamp rebuilds.
-3. Transfer at most one revision per document. Enforce the configured cap (default
-   250 MiB), check transfer length and pre/post metadata, then hash bytes.
-4. Download each candidate into a distinct immutable cache file. Emit a state
-   change exposing only its opaque snapshot ID, never a filesystem asset scope.
-5. The PDF adapter parses and stages a replacement while keeping the current PDF
-   visible. Render its visible viewport and restore page, fractional page offset,
-   zoom mode/scale and rotation; clamp when the page count shrinks.
-6. Swap only after successful rendering, then acknowledge that exact snapshot.
-   An invalid revision is rejected while the old preview remains visible.
-7. Snapshot leases protect in-progress IPC reads and rendering. Retirement keeps
-   confirmed/pending/leased revisions and removes obsolete files.
-
-PDF.js parse/render success is authoritative, rather than extension or header.
-The adapter uses the official viewer components for selectable text, rendering
-scheduling, search and link/outline navigation. Editing and PDF scripting are not
-enabled. Workers, fonts, CMaps and decoding assets are bundled locally. External
-annotation links are disabled in this first implementation.
-
-On network failure, retain the preview and retry with capped exponential backoff
-and jitter. Explicit cancellation and trust/auth failures require user Retry.
-No background loop silently accepts a new host key or repeatedly requests secrets.
-
-## Multiple processes and persistence
-
-Settings and recents live in the application config directory. Every change uses
-an OS file lock around a fresh read-modify-atomic-replace transaction. One window
-cannot overwrite another window's unrelated recent entries using a stale copy.
-The latest saved reading state for the same document wins.
-
-Each process has its own cache directory and lease. Stale cleanup removes only
-validated direct children with session UUID names and an obtainable lease. Active
-windows' cache directories are preserved. PDFs are removed when their source is
-closed; crash leftovers are cleaned on later startup. Credentials are never part
-of persisted state. Ordinary startup shows Home and does not reconnect old files.
-
-## Security and limits
-
-Native connections verify user/global known_hosts and explicit app trust. Unknown
-keys need a GUI decision; changed keys block. Unsupported host certificate,
-CA/revocation marker and pattern policies fail closed with an explanation. Direct
-password/key/agent and keyboard-interactive methods are supported by the native
-transport; full OpenSSH configuration parity is not claimed.
-
-IPC serves only opaque snapshots belonging to the current process/document.
-Capabilities grant event subscription, not arbitrary filesystem or shell access.
-Remote paths are SFTP data, never commands. See [security](security.md).
-
-Release installers, clean-machine behavior, broad document compatibility and the
-real latexmk workflow need their own validation; a successful test fixture run
-does not establish those claims.
+[Security](security.md) covers trust, stored data and the bridge.

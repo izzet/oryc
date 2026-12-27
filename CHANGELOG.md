@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.3.0](https://github.com/izzet/oryc/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* **brand:** apply Oryc brand identity, icons, and moss/bone/mint theme ([4b73587](https://github.com/izzet/oryc/commit/4b73587bfc9dba92149dd737c7b64d2db9d03cbe))
+* **cli:** add oryc export for headless and open-window Markdown PDF export ([4508e6e](https://github.com/izzet/oryc/commit/4508e6e57ed3c7be7b0cda6fe9d22271b763775e))
+* **cli:** rename bridge auth to bridge reconnect ([955c5fc](https://github.com/izzet/oryc/commit/955c5fc52508c8df74adb8e0567780f9b5dbca64))
+* **markdown:** add per-document zoom controls and Ctrl+scroll/keyboard shortcuts ([15b17a0](https://github.com/izzet/oryc/commit/15b17a0d0da13112bc2950859fa10dc23acbf7bd))
+* **markdown:** add Print and Export PDF support ([76261ba](https://github.com/izzet/oryc/commit/76261ba21798d218752134f660a7aa9a3c84cfca))
+* **markdown:** add Select toggle for occurrence highlighting in code blocks ([ce5147b](https://github.com/izzet/oryc/commit/ce5147b624c991bd8a35b6bdee45b9a4191715c0))
+* **markdown:** add syntax theme palette, extra languages, and code block language labels ([f49a289](https://github.com/izzet/oryc/commit/f49a2895aae47817808a8110f61f3ea62cfcf317))
+* **reader,image:** add Print support for PDF and image documents ([26086c3](https://github.com/izzet/oryc/commit/26086c3cfcacbc8c609573c150f2f29702c6a248))
+* **ui:** keep comment sidebar closed on post and add sidebar/export shortcuts ([764fd55](https://github.com/izzet/oryc/commit/764fd55f9965dcc94f039a663d397c0cf07ece39))
+* **website:** add Astro site, Pages workflow, and open-source docs ([e0b677d](https://github.com/izzet/oryc/commit/e0b677d61334531b99d31a9f6a6abe48cdc29ee9))
+* **website:** configure custom domain oryc.app ([91f8069](https://github.com/izzet/oryc/commit/91f80692cfe3647212bafcb63db295be1e2ba42c))
+
+
+### Bug Fixes
+
+* **bridge:** remove stale WSL SSH control sockets before authenticating ([0dc6f09](https://github.com/izzet/oryc/commit/0dc6f0945312748e9b32ff312f7e248d23e80087))
+* **markdown:** clear code block selection when exiting Select mode ([f81f63a](https://github.com/izzet/oryc/commit/f81f63a208ebca79f1ab1b098428ebbbc329b1c0))
+* **markdown:** paint white page margins when exporting PDF in dark mode ([87382ae](https://github.com/izzet/oryc/commit/87382ae1278934cfa316ef6dad13f6a66e571fd3))
+* **markdown:** remove hovering Comment button next to headings ([ff23207](https://github.com/izzet/oryc/commit/ff232079f5e5a6e0f8c16c270db1f0c3c2f63a94))
+* **markdown:** use standard 0.75in margins for Print and Export PDF ([647e1a1](https://github.com/izzet/oryc/commit/647e1a13069b5171d9c1c9a0b76da40fdc6d8dc7))
+
+
+### Performance Improvements
+
+* **control:** wake windows on new requests instead of polling ([80112f0](https://github.com/izzet/oryc/commit/80112f0b94696cea99037f69e97d2e324895257a))
+
 ## [0.2.0](https://github.com/izzet/oryc/compare/v0.1.0...v0.2.0) (2026-12-14)
 
 

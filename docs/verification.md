@@ -11,7 +11,7 @@ windows, snapshot authorization and cancellation on document replacement.
 The opt-in in-process Windows app harness verified selectable text, changed-PDF
 rendering, page 5 at 135% with fractional scroll retained, invalid update retaining
 the original canvas, the New window launch alongside an open document, recent reopening,
-and a real Ares PDF rendered over native SFTP. A separate disposable Linux fixture
+and a real remote PDF rendered over native SFTP. A separate disposable Linux fixture
 verified the built-app trust fingerprint dialog, masked password submission,
 SFTP directory listing and authenticated-session handoff into the reader.
 The production remote test also passed atomic replacement with identical size
@@ -21,8 +21,9 @@ Reports are generated under `.verification/e2e/`. Run `pnpm e2e` for local check
 set `ORYC_E2E_DIR` to use a separate test-data/report directory. The compact
 footer checks cover temporary missing output and invalid replacements, amber
 status labels, full diagnostics on demand, and unchanged reading-area height.
-`pnpm e2e --remote` explicitly uses the authorized Ares experiment path and tests
-atomic remote replacement with equal size/mtime. No browser debugging endpoint is
+`pnpm e2e --remote` explicitly uses the host and directory configured in
+`ORYC_E2E_REMOTE_HOST` / `ORYC_E2E_REMOTE_DIR` and tests atomic remote replacement
+with equal size/mtime. No browser debugging endpoint is
 used. Screenshot/manual visual inspection was unavailable through the native
 Computer Use helper; do not infer visual QA or clean-machine installer validation.
 
@@ -35,8 +36,8 @@ themselves establish these production behaviors.
 ## Original feasibility probes
 
 Work performed on the actual Windows development machine, with a Linux host
-accessed using the user-authorized `iit-ares` alias and
-`/home/iyildirim/projects/sshpdf` experiment directory.
+accessed using a configured SSH alias (`<ssh-alias>`) and
+`<remote-test-dir>` experiment directory.
 
 ## Results
 
@@ -107,14 +108,14 @@ the fixture code and public key list:
 
 ```powershell
 ssh-add -L | Set-Content .verification/fixture_agent.pub -Encoding ascii
-scp tools/sftp_fixture_server.py .verification/fixture_agent.pub iit-ares:/home/iyildirim/projects/sshpdf/
-ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -L 127.0.0.1:22230:127.0.0.1:22230 iit-ares 'python3 -u /home/iyildirim/projects/sshpdf/sftp_fixture_server.py /home/iyildirim/projects/sshpdf 22230'
+scp tools/sftp_fixture_server.py .verification/fixture_agent.pub <ssh-alias>:<remote-test-dir>/
+ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -L 127.0.0.1:22230:127.0.0.1:22230 <ssh-alias> 'python3 -u <remote-test-dir>/sftp_fixture_server.py <remote-test-dir> 22230'
 ```
 
 Keep that terminal running; use another terminal for the probe:
 
 ```powershell
-scp iit-ares:/home/iyildirim/projects/sshpdf/fixture_known_hosts .verification/fixture_known_hosts
+scp <ssh-alias>:<remote-test-dir>/fixture_known_hosts .verification/fixture_known_hosts
 $env:ORYC_VERIFY_KNOWN_HOSTS = Join-Path (Get-Location) '.verification/fixture_known_hosts'
 $env:ORYC_VERIFY_PORT = '22230'
 cargo run --locked --manifest-path tools/ssh-verify/Cargo.toml -- fixture@127.0.0.1 /fixture.pdf --fixture-password

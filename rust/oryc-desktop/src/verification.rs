@@ -21,6 +21,8 @@ fn cli(command: &mut std::process::Command) -> Result<String, String> {
 pub struct Plan {
     pub directory: String,
     pub remote: bool,
+    pub remote_host: Option<String>,
+    pub remote_dir: Option<String>,
     pub child: bool,
     pub process_id: u32,
     pub fixture_port: Option<u16>,
@@ -41,6 +43,12 @@ pub fn test_plan() -> Option<Plan> {
         return Some(Plan {
             directory: directory.to_string_lossy().into(),
             remote: std::env::var("ORYC_E2E_REMOTE").as_deref() == Ok("1"),
+            remote_host: std::env::var("ORYC_E2E_REMOTE_HOST")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            remote_dir: std::env::var("ORYC_E2E_REMOTE_DIR")
+                .ok()
+                .filter(|s| !s.is_empty()),
             child: is_child(),
             process_id: std::process::id(),
             fixture_port: std::env::var("ORYC_E2E_FIXTURE_PORT")

@@ -3,6 +3,8 @@ import type { State, Target } from './types';
 export interface Plan {
   directory: string;
   remote: boolean;
+  remote_host: string | null;
+  remote_dir: string | null;
   child: boolean;
   process_id: number;
   fixture_port: number | null;
@@ -1547,12 +1549,15 @@ export async function verify(plan: Plan) {
       );
     }
     if (plan.remote) {
+      if (!plan.remote_host || !plan.remote_dir) {
+        throw new Error('Remote E2E requires remote_host and remote_dir');
+      }
       await progress('Opening real SSH fixture');
       await invoke<string>('open_document', {
         target: {
           kind: 'remote',
-          host: 'iit-ares',
-          path: '/home/iyildirim/projects/sshpdf/fixture.pdf',
+          host: plan.remote_host,
+          path: `${plan.remote_dir}/fixture.pdf`,
         },
       });
       await until(

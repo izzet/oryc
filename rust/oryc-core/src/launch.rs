@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn launch_routing() {
         assert!(matches!(
-            parse("iit-ares:/home/a b/main.pdf", Path::new("C:/repo")).unwrap(),
+            parse("devbox:/home/a b/main.pdf", Path::new("C:/repo")).unwrap(),
             Target::Remote { .. }
         ));
         assert!(matches!(

@@ -193,7 +193,7 @@ export class Reader {
       enableAutoLinking: false,
       abortSignal: abort.signal,
       ...(view.color === 'dark'
-        ? { pageColors: { background: '#171d27', foreground: '#e3e8f0' } }
+        ? { pageColors: { background: '#18211e', foreground: '#ebe6d8' } }
         : {}),
       maxCanvasPixels: 16 * 1024 * 1024,
     };

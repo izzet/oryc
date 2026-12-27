@@ -21,7 +21,7 @@
         "label": "main",
         "create": false,
         "visible": false,
-        "backgroundColor": "#11151c",
+        "backgroundColor": "#121a18",
         "title": "Oryc",
         "width": 1240,
         "height": 900,
@@ -39,7 +39,7 @@
     "targets": [
       "nsis"
     ],
-    "shortDescription": "Live PDF previews over SSH",
+    "shortDescription": "Local files. Remote machines. One reader.",
     "icon": [
       "icons/icon.ico"
     ],

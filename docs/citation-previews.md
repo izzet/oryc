@@ -1,52 +1,27 @@
-# Citation previews: design and implementation
+# Citation previews
 
-Status: implemented for linked numeric citations. Implementation scope,
-limitations, and verification are recorded below.
+How the preview for linked numeric citations works, and why it sometimes declines to
+appear. [Using Oryc](usage.md#pdfs) covers the feature itself.
 
-## Recommendation
+Three facts shape the design:
 
-Build a local preview for confidently identified, linked bibliography citations.
-Use extracted reference text first; defer title/author parsing and unlinked
-citation detection. Measure extraction on representative papers before wiring
-the interaction into the reader.
+- An internal link is not necessarily a citation. Links to figures, sections and
+  footnotes keep their normal behavior.
+- A link destination marks a position, not where a reference ends. Oryc shows a full
+  reference only when it can establish both ends. Otherwise it shows a labeled excerpt,
+  or leaves the link alone.
+- PDF text can lose ligatures, spacing or reading order. The preview shows text
+  extracted from the PDF, which can differ from the printed wording.
 
-The initial proposal is feasible, with three qualifications:
-
-- An internal link is not necessarily a citation. Figures, sections, footnotes,
-  and bibliography backlinks must retain their existing behavior.
-- A destination is an anchor, not an entry boundary. A complete-reference
-  fallback is possible only when both boundaries can be established. Otherwise
-  show a labeled excerpt or leave ordinary navigation intact.
-- Extracted text cannot promise the exact printed wording: PDF.js normalizes
-  whitespace, and PDFs may have ligatures, missing glyph mappings, or reading
-  order problems. Call it reference text extracted from the PDF.
-
-## Current integration points
-
-- `src/lib/pdf/reader.ts` owns PDF.js documents, link service, event bus, staged
-  rendering, and teardown. Add the PDF-specific adapter and scene-owned cache
-  here; keep PDF.js objects out of the Svelte component.
-- `src/features/reader/Reader.svelte` owns presentation and reading controls.
-  It should own the preview component and receive typed preview state from the
-  engine through a separate callback. Preview changes must not invoke the existing
-  `changed()` callback, which schedules reading-position persistence.
-- `src/styles/app.css` applies inversion to `.inverted .page`. Mount the preview
-  as a sibling of the PDF scroller inside `.pdf-host`, outside page elements.
-- Successful loads replace `Scene` atomically. Failed replacements retain the
-  old scene. Color changes currently reload the PDF too.
-
-Paths above are relative to `typescript/oryc-desktop-ui/`.
-
-## First-release contract
+## What it covers
 
 Support linked numeric bibliography citations with enough destination and
 layout evidence to distinguish them from other internal links. Named
 destinations such as `cite.*` are useful evidence, not a required convention or
-proof on their own. Author-year links can be added after corpus validation;
-do not infer author-year matching in the first release.
+proof on their own. Author-year citations are not matched.
 
-Show a citation label, extracted reference text, and destination page. Omit
-separate author/title fields initially. Use three explicit extraction outcomes:
+Show a citation label, extracted reference text, and destination page. There are no
+separate author or title fields. Use three explicit extraction outcomes:
 
 | Outcome                                      | Presentation                          | Copy action    |
 | -------------------------------------------- | ------------------------------------- | -------------- |
@@ -92,8 +67,7 @@ flowchart LR
     G --> I[Existing PDF link service]
 ```
 
-Suggested responsibility split, introducing modules only as implementation needs
-them:
+Paths are relative to `typescript/oryc-desktop-ui/src/`:
 
 - `lib/pdf/citations.ts`: destination resolution, annotation lookup, caching,
   request coordination, and PDF.js integration.
@@ -202,7 +176,7 @@ calling page cleanup methods on PDF.js pages owned by the active viewer.
   stale anchors. Scrolling within the card must not close it.
 
 Render PDF-derived strings as text, never HTML. Preserve the existing external-link
-policy; DOI links and online metadata are outside the first release.
+policy; DOI links and online metadata are not used.
 
 ## Reload and cancellation
 
@@ -220,45 +194,9 @@ commit close its card and dispose its resolver. On failed replacement preserve
 the current scene and resolver. A color reload gets a fresh cache initially;
 sharing caches across equivalent snapshots is a later optimization.
 
-## Validation and implementation order
+## Behavior and limits
 
-1. **Extraction spike:** install the locked dependencies and validate the adapter
-   against the pinned PDF.js version. Use a small, recorded corpus of real papers
-   covering single/two columns, numeric styles, wrapped and split entries,
-   author-year controls, page-only links, figure/section links, and no-text PDFs.
-   Record expected citation targets, entry text/bounds, ambiguity, and exclusions.
-2. **Pure resolver:** test destination modes and geometry, column boundaries,
-   continuation, repeated citations, ambiguous matches, and deliberate abstention.
-   Review every proposed full entry against the printed reference. Treat any
-   wrong-entry match or neighboring-entry merge in the agreed corpus as a blocker;
-   report correct-entry coverage, excerpt coverage, abstentions, and latency
-   separately. This is a corpus gate, not a claim of universal correctness.
-3. **Reader integration:** add scene ownership and delegated interactions, then
-   the preview UI. Verify focus, copy, positioning, all appearance modes, and
-   preservation of ordinary links in the actual WebView2 app.
-4. **Lifecycle regression:** extend the existing built-app harness with generated
-   citation fixtures and cases for hover A then B, reload during extraction,
-   successful/failed replacement, close, rotation, and zoom. The current fixture
-   has no bibliography citations, so existing reload checks alone cannot validate
-   this feature. Run frontend check/lint/build and relevant application E2E.
-5. **Expansion:** only after measured results, consider linked author-year styles,
-   unlinked detection and separately formatted metadata.
-
-## API references
-
-- [PDF.js document/page API](https://mozilla.github.io/pdf.js/api/draft/api.js.html)
-  describes destination lookup, page references, annotations, and text extraction.
-- [Annotation-layer source](https://github.com/mozilla/pdf.js/blob/master/src/display/annotation_layer.js)
-  shows annotation IDs and per-anchor click navigation.
-- [Link-service source](https://github.com/mozilla/pdf.js/blob/master/web/pdf_link_service.js)
-  shows internal destination navigation.
-
-These upstream references explain the design; compatibility must be checked
-against the locked package before implementation.
-
-## Implemented scope
-
-The first version supports linked numeric references, with transient hover/focus
+Oryc supports linked numeric references, with transient hover/focus
 previews, direct click/Enter navigation, selectable text, copy, Go to reference, Escape,
 outside dismissal, and keyboard access to actions. Unclassified links retain
 PDF.js navigation, including clicks while classification is still pending.
@@ -297,7 +235,7 @@ It is included in `pnpm validate` and the CI quality job.
 
 For an optional corpus report, supply PDFs explicitly:
 
-```powershell
+```sh
 pnpm test:citations .verification/citations/attention.pdf .verification/citations/rag.pdf .verification/citations/resnet.pdf
 ```
 
@@ -331,35 +269,13 @@ of old citation anchors on fit rescaling, followed by a preview constrained to
 the resized reading area. Fit checks query the current scene after appearance
 reloads rather than measuring detached page elements.
 
-For this worktree's desktop validation, a local ignored Tauri override sets the
-test window to `visible: false` and `focus: false`. Build without installing:
+These tests check page geometry and behavior. They do not replace looking at the result.
 
-```powershell
-pnpm build --features e2e --config C:/absolute/path/to/tauri-citations.json
-node tools/e2e.mjs
-```
+## API references
 
-Override contents:
-
-```json
-{
-  "app": {
-    "windows": [
-      {
-        "label": "main",
-        "width": 1240,
-        "height": 900,
-        "visible": false,
-        "focus": false
-      }
-    ]
-  }
-}
-```
-
-This compiles a hidden test executable; rebuilding without the override restores
-normal visibility. Do not distribute that test executable. Use a separate checkout
-or `CARGO_TARGET_DIR` to keep binaries and frontend output separate from a running
-development instance. The test profile isolates settings and cache. No dev server,
-remote test, installation, or restart of an existing desktop process is involved. Hidden tests verify
-DOM geometry and behavior; they do not constitute manual visual QA.
+- [PDF.js document/page API](https://mozilla.github.io/pdf.js/api/draft/api.js.html)
+  describes destination lookup, page references, annotations, and text extraction.
+- [Annotation-layer source](https://github.com/mozilla/pdf.js/blob/master/src/display/annotation_layer.js)
+  shows annotation IDs and per-anchor click navigation.
+- [Link-service source](https://github.com/mozilla/pdf.js/blob/master/web/pdf_link_service.js)
+  shows internal destination navigation.

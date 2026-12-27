@@ -67,6 +67,7 @@ jobs:
       - run: pnpm test:citations
       - run: pnpm rust:fmt
       - run: pnpm ui:build
+      - run: pnpm website:build
       - run: cargo test -p oryc-core --locked
 
   windows:

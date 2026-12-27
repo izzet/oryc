@@ -12,6 +12,7 @@ export default defineConfig([
     '**/dist/**',
     '**/public/pdfjs/**',
     '**/gen/**',
+    '**/.astro/**',
     '.verification/**',
     'tools/ssh-verify/**',
     'tools/viewer-verify/**',

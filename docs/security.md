@@ -1,30 +1,91 @@
-# Security boundaries
+# Security
 
-- Remote application access is direct SSH/SFTP and read-only. The product never
-  constructs or executes remote shell strings. Experiment/test helpers are separate.
-- Host keys are checked before authentication. Unknown keys require an explicit
-  GUI trust decision; changed keys block. App trust is separate from the user's
-  OpenSSH files. Unsupported trust markers/patterns/certificates block rather than
-  being silently ignored. Full OpenSSH policy parity is not claimed.
-- Passwords and private-key passphrases use masked GUI inputs, are passed only to
-  the requesting connection, and never enter settings/recents/logs. Single-secret
-  Rust values use zeroizing wrappers where practical. No credential remembering.
-- UI challenges are attempt-scoped and cancelled on close/replacement. Bounded
-  authentication attempts and explicit Retry prevent endless password prompts.
-- The webview receives binary PDF snapshots through validated opaque IDs. It has
-  no general filesystem or shell capability. A snapshot from another document or
-  closed source is rejected; leases prevent retirement during staging.
-- PDF.js workers/assets ship locally. PDF scripting, annotation editing, and
-  external annotation links are disabled. A restrictive CSP blocks remote scripts,
-  object embedding and remote content fetches. Remote filenames/metadata render as
-  text rather than injected HTML.
-- Each window is a separate process. Settings updates use OS locks and atomic
-  replacement. Cache cleanup checks resolved paths, UUID directory names and
-  process leases before removal, preserving live windows and paths outside cache.
-- Diagnostic UI errors contain operation context, never intentional credential or
-  PDF-content logging. A persistent diagnostic log is not implemented yet.
-- Built-app test hooks that write fixtures/reports or launch companion processes
-  require the explicit Cargo `e2e` feature and test-directory environment variable.
-  Normal builds disable these operations. Tests use fixture credentials only.
-- Keep pinned dependencies reviewed and updated. No dependency audit, penetration
-  test, code-signing or clean-machine installer assurance is implied by unit tests.
+What Oryc connects to, what it stores, and what it changes on other machines. To
+report a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+## In short
+
+- Oryc has no account, cloud service or telemetry.
+- Passwords and key passphrases are used for one connection and never saved.
+- Opening a file over SSH is read-only and installs nothing on the remote host.
+- The optional [bridge](agents.md#call-oryc-from-a-remote-host) is different: it
+  writes two files in your remote home directory. See [The bridge](#the-bridge).
+
+## Opening files over SSH
+
+Oryc reads remote files through SFTP. It does not build or run shell commands to
+open a file.
+
+Host keys are checked before you authenticate. An unknown key shows its
+fingerprint and waits for your decision. A changed key is refused. Keys you
+choose to remember go into Oryc's own trust file, not your OpenSSH files. Trust
+rules that Oryc cannot evaluate are refused rather than ignored; the
+[SSH support page](ssh-support-matrix.md) lists them.
+
+Password, passphrase and one-time-code prompts belong to a single connection
+attempt and are cancelled when you close or replace the document. On Windows, hosts set
+up with `--wsl` authenticate through OpenSSH inside WSL instead, so OpenSSH handles
+the prompts and keeps the session.
+
+## The bridge
+
+The bridge lets a remote host open files in the Oryc on your desktop.
+
+**When it runs.** The installer adds the bridge to the programs that start when
+you sign in, and starts it. It connects only to hosts you add with
+`oryc bridge add HOST` and, if [Herdr](https://herdr.dev) is installed, to the
+machines enabled in Herdr. Turn the Herdr part off with
+`oryc bridge herdr-sync off`. `oryc bridge status` shows every host.
+
+**What it changes on the remote host.** For each connected host, the bridge uses
+your OpenSSH client to open a reverse tunnel and run two short commands. They
+write:
+
+| File                  | Contents                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `~/.oryc/bridge.json` | The tunnel's loopback port and an access token, readable only by your account         |
+| `~/.local/bin/oryc`   | A small Python client. An existing file is kept unless it is Oryc's own earlier copy. |
+
+`oryc bridge remove HOST` disconnects a host but leaves these files. Delete them
+on that host if you no longer want them.
+
+**What a connected host can do.** Anyone who can read `bridge.json` can use the
+token while the tunnel is up. That means your account and administrators of that
+host. They can:
+
+- open files from that same host
+- list open Oryc windows, including the names and paths of files from elsewhere
+- navigate, highlight, focus or close those windows
+- read, add, answer, resolve and delete comments
+
+They cannot open files on your computer or on another host, or run other programs.
+Add only hosts you trust with that access.
+
+The tunnel listens on the loopback address at both ends. Each host gets its own
+token, and restarting the bridge replaces it.
+
+## What the viewer can reach
+
+The window that shows documents receives file contents through Oryc and has no
+general access to your files or a shell. A content security policy blocks remote
+scripts and content. PDF scripting, PDF annotation editing and external links in
+PDFs are disabled. HTTP and HTTPS links in Markdown open in your browser when you
+click them. External images in Markdown are not loaded.
+
+## What is stored on your computer
+
+| Location                             | Contents                                                          |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| `~/.oryc/`                           | Settings, recent files, trusted host keys, bridge hosts, comments |
+| Oryc's folder in your local app data | Temporary copies of open documents, locks and the bridge log      |
+
+On Windows, these are `%USERPROFILE%\.oryc` and `%LOCALAPPDATA%\Oryc\runtime`.
+
+Temporary copies are removed when a document closes. Copies left by a crash are
+removed on a later start. Uninstalling removes the runtime folder and keeps
+`.oryc`.
+
+## Limits
+
+Oryc has not had an external security audit. Release installers are not
+code-signed yet, so check the SHA-256 file attached to each release.

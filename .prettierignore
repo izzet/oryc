@@ -11,3 +11,4 @@ lefthook-local.yml
 CHANGELOG.md
 .release-please-manifest.json
 rust/oryc-desktop/tauri.conf.json
+**/.astro/

@@ -13,6 +13,8 @@
     "e2e": "node tools/desktop.mjs build --debug --no-bundle --features e2e && node tools/e2e.mjs",
     "ui:dev": "pnpm --filter @oryc/desktop-ui dev",
     "ui:build": "pnpm --filter @oryc/desktop-ui build",
+    "website:dev": "pnpm --filter @oryc/website dev",
+    "website:build": "pnpm --filter @oryc/website build",
     "prepare": "node tools/install-hooks.mjs",
     "hooks:install": "lefthook install",
     "staged:check": "node tools/check-staged.mjs",

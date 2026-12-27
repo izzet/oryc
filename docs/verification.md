@@ -1,158 +1,51 @@
-# Verification — 2026-11-07
+# Testing
 
-## Production application checks
+[Tooling](tooling.md) lists the everyday commands. This page explains what each suite
+covers, and what none of them do.
 
-The production workspace now has a console launcher (`oryc.exe`) and GUI app
-(`oryc-desktop.exe`). On Windows, CLI calls reuse the running viewer.
-Svelte/TypeScript checks pass without diagnostics. Core tests cover launch routing,
-atomic persistence, concurrent update merging, cache cleanup protecting live
-windows, snapshot authorization and cancellation on document replacement.
+## Fast checks
 
-The opt-in in-process Windows app harness verified selectable text, changed-PDF
-rendering, page 5 at 135% with fractional scroll retained, invalid update retaining
-the original canvas, the New window launch alongside an open document, recent reopening,
-and a real remote PDF rendered over native SFTP. A separate disposable Linux fixture
-verified the built-app trust fingerprint dialog, masked password submission,
-SFTP directory listing and authenticated-session handoff into the reader.
-The production remote test also passed atomic replacement with identical size
-and mtime, using forced verification, while retaining page 5 and 135% zoom.
+`pnpm validate` runs formatting, lint, type checks, the core Rust tests, and the
+citation and comment tests. It needs no SSH host. The core tests start a small SSH
+server on the loopback address to cover sign-in, reconnects and files that change
+during a download.
 
-Reports are generated under `.verification/e2e/`. Run `pnpm e2e` for local checks;
-set `ORYC_E2E_DIR` to use a separate test-data/report directory. The compact
-footer checks cover temporary missing output and invalid replacements, amber
-status labels, full diagnostics on demand, and unchanged reading-area height.
-`pnpm e2e --remote` explicitly uses the host and directory configured in
-`ORYC_E2E_REMOTE_HOST` / `ORYC_E2E_REMOTE_DIR` and tests atomic remote replacement
-with equal size/mtime. No browser debugging endpoint is
-used. Screenshot/manual visual inspection was unavailable through the native
-Computer Use helper; do not infer visual QA or clean-machine installer validation.
+## The built app
 
-Not yet established: production encrypted-key/keyboard-interactive GUI coverage,
-network fault recovery matrix, extensive color/plot and accessibility behavior,
-large-document performance, release installer installation, or real latexmk flow.
-The original standalone feasibility results below are historical and do not by
-themselves establish these production behaviors.
+`pnpm e2e` builds the desktop app and drives it from the inside through a test
+harness. It runs on Windows today. It covers:
 
-## Original feasibility probes
+- opening, replacing and rejecting PDFs while keeping the reading position
+- status messages during rebuilds and failures
+- citation previews and internal links
+- image zoom, pixel colors, selection and copying
+- Markdown preview, search, images, diagrams, export and links
+- comments, windows opened from the command line, and recent files
 
-Work performed on the actual Windows development machine, with a Linux host
-accessed using a configured SSH alias (`<ssh-alias>`) and
-`<remote-test-dir>` experiment directory.
+The test hooks are compiled only with the `e2e` feature and need a test folder in the
+environment, so normal builds do not contain them. Reports go to `.verification/e2e/`.
+Set `ORYC_E2E_DIR` to use another folder.
 
-## Results
+## A real SSH host
 
-| Check                                                                                        | Result                                                  |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| System OpenSSH access to alias and remote directory                                          | Passed                                                  |
-| Native Windows russh connection to actual Linux host                                         | Passed                                                  |
-| Host key checked against existing user known_hosts                                           | Passed                                                  |
-| Local Ed25519 identity authentication to actual host                                         | Passed                                                  |
-| SFTP readdir, regular-file stat, bounded read, pre/post metadata checks                      | Passed                                                  |
-| Two different six-page PDF revisions, both 2,221 bytes, downloaded and SHA-256 distinguished | Passed                                                  |
-| Windows OpenSSH agent named-pipe/RSA authentication                                          | Passed against disposable Linux fixture                 |
-| Password authentication                                                                      | Passed against disposable Linux fixture                 |
-| Encrypted Ed25519 key loading and authentication                                             | Passed against disposable Linux fixture                 |
-| Unknown host key rejected                                                                    | Passed against disposable Linux fixture                 |
-| Changed host key rejected                                                                    | Passed against disposable Linux fixture                 |
-| Hashed known_hosts entry on a nondefault port                                                | Passed against disposable Linux fixture                 |
-| Tauri executable with embedded Vite assets and local PDF.js worker in WebView2               | Passed                                                  |
-| Replacement PDF actually contains changed text                                               | Passed                                                  |
-| Page 5, 135% zoom, in-page vertical location retained after replacement                      | Passed                                                  |
-| Invalid replacement rejected, previous canvas retained                                       | Passed                                                  |
-| Desktop screenshot/manual visual inspection                                                  | Unavailable: native Computer Use pipe could not connect |
-| Real latexmk rebuild flow                                                                    | Not run: latexmk and pdflatex absent from remote PATH   |
-| Release installer / clean Windows install                                                    | Not tested                                              |
+`pnpm e2e --remote` opens a PDF over SFTP and replaces it with one of the same size and
+time. Set `ORYC_E2E_REMOTE_HOST` to an SSH alias and `ORYC_E2E_REMOTE_DIR` to a folder
+on that host first. The test overwrites only its own files in that folder.
 
-The app self-test measured zero-based page `4`, scale `1.35`, and page fraction
-`0.41962616822429905` both before and after reload. Its report is written to
-`.verification/viewer-report.json` (ignored by Git). Rendering and text inspection
-ran inside the built Windows app, not a browser mock. The test stages all six
-pages; it does not establish large-document performance or production viewing
-features such as text selection, search, outline, and virtualization.
+CI never runs it.
 
-An initial run found that PDF.js 6 uses `PDFDocumentProxy.loadingTask.destroy()`
-for disposal; the harness was corrected and rerun successfully.
+## Not covered
 
-The real host rejects the RSA identity currently in the Windows agent. System
-OpenSSH and the native harness both succeed with the local Ed25519 file instead.
-No keys were added to the user's agent or remote account authorized_keys. The
-agent authentication result comes from the disposable fixture, which accepts
-the existing agent's public key.
+- appearance and accessibility, which need a person
+- installing and uninstalling on a clean computer
+- encrypted keys and one-time codes entered in the Oryc window
+- repeated network failures
+- very large documents
+- the bridge against a real remote host
 
-## Viewer reproduction
+If you change one of these areas, try it by hand and say so in the pull request.
 
-Generate the second same-size fixture, then launch the built executable with
-original, replacement, and a report destination as three positional arguments:
+## Early prototypes
 
-```powershell
-python tools/make_fixture.py .verification/fixture.pdf --revision 1
-python tools/make_fixture.py .verification/replacement.pdf --revision 2
-& tools/viewer-verify/src-tauri/target/debug/oryc-viewer-verify.exe .verification/fixture.pdf .verification/replacement.pdf .verification/viewer-report.json
-```
-
-The harness sets zoom and scroll, loads the second PDF, compares reading position
-and text, then tries invalid bytes. The window should report PASS. Normal launch
-with only the first path opens a PDF with Reload and a zoom input. No file dialog,
-remote launch syntax, background watching, or application recents exist yet.
-
-## SSH fixture reproduction
-
-`tools/sftp_fixture_server.py` uses Paramiko already available on the Linux host.
-It binds only loopback, permits read-only SFTP under the experiment directory,
-and exits after 180 seconds. It provides no shell and installs no service. The
-literal password `sshpdf-test-only` is disposable test data, not an account secret.
-Fixture access is carried over a temporary local SSH port forward.
-
-From the repository root, export the current agent's public key and upload only
-the fixture code and public key list:
-
-```powershell
-ssh-add -L | Set-Content .verification/fixture_agent.pub -Encoding ascii
-scp tools/sftp_fixture_server.py .verification/fixture_agent.pub <ssh-alias>:<remote-test-dir>/
-ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -L 127.0.0.1:22230:127.0.0.1:22230 <ssh-alias> 'python3 -u <remote-test-dir>/sftp_fixture_server.py <remote-test-dir> 22230'
-```
-
-Keep that terminal running; use another terminal for the probe:
-
-```powershell
-scp <ssh-alias>:<remote-test-dir>/fixture_known_hosts .verification/fixture_known_hosts
-$env:ORYC_VERIFY_KNOWN_HOSTS = Join-Path (Get-Location) '.verification/fixture_known_hosts'
-$env:ORYC_VERIFY_PORT = '22230'
-cargo run --locked --manifest-path tools/ssh-verify/Cargo.toml -- fixture@127.0.0.1 /fixture.pdf --fixture-password
-cargo run --locked --manifest-path tools/ssh-verify/Cargo.toml -- fixture@127.0.0.1 /fixture.pdf
-```
-
-The fixture host key is generated per run and copied over the existing verified
-OpenSSH connection. The probe never accepts unknown keys or writes trust entries.
-An empty trust file must fail as unknown; replacing the fixture's recorded RSA
-key with a different RSA public key must fail as changed. `ssh-keygen -H -f FILE`
-can hash a copy of the fixture trust file for the hashed-entry check.
-
-For the encrypted identity test, create a disposable Ed25519 key using
-`ssh-keygen -t ed25519 -N sshpdf-test-only -f .verification/encrypted_ed25519`,
-append its `.pub` file to the fixture public key list, and upload that list again.
-Run the probe with `--identity .verification/encrypted_ed25519
---fixture-passphrase`. The test-only password/passphrase flags are restricted to
-the `fixture` user at `127.0.0.1`. Normal `--password` and encrypted-key paths use
-masked terminal prompts; app authentication dialogs remain unimplemented.
-
-Unset `ORYC_VERIFY_PORT` and `ORYC_VERIFY_KNOWN_HOSTS` before probing the real
-host again. `ORYC_VERIFY_OUTPUT` optionally saves the downloaded bytes to a
-local path; otherwise the probe retains no PDF cache.
-
-## Original post-spike implementation boundary (historical)
-
-The foundational native SSH/SFTP and embedded PDF rendering routes work on this
-Windows machine. Proceed with the real application and its first-class Windows
-CLI: `oryc [LOCAL_PATH | HOST_ALIAS:/absolute/remote/path.pdf]` opens the
-UI, and no arguments opens Home. Remote paths must be passed directly to SFTP.
-
-Still required: shared document/snapshot controller, background watching and
-forced verification, cancellation/generation safety, async UI credential/trust
-challenges, recents, full PDF viewer controls, CLI-to-UI integration and packaging.
-The probes are deliberately separate from the production application.
-
-API references used: [russh](https://docs.rs/russh/0.65.1/russh/),
-[russh-sftp](https://docs.rs/russh-sftp/3.0.1/russh_sftp/),
-[Tauri binary IPC](https://v2.tauri.app/develop/calling-rust/), and
-[PDF.js examples](https://github.com/mozilla/pdf.js/tree/master/examples).
+`tools/ssh-verify` and `tools/viewer-verify` tested the SSH and PDF approach before the
+app existed. They are not part of the product and are kept for reference.

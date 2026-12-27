@@ -1,4 +1,6 @@
 packages:
   - typescript/*
 ignoredBuiltDependencies:
+  - esbuild
   - lefthook
+  - sharp

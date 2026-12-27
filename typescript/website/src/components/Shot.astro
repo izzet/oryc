@@ -1,0 +1,24 @@
+---
+import { path } from '../guides';
+
+interface Props {
+  name: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  eager?: boolean;
+}
+const { name, alt, width = 1240, height = 790, eager = false } = Astro.props;
+const source = (size: number) => path(`shots/${name}-${size}.webp`);
+---
+
+<img
+  src={source(1240)}
+  srcset={`${source(1240)} 1240w, ${source(2480)} 2480w`}
+  sizes="(min-width: 1200px) 1120px, 94vw"
+  {alt}
+  {width}
+  {height}
+  loading={eager ? 'eager' : 'lazy'}
+  decoding="async"
+/>

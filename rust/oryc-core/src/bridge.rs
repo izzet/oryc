@@ -1228,9 +1228,9 @@ mod tests {
     fn parses_stale_control_socket_paths_from_ssh_check_stderr() {
         assert_eq!(
             parse_stale_control_socket_path(
-                "Control socket connect(/home/izzet/.ssh/cm-43af9414882c0d659a50ba7dfc8396b8fcb8a857): Connection refused\n"
+                "Control socket connect(/home/user/.ssh/cm-43af9414882c0d659a50ba7dfc8396b8fcb8a857): Connection refused\n"
             ),
-            Some("/home/izzet/.ssh/cm-43af9414882c0d659a50ba7dfc8396b8fcb8a857".into())
+            Some("/home/user/.ssh/cm-43af9414882c0d659a50ba7dfc8396b8fcb8a857".into())
         );
         assert_eq!(
             parse_stale_control_socket_path(

@@ -5,10 +5,11 @@
   "scripts": {
     "app:install": "node tools/desktop.mjs install",
     "build": "node tools/desktop.mjs build --debug --no-bundle",
+    "cargo:order": "node tools/check-cargo-order.mjs",
     "check": "pnpm --filter @oryc/desktop-ui check",
     "dev": "node tools/desktop.mjs dev",
     "e2e": "node tools/desktop.mjs build --debug --no-bundle --features e2e && node tools/e2e.mjs",
-    "format": "prettier --write . && syncpack format",
+    "format": "prettier --write . && syncpack format && pnpm cargo:order --fix",
     "format:check": "prettier --check .",
     "hooks:install": "lefthook install",
     "knip": "knip",
@@ -25,7 +26,7 @@
     "test:comments": "node tools/comments.test.mjs",
     "ui:build": "pnpm --filter @oryc/desktop-ui build",
     "ui:dev": "pnpm --filter @oryc/desktop-ui dev",
-    "validate": "pnpm format:check && pnpm lint && pnpm syncpack:check && pnpm knip && pnpm check && pnpm test:citations && pnpm test:comments && pnpm rust:fmt && pnpm test",
+    "validate": "pnpm format:check && pnpm lint && pnpm syncpack:check && pnpm knip && pnpm cargo:order && pnpm check && pnpm test:citations && pnpm test:comments && pnpm rust:fmt && pnpm test",
     "website:build": "pnpm --filter @oryc/website build",
     "website:dev": "pnpm --filter @oryc/website dev"
   },

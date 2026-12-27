@@ -14,6 +14,7 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm lint` / `pnpm lint:fix`             | ESLint for production Svelte/TypeScript and Node helpers                                             |
 | `pnpm syncpack:check`                     | Check that `package.json` files are sorted and agree on versions                                     |
 | `pnpm knip`                               | Find unused files, dependencies and exports                                                          |
+| `pnpm cargo:order`                        | Check that Cargo dependencies are in alphabetical order                                              |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |

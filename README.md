@@ -116,7 +116,7 @@ oryc close --id failed-payment
 
 To let a remote Linux/macOS host call `oryc` directly and pop open artifacts on your local desktop:
 
-1. Add any SSH host alias with `oryc bridge add <alias>` (or on Windows, `oryc bridge add <alias> --wsl [distro]` for hosts needing password/MFA auth, `ProxyJump`, or persistent Linux `ControlMaster` sessions, then run `oryc bridge auth <alias>` once). Check bridge status with `oryc bridge status`.
+1. Add any SSH host alias with `oryc bridge add <alias>` (or on Windows, `oryc bridge add <alias> --wsl [distro]` for hosts needing password/MFA auth, `ProxyJump`, or persistent Linux `ControlMaster` sessions, then run `oryc bridge reconnect <alias>` once). Check bridge status with `oryc bridge status`.
 2. On the remote host, run `oryc open`, `oryc list`, `oryc inspect`, `oryc wait`, `oryc annotate`, `oryc show`, `oryc comment`, `oryc focus`, or `oryc close` normally (installed at `~/.local/bin/oryc`) — remote paths map automatically to your SSH alias while Oryc fetches and watches them over SFTP.
 3. For [Herdr](https://github.com/izzet/herdr) users, install the **Open in Oryc** plugin locally (and on remote hosts for `oryc://` links):
 

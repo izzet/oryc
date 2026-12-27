@@ -598,7 +598,7 @@ impl Session {
                     crate::bridge::SshFailureKind::AuthFailed
                 ) {
                     bail!(
-                        "Authentication required for WSL host '{alias}'. Run `oryc bridge auth {alias}` in a terminal, then Retry."
+                        "Authentication required for WSL host '{alias}'. Run `oryc bridge reconnect {alias}` in a terminal, then Retry."
                     );
                 }
                 if !detail.is_empty() {

@@ -57,7 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build Windows NSIS installer
         run: pnpm package
-      - name: Upload installer and checksum to GitHub Release
+      - name: Upload the installer, portable zip and checksums
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,7 +68,81 @@ jobs:
           if (-not (Test-Path $installer)) {
             throw "Expected installer not found at $installer"
           }
-          $hash = (Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant()
-          $checksum = "$installer.sha256"
-          "$hash  $(Split-Path -Leaf $installer)" | Set-Content -Path $checksum -Encoding ascii
-          gh release upload $env:RELEASE_TAG $installer $checksum --clobber
+          # Scoop unpacks this instead of running the installer.
+          $portable = "target/release/Oryc_${env:RELEASE_VERSION}_x64-portable.zip"
+          Compress-Archive -DestinationPath $portable -Path @(
+            'target/release/oryc.exe'
+            'target/release/oryc-desktop.exe'
+            'target/release/oryc-bridge.exe'
+            'LICENSE'
+          )
+          $assets = foreach ($file in $installer, $portable) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)" | Set-Content -Path "$file.sha256" -Encoding ascii
+            $file
+            "$file.sha256"
+          }
+          gh release upload $env:RELEASE_TAG $assets --clobber
+
+  winget:
+    name: Submit to winget
+    needs: [release-please, package-windows]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+      KOMAC_SHA256: 38a5a53b2291e959157a46a9ed2f20c1c66e9e238666780519650fcc8d37ad58
+    steps:
+      - name: Open the update pull request
+        shell: pwsh
+        run: |
+          if (-not $env:WINGET_TOKEN) {
+            Write-Output '::warning::WINGET_TOKEN is not set; skipping winget.'
+            exit 0
+          }
+          # komac can only update a package winget already lists. The first
+          # version is submitted by hand; see docs/tooling.md.
+          try {
+            Invoke-RestMethod 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/i/Izzet/Oryc' -Headers @{ Authorization = "Bearer $env:WINGET_TOKEN" } | Out-Null
+          } catch {
+            if ($_.Exception.Response.StatusCode -ne 404) { throw }
+            Write-Output '::warning::Izzet.Oryc is not in winget yet; skipping.'
+            exit 0
+          }
+          Invoke-WebRequest 'https://github.com/RussellBanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-pc-windows-msvc.exe' -OutFile komac.exe
+          if ((Get-FileHash komac.exe -Algorithm SHA256).Hash -ne $env:KOMAC_SHA256) {
+            throw 'komac.exe does not match its pinned checksum.'
+          }
+          $url = "https://github.com/izzet/oryc/releases/download/v$env:RELEASE_VERSION/Oryc_$($env:RELEASE_VERSION)_x64-setup.exe"
+          ./komac.exe update Izzet.Oryc --version $env:RELEASE_VERSION --urls $url --submit --token $env:WINGET_TOKEN
+
+  chocolatey:
+    name: Push to Chocolatey
+    needs: [release-please, package-windows]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+      RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - name: Pack and push
+        shell: pwsh
+        run: |
+          if (-not $env:CHOCOLATEY_API_KEY) {
+            Write-Output '::warning::CHOCOLATEY_API_KEY is not set; skipping Chocolatey.'
+            exit 0
+          }
+          ./packaging/chocolatey/pack.ps1 -Version $env:RELEASE_VERSION -Tag $env:RELEASE_TAG
+          choco push "oryc.$env:RELEASE_VERSION.nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY

@@ -39,6 +39,7 @@
     "targets": [
       "nsis"
     ],
+    "publisher": "Izzet Yildirim",
     "shortDescription": "Local files. Remote machines. One reader.",
     "icon": [
       "icons/icon.ico"

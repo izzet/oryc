@@ -71,6 +71,28 @@ open with the next version and its changelog. Merging that pull request creates
 the tag and the GitHub Release, and then builds and attaches the installer. Do not
 edit the version files or `CHANGELOG.md` by hand.
 
+CI does not start by itself on the release pull request, because a workflow opened
+it. Open the pull request and choose **Approve workflows to run**, again after each
+time release-please updates it.
+
+## Package managers
+
+Each release carries the installer, a portable zip and their checksums. The release
+workflow then publishes to these:
+
+| Manager    | Uses      | Needs                                                                                  |
+| ---------- | --------- | -------------------------------------------------------------------------------------- |
+| winget     | Installer | `WINGET_TOKEN` secret: a classic token with `public_repo`                              |
+| Chocolatey | Installer | `CHOCOLATEY_API_KEY` secret                                                            |
+| Scoop      | Zip       | Nothing here. [izzet/scoop-bucket](https://github.com/izzet/scoop-bucket) polls GitHub |
+
+A job whose secret is missing passes with a warning. After adding the secret, re-run
+that job from the release's workflow run.
+
+The winget job only updates a listed package. Submit the first version by hand with
+`komac new Izzet.Oryc` and the installer's URL. New packages on winget and
+Chocolatey are reviewed before they can be installed.
+
 ## GitHub Actions
 
 The workflow runs on PRs, pushes to `main`, merge-queue groups, and manual dispatch.

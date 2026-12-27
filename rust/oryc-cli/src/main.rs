@@ -334,20 +334,15 @@ fn parse_bridge_host_args(args: &[String]) -> Result<(String, bridge::HostTransp
 fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
     let control = bridge::ensure_wsl_ssh_ready_for_host(distro, host)?;
 
-    let check_status = Command::new("wsl.exe")
-        .env("WSL_UTF8", "1")
-        .args(bridge::wsl_exec_prefix(distro))
-        .args(["ssh", "-O", "check"])
-        .args(control.check_args())
-        .arg(host)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .context("Failed to check WSL SSH ControlMaster status")?;
-    if check_status.success() {
-        println!("WSL session for '{host}' is already active.");
-        return Ok(());
+    match bridge::check_wsl_control_master(distro, &control, host, true)? {
+        bridge::WslControlMasterState::Active => {
+            println!("WSL session for '{host}' is already active.");
+            return Ok(());
+        }
+        bridge::WslControlMasterState::StaleSocketRemoved(path) => {
+            println!("Removed stale WSL SSH control socket ({path}).");
+        }
+        bridge::WslControlMasterState::Inactive => {}
     }
 
     println!("Authenticating '{host}' via WSL (enter password/OTP below if prompted)...");
@@ -370,6 +365,11 @@ fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
         status.success(),
         "SSH authentication for '{host}' failed inside WSL (exit {})",
         status.code().unwrap_or(1)
+    );
+    ensure!(
+        bridge::check_wsl_control_master(distro, &control, host, false)?
+            == bridge::WslControlMasterState::Active,
+        "SSH authenticated for '{host}', but no active WSL ControlMaster socket is listening (multiplexing may have been disabled)"
     );
     Ok(())
 }

@@ -55,6 +55,13 @@ The installer works for your user account only. It adds `oryc` to your `PATH`, a
 Oryc to **Open with**, and starts the [bridge](docs/security.md#the-bridge) when you
 sign in. Your default apps do not change.
 
+[Chocolatey](https://community.chocolatey.org/packages/oryc) runs the same installer.
+Use an administrator shell:
+
+```powershell
+choco install oryc
+```
+
 You can install with [Scoop](https://scoop.sh) instead:
 
 ```powershell

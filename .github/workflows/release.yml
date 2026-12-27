@@ -82,7 +82,7 @@ jobs:
           )
           $assets = foreach ($file in $installer, $portable) {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
-            "$hash  $(Split-Path -Leaf $file)" | Set-Content -Path "$file.sha256" -Encoding ascii
+            "$hash  $(Split-Path -Leaf $file)`n" | Set-Content -Path "$file.sha256" -Encoding ascii -NoNewline
             $file
             "$file.sha256"
           }

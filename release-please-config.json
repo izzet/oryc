@@ -53,6 +53,11 @@
           "jsonpath": "$.version"
         },
         {
+          "type": "toml",
+          "path": "integrations/herdr/herdr-plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
           "type": "json",
           "path": "typescript/oryc-desktop-ui/package.json",
           "jsonpath": "$.version"

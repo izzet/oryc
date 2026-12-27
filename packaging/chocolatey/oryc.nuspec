@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>oryc</id>
+    <version>0.0.0</version>
+    <packageSourceUrl>https://github.com/izzet/oryc/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>izzet</owners>
+    <title>Oryc</title>
+    <authors>Izzet Yildirim</authors>
+    <projectUrl>https://oryc.app/</projectUrl>
+    <iconUrl>__ICON_URL__</iconUrl>
+    <releaseNotes>__RELEASE_NOTES__</releaseNotes>
+    <copyright>2026 Izzet Yildirim</copyright>
+    <licenseUrl>https://github.com/izzet/oryc/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/izzet/oryc</projectSourceUrl>
+    <docsUrl>https://oryc.app/docs/usage/</docsUrl>
+    <bugTrackerUrl>https://github.com/izzet/oryc/issues</bugTrackerUrl>
+    <tags>oryc pdf markdown image viewer ssh sftp latex coding-agents</tags>
+    <summary>Local files. Remote machines. One reader.</summary>
+    <description>
+Oryc is a desktop viewer for PDFs, images and Markdown, on your computer or over SSH. When a build, script or coding agent changes the file, Oryc updates it in place and keeps your position. There is no account, cloud service or telemetry.
+
+The installer works for the current user only. It adds `oryc` to your PATH, adds Oryc to "Open with", and starts the Oryc bridge when you sign in.
+    </description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

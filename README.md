@@ -44,7 +44,7 @@ what Oryc connects to and what the bridge changes on a remote host.
 
 ### Windows
 
-1. Download `Oryc_<version>_x64-setup.exe` from the
+1. Download `Oryc-windows-x64-setup.exe` from the
    [latest release](https://github.com/izzet/oryc/releases/latest).
 2. Run it. The installer is not code-signed yet, so Windows may show a SmartScreen
    warning. Compare the file with the `.sha256` file in the release, then choose

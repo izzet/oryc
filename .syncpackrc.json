@@ -1,0 +1,11 @@
+{
+  "sortFirst": [
+    "name",
+    "description",
+    "version",
+    "private",
+    "packageManager",
+    "type",
+    "scripts"
+  ]
+}

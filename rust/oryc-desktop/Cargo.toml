@@ -18,12 +18,12 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow.workspace = true
 oryc-core = { path = "../oryc-core" }
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "=2.8.4"
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-opener = "2.7.3"
+tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.10"

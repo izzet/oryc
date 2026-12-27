@@ -9,10 +9,10 @@ name = "oryc"
 path = "src/main.rs"
 
 [dependencies]
-oryc-core = { path = "../oryc-core", default-features = false }
 anyhow.workspace = true
-serde_json.workspace = true
 dirs.workspace = true
+oryc-core = { path = "../oryc-core", default-features = false }
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

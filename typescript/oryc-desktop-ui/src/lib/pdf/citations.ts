@@ -38,7 +38,7 @@ export interface CitationPreview {
   citation: Citation;
 }
 
-export async function pageLayout(page: PDFPageProxy): Promise<Layout> {
+async function pageLayout(page: PDFPageProxy): Promise<Layout> {
   const viewport = page.getViewport({ scale: 1 });
   const content = await page.getTextContent();
   const unit = Math.hypot(viewport.transform[0], viewport.transform[1]);

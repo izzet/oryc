@@ -21,7 +21,7 @@ function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
-export function normalizeRotation(rotation: number): 0 | 90 | 180 | 270 {
+function normalizeRotation(rotation: number): 0 | 90 | 180 | 270 {
   const normalized = (((Math.round(rotation / 90) * 90) % 360) + 360) % 360;
   if (normalized === 90 || normalized === 180 || normalized === 270) {
     return normalized;
@@ -46,6 +46,7 @@ export function percentRectToScreenInsets(
   }
 }
 
+/** @public Used by tools/comments.test.mjs. */
 export function screenPercentToUnrotated(
   left: number,
   top: number,
@@ -76,6 +77,7 @@ export function screenPercentToUnrotated(
   }
 }
 
+/** @public Used by tools/comments.test.mjs. */
 export function unionPercentRects(rects: PercentRect[]): PercentRect | null {
   if (!rects.length) return null;
   let minX = rects[0].x;
@@ -96,6 +98,7 @@ export function unionPercentRects(rects: PercentRect[]): PercentRect | null {
   };
 }
 
+/** @public Used by tools/comments.test.mjs. */
 export function mergeScreenLineRects(rects: ScreenRect[]): ScreenRect[] {
   const valid = rects.filter(
     (rect) => rect.right - rect.left >= 1 && rect.bottom - rect.top >= 1,

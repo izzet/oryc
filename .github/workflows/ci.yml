@@ -63,6 +63,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm lint
+      - run: pnpm syncpack:check
+      - run: pnpm knip
+      - run: pnpm cargo:order
       - run: pnpm check
       - run: pnpm test:citations
       - run: pnpm rust:fmt

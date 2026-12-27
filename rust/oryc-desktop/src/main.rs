@@ -21,8 +21,8 @@ type Service = Arc<Core>;
 pub(crate) const BLANK_WINDOW: &str = "--blank";
 const OPEN_RECENT: &str = "--open-recent";
 const AGENT_OPEN: &str = "--agent-open";
-const DARK_BG: Color = Color(0x11, 0x15, 0x1c, 0xff);
-const LIGHT_BG: Color = Color(0xf3, 0xf5, 0xf8, 0xff);
+const DARK_BG: Color = Color(0x12, 0x1a, 0x18, 0xff);
+const LIGHT_BG: Color = Color(0xfc, 0xfa, 0xf3, 0xff);
 const REVEAL_FALLBACK_MS: u64 = 2_000;
 struct WindowReveal(AtomicBool);
 #[cfg(windows)]

@@ -7,6 +7,8 @@
   import pdfIcon from '../../../rust/oryc-desktop/icons/pdf.ico?url';
   import markdownIcon from '../../../rust/oryc-desktop/icons/markdown.ico?url';
   import imageIcon from '../../../rust/oryc-desktop/icons/image.ico?url';
+  import Mark from './features/brand/Mark.svelte';
+  import Wordmark from './features/brand/Wordmark.svelte';
   import DocumentViewer from './features/document/DocumentViewer.svelte';
   import StatusBar from './features/reader/StatusBar.svelte';
   import Connection from './features/connection/Connection.svelte';
@@ -89,6 +91,26 @@
         rendering: readerFeedback.id === id && readerFeedback.rendering,
       };
   }
+  // Light the header mark's eye briefly when the open document gets a new revision.
+  let updated = $state(false);
+  let seen: { id: string; revision: string | null } | null = null;
+  let updatedTimer: ReturnType<typeof setTimeout> | undefined;
+  function noteRevision(next: State['document']) {
+    const changed =
+      !!next?.confirmed &&
+      seen?.id === next.id &&
+      !!seen.revision &&
+      seen.revision !== next.confirmed;
+    if (changed || seen?.id !== next?.id) {
+      clearTimeout(updatedTimer);
+      updated = changed;
+      if (changed) updatedTimer = setTimeout(() => (updated = false), 3000);
+    }
+    seen = next && {
+      id: next.id,
+      revision: next.confirmed ?? (seen?.id === next.id ? seen.revision : null),
+    };
+  }
   const unlisten: UnlistenFn[] = [];
   let lastTitle = '',
     closing = false;
@@ -110,6 +132,7 @@
         const result = await invoke<State>('state');
         if (alive) {
           workspace = result;
+          noteRevision(result.document);
           const title = result.document
             ? `${result.document.name} · ${label(result.document.target)} — Oryc`
             : 'Oryc';
@@ -222,6 +245,7 @@
   });
   onDestroy(() => {
     alive = false;
+    clearTimeout(updatedTimer);
     unlisten.forEach((fn) => fn());
   });
   function keyboard(event: KeyboardEvent) {
@@ -261,7 +285,8 @@
     <button
       class="brand"
       onclick={() => void home()}
-      title="Close document and return Home">⇄ <span>Oryc</span></button
+      title="Close document and return Home"
+      ><Mark lit={updated} /><Wordmark /></button
     >
     <div class="window-document">
       {document?.name ?? 'Your reading workspace'}
@@ -277,7 +302,21 @@
         settingsOpen = true;
       }}
       title="Settings"
-      aria-label="Settings">⚙</button
+      aria-label="Settings"
+      ><svg
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        aria-hidden="true"
+        ><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle
+          cx="16"
+          cy="7"
+          r="3"
+        /><circle cx="8" cy="17" r="3" /></svg
+      ></button
     >
   </nav>
   {#if workspace.warning}<div class="warning-banner">
@@ -311,15 +350,9 @@
         />{/key}{/if}
   {:else}
     <main class="home">
-      <div class="home-topline">
-        <span class="wordmark">Oryc<span class="version">PREVIEW</span></span
-        ><span class="muted small"
-          >Local files. Remote machines. One reader.</span
-        >
-      </div>
       <section class="home-intro">
-        <p class="eyebrow">YOUR DOCUMENTS, WITHIN REACH</p>
-        <h1>Open files.<br /><span>Follow your changes.</span></h1>
+        <div class="home-mark"><Mark height={260} detailed /></div>
+        <h1>Local files.<br />Remote machines.<br />One reader.</h1>
         <p class="intro-copy">
           Preview a PDF, image, or Markdown file from this computer or over SSH.
           Oryc refreshes the preview when the file changes.
@@ -327,14 +360,34 @@
       </section>
       <div class="open-actions">
         <button class="open-card" onclick={() => void local()}
-          ><span class="action-icon">▤</span><strong>Open file</strong><span
-            >Choose a PDF, image, or Markdown file</span
+          ><svg
+            viewBox="0 0 24 24"
+            width="26"
+            height="26"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v5h5" /></svg
+          ><span class="open-card-text"
+            ><strong>Open file</strong><span
+              >Choose a PDF, image, or Markdown file</span
+            ></span
           ><kbd>Ctrl O</kbd></button
         >
-        <button class="open-card remote" onclick={showConnection}
-          ><span class="action-icon">⇄</span><strong>Open from SSH</strong><span
-            >Connect, browse, and watch remotely</span
-          ><span class="action-arrow">↗</span></button
+        <button class="open-card" onclick={showConnection}
+          ><svg
+            viewBox="0 0 24 24"
+            width="26"
+            height="26"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"><path d="m4 5 7 7-7 7M12 19h8" /></svg
+          ><span class="open-card-text"
+            ><strong>Open from SSH</strong><span
+              >Connect, browse, and watch remotely</span
+            ></span
+          ></button
         >
       </div>
       <section class="recents">
@@ -376,7 +429,7 @@
               </div>{/each}
           </div>
         {:else}<div class="recent-empty">
-            <span>▤</span>
+            <Mark height={34} />
             <p>
               {ready
                 ? 'Your next read starts here.'
@@ -389,7 +442,7 @@
       </section>
       <div class="cli-hint">
         <span class="muted">From your terminal</span><code
-          >oryc iit-ares:/home/iyildirim/paper/main.pdf</code
+          >oryc devbox:/home/alice/paper/main.pdf</code
         >
       </div>
       <p class="privacy-note">

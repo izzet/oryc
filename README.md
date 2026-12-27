@@ -8,7 +8,9 @@
 [![release](https://img.shields.io/github/v/release/izzet/oryc)](https://github.com/izzet/oryc/releases)
 [![license](https://img.shields.io/github/license/izzet/oryc)](LICENSE)
 
-**A fast desktop viewer for local and SSH/SFTP PDFs, images, and Markdown — with live reload and two-way coding-agent integration.**
+**Local files. Remote machines. One reader.**
+
+A fast desktop viewer for local and SSH/SFTP PDFs, images, and Markdown — with live reload and two-way coding-agent integration.
 
 Oryc opens local files and remote SSH/SFTP artifacts without mounting remote filesystems or running a remote daemon. When a remote build, plot script, or coding agent updates a file, Oryc reloads it in place while preserving your page, zoom, scroll position, and comments.
 

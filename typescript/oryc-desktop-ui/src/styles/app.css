@@ -6,20 +6,20 @@ body,
 #app {
   height: 100%;
   margin: 0;
-  background: #11151c;
+  background: #121a18;
   color-scheme: dark;
 }
 html.light,
 html.light body,
 html.light #app {
-  background: #f3f5f8;
+  background: #fcfaf3;
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
   html.follow-system,
   html.follow-system body,
   html.follow-system #app {
-    background: #f3f5f8;
+    background: #fcfaf3;
     color-scheme: light;
   }
 }
@@ -74,15 +74,16 @@ button {
   transition: background 0.12s;
 }
 .app {
-  --bg: #11151c;
-  --raised: #1d2430;
-  --panel: #171d26;
-  --hover: #293343;
-  --line: #2d3644;
-  --text: #e7edf5;
-  --muted: #929eaf;
+  --bg: #121a18;
+  --raised: #1d2a26;
+  --panel: #18231f;
+  --hover: #283a34;
+  --line: #2e3f39;
+  --text: #f6efde;
+  --muted: #9dada6;
   --accent: #82d9c4;
   --accent-bg: #203b37;
+  --on-accent: #0b211c;
   --error: #f3b18f;
   --status-warning: #e4a943;
   --status-error: #ed8b8b;
@@ -106,15 +107,16 @@ button {
   color: var(--text);
 }
 .light {
-  --bg: #f3f5f8;
+  --bg: #fcfaf3;
   --raised: #fff;
-  --panel: #e9edf2;
-  --hover: #dfe6ee;
-  --line: #c8d0da;
-  --text: #1e2b3b;
-  --muted: #58687c;
+  --panel: #f3ecdb;
+  --hover: #eae1cb;
+  --line: #dad2be;
+  --text: #1b2a26;
+  --muted: #5b6964;
   --accent: #147c68;
-  --accent-bg: #d2eee7;
+  --accent-bg: #dcece3;
+  --on-accent: #fff;
   --error: #a33d20;
   --status-warning: #916000;
   --status-error: #b33c3c;
@@ -134,15 +136,16 @@ button {
 }
 @media (prefers-color-scheme: light) {
   .follow-system {
-    --bg: #f3f5f8;
+    --bg: #fcfaf3;
     --raised: #fff;
-    --panel: #e9edf2;
-    --hover: #dfe6ee;
-    --line: #c8d0da;
-    --text: #1e2b3b;
-    --muted: #58687c;
+    --panel: #f3ecdb;
+    --hover: #eae1cb;
+    --line: #dad2be;
+    --text: #1b2a26;
+    --muted: #5b6964;
     --accent: #147c68;
-    --accent-bg: #d2eee7;
+    --accent-bg: #dcece3;
+    --on-accent: #fff;
     --error: #a33d20;
     --status-warning: #916000;
     --status-error: #b33c3c;
@@ -175,8 +178,7 @@ button {
   margin-bottom: 13px;
 }
 .brand {
-  color: var(--accent);
-  font-size: 26px;
+  color: var(--text);
   border: 0;
   background: none;
   padding: 1px 13px;
@@ -409,40 +411,36 @@ button {
   overflow: auto;
   flex: 1;
 }
-.home-topline {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.wordmark {
-  font-size: 17px;
-  font-weight: 750;
-  letter-spacing: 1px;
-}
-.version {
-  font-size: 9px;
-  margin-left: 10px;
-  color: var(--muted);
-  padding: 3px 5px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  vertical-align: middle;
-}
 .home-intro {
-  padding: 60px 0 28px;
+  position: relative;
+  padding: 44px 0 34px;
+}
+.home-mark {
+  position: absolute;
+  right: 24px;
+  bottom: -14px;
+  color: color-mix(in srgb, var(--accent-bg) 55%, var(--bg));
+  pointer-events: none;
+}
+.light .home-mark {
+  color: var(--panel);
+}
+@media (prefers-color-scheme: light) {
+  .follow-system .home-mark {
+    color: var(--panel);
+  }
 }
 .home h1 {
-  font-size: 46px;
-  font-weight: 650;
-  letter-spacing: -1.8px;
-  line-height: 1.15;
-}
-.home h1 span {
-  color: var(--muted);
+  position: relative;
+  font-size: 50px;
+  font-weight: 700;
+  letter-spacing: -1.9px;
+  line-height: 1.12;
 }
 .intro-copy {
   color: var(--muted);
-  max-width: 510px;
+  position: relative;
+  max-width: 440px;
   line-height: 1.7;
   font-size: 14px;
   margin-top: 19px;
@@ -455,40 +453,35 @@ button {
 .open-card {
   position: relative;
   text-align: left;
-  padding: 23px 24px;
+  padding: 24px 22px;
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  border-radius: 10px;
+}
+.open-card svg {
+  flex: none;
+  color: var(--accent);
+}
+.open-card-text {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  border-radius: 11px;
-  background: var(--panel);
+  gap: 5px;
+  min-width: 0;
 }
 .open-card strong {
   font-size: 16px;
   font-weight: 600;
 }
-.open-card > span:not(.action-icon):not(.action-arrow) {
+.open-card-text span {
   color: var(--muted);
   font-size: 12px;
 }
-.action-icon {
-  font-size: 25px;
-  color: var(--accent);
-  margin-bottom: 8px;
-}
-.open-card.remote {
-  border-color: #46665e;
-  background: linear-gradient(130deg, var(--panel), var(--accent-bg));
-}
-.open-card kbd,
-.action-arrow {
-  position: absolute;
-  top: 24px;
-  right: 22px;
+.open-card kbd {
+  margin-left: auto;
   color: var(--muted);
   font-size: 11px;
-}
-.action-arrow {
-  font-size: 21px;
+  white-space: nowrap;
 }
 .recents {
   margin-top: 37px;
@@ -517,8 +510,7 @@ button {
   text-align: center;
   color: var(--muted);
 }
-.recent-empty > span {
-  font-size: 24px;
+.recent-empty svg {
   opacity: 0.6;
 }
 .recent-empty p {
@@ -1121,7 +1113,7 @@ button {
 }
 .primary {
   background: var(--accent) !important;
-  color: #0b211c;
+  color: var(--on-accent);
   border-color: transparent;
   font-weight: 650;
 }
@@ -1229,10 +1221,13 @@ button {
     padding: 25px;
   }
   .home-intro {
-    padding-top: 37px;
+    padding-top: 28px;
+  }
+  .home-mark {
+    right: 0;
   }
   .home h1 {
-    font-size: 38px;
+    font-size: 42px;
   }
   .toolbar button span {
     display: none;
@@ -1263,12 +1258,6 @@ button {
   align-items: center;
   gap: 9px;
   padding: 0 12px 0 0;
-}
-.window-header .brand span {
-  font-size: 12px;
-  letter-spacing: 1px;
-  font-weight: 700;
-  color: var(--text);
 }
 .window-document {
   flex: 1;

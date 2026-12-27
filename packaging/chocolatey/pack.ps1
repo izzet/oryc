@@ -6,8 +6,8 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $release = "https://github.com/izzet/oryc/releases"
-$url = "$release/download/$Tag/Oryc_${Version}_x64-setup.exe"
-$installer = Join-Path ([IO.Path]::GetTempPath()) "Oryc_${Version}_x64-setup.exe"
+$url = "$release/download/$Tag/Oryc-windows-x64-setup.exe"
+$installer = Join-Path ([IO.Path]::GetTempPath()) "oryc-$Version-setup.exe"
 Invoke-WebRequest -Uri $url -OutFile $installer
 
 $values = @{

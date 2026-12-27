@@ -66,6 +66,7 @@ jobs:
       - run: pnpm syncpack:check
       - run: pnpm knip
       - run: pnpm cargo:order
+      - run: pnpm version:check
       - run: pnpm check
       - run: pnpm test:citations
       - run: pnpm rust:fmt

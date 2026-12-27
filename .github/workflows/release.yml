@@ -64,12 +64,16 @@ jobs:
           RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
           RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
         run: |
-          $installer = "target/release/bundle/nsis/Oryc_${env:RELEASE_VERSION}_x64-setup.exe"
-          if (-not (Test-Path $installer)) {
-            throw "Expected installer not found at $installer"
+          $built = "target/release/bundle/nsis/Oryc_${env:RELEASE_VERSION}_x64-setup.exe"
+          if (-not (Test-Path $built)) {
+            throw "Expected installer not found at $built"
           }
+          # Release files are named Oryc-<os>-<arch>, without the version, so
+          # releases/latest/download/<name> always works.
+          $installer = 'target/release/Oryc-windows-x64-setup.exe'
+          Copy-Item $built $installer
           # Scoop unpacks this instead of running the installer.
-          $portable = "target/release/Oryc_${env:RELEASE_VERSION}_x64-portable.zip"
+          $portable = 'target/release/Oryc-windows-x64.zip'
           Compress-Archive -DestinationPath $portable -Path @(
             'target/release/oryc.exe'
             'target/release/oryc-desktop.exe'
@@ -83,6 +87,18 @@ jobs:
             "$file.sha256"
           }
           gh release upload $env:RELEASE_TAG $assets --clobber
+      - name: Put the install section above the release notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          $notes = gh release view $env:RELEASE_TAG --json body --jq .body | Out-String
+          if ($notes -notmatch '(?m)^## Install') {
+            $install = Get-Content .github/release-install.md -Raw
+            Set-Content -Path release-notes.md -Value ($install + "`n" + $notes)
+            gh release edit $env:RELEASE_TAG --notes-file release-notes.md
+          }
 
   winget:
     name: Submit to winget
@@ -117,7 +133,7 @@ jobs:
           if ((Get-FileHash komac.exe -Algorithm SHA256).Hash -ne $env:KOMAC_SHA256) {
             throw 'komac.exe does not match its pinned checksum.'
           }
-          $url = "https://github.com/izzet/oryc/releases/download/v$env:RELEASE_VERSION/Oryc_$($env:RELEASE_VERSION)_x64-setup.exe"
+          $url = "https://github.com/izzet/oryc/releases/download/v$env:RELEASE_VERSION/Oryc-windows-x64-setup.exe"
           ./komac.exe update Izzet.Oryc --version $env:RELEASE_VERSION --urls $url --submit --token $env:WINGET_TOKEN
 
   chocolatey:

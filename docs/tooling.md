@@ -15,6 +15,7 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm syncpack:check`                     | Check that `package.json` files are sorted and agree on versions                                     |
 | `pnpm knip`                               | Find unused files, dependencies and exports                                                          |
 | `pnpm cargo:order`                        | Check that Cargo dependencies are in alphabetical order                                              |
+| `pnpm version:check`                      | Check that versioned files agree with the released version                                           |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |
@@ -72,6 +73,21 @@ edit the version files or `CHANGELOG.md` by hand.
 CI does not start by itself on the release pull request, because a workflow opened
 it. Open the pull request and choose **Approve workflows to run**, again after each
 time release-please updates it.
+
+## Names and versions
+
+| Item          | Form                                                          |
+| ------------- | ------------------------------------------------------------- |
+| Version       | `X.Y.Z`, the same for the app, command line and Herdr plugin  |
+| Tag and title | `vX.Y.Z`                                                      |
+| Release files | `Oryc-<os>-<arch>` plus `-setup` for an installer, no version |
+| Checksums     | The file's name plus `.sha256`                                |
+| Release notes | `.github/release-install.md`, then the changelog              |
+
+release-please sets the version in every file listed under `extra-files` in
+`release-please-config.json`, and `pnpm version:check` fails if one differs. Add
+any new versioned file to that list. Do not rename a published release file: the
+package managers record its address.
 
 ## Package managers
 

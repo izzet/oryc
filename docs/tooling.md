@@ -47,6 +47,10 @@ Shared colors are under `palette`, and each side names what it uses them for. A
 token takes one value, or a `dark` and a `light` one, and `$print` where printing
 needs another. Comments in the file say what the less obvious ones are for.
 
+The app's tokens come in three parts: the colors a theme chooses, the ones that are
+the same in every theme, and tints computed from either as `{app.name}` with an
+`$alpha`.
+
 After editing it, run `pnpm design-tokens:generate`. That writes a `tokens.css` and a
 `tokens.ts` for the app and for the website, and the window colors in `index.html`,
 `tauri.conf.json` and the desktop crate's `colors.rs`. Commit the results. The SVG and icon files in `brand/` are

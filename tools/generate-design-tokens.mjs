@@ -33,8 +33,20 @@ function color(value, alpha) {
   return `rgb(${channels.join(' ')} / ${alpha})`;
 }
 
+// A token may take another's color, with its own $alpha, as "{app.name}". It
+// then has the same values the other has in each theme and in print.
+function derive(token) {
+  const name = /^\{app\.(.+)\}$/.exec(token.$value)?.[1];
+  if (!name) return token;
+  const base = tokens.app[name];
+  if (!base) throw new Error(`design-tokens.jsonc has no app color "${name}"`);
+  return { ...base, $alpha: token.$alpha };
+}
+
 const entries = (group) =>
-  Object.entries(tokens[group]).filter(([name]) => !name.startsWith('$'));
+  Object.entries(tokens[group])
+    .filter(([name]) => !name.startsWith('$'))
+    .map(([name, token]) => [name, derive(token)]);
 
 // One block of custom properties. `pick` chooses each token's color, and
 // returns nothing to leave a token out.

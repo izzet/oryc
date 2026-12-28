@@ -17,7 +17,7 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm cargo:order`                        | Check that Cargo dependencies are in alphabetical order                                              |
 | `pnpm version:check`                      | Check that versioned files agree with the released version                                           |
 | `pnpm design-tokens:generate`             | Rewrite the color files from `design-tokens.jsonc`                                                   |
-| `pnpm design-tokens:check`                | Check those files are current and no stylesheet types its own color                                  |
+| `pnpm design-tokens:check`                | Check those files are current and no stylesheet or Rust file types its own color                     |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |
@@ -48,8 +48,8 @@ token takes one value, or a `dark` and a `light` one, and `$print` where printin
 needs another. Comments in the file say what the less obvious ones are for.
 
 After editing it, run `pnpm design-tokens:generate`. That writes a `tokens.css` and a
-`tokens.ts` for the app and for the website, and the window color in `index.html` and
-`tauri.conf.json`. Commit the results. The SVG and icon files in `brand/` are
+`tokens.ts` for the app and for the website, and the window colors in `index.html`,
+`tauri.conf.json` and the desktop crate's `colors.rs`. Commit the results. The SVG and icon files in `brand/` are
 artwork and keep their own colors.
 
 ## Lefthook

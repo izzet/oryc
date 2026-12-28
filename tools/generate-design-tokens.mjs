@@ -1,6 +1,6 @@
 // Writes the colors in design-tokens.jsonc into the files that need them.
 // With --check it writes nothing, and fails if one of those files is out of date
-// or a stylesheet types a color of its own.
+// or a stylesheet or Rust file types a color of its own.
 import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import jsonc from 'jsonc-parser';
 
@@ -96,6 +96,22 @@ function module(colors) {
   return [`// ${source}`, ...lines, ''].join('\n');
 }
 
+// The native window paints these itself, before and around the page.
+function rustModule(colors) {
+  const lines = Object.entries(colors).map(([name, value]) => {
+    const channels = color(value).match(/[0-9a-f]{2}/gi);
+    const list = [...channels, 'ff'].map((channel) => `0x${channel}`);
+    return `pub const ${name}: Color = Color(${list.join(', ')});`;
+  });
+  // Only the Windows PDF export reads the print color.
+  const guarded = lines.flatMap((line) =>
+    line.includes(' PRINT_') ? ['#[cfg(windows)]', line] : [line],
+  );
+  return [`// ${source}`, 'use tauri::window::Color;', '', ...guarded, ''].join(
+    '\n',
+  );
+}
+
 // Files that cannot read a custom property get the value written into them.
 function replace(path, pattern, value) {
   const text = read(path);
@@ -115,6 +131,11 @@ const outputs = {
   }),
   'typescript/website/src/styles/tokens.ts': module({
     themeColor: tokens.palette.moss.$value,
+  }),
+  'rust/oryc-desktop/src/colors.rs': rustModule({
+    DARK_BG: tokens.app.bg.$value.dark,
+    LIGHT_BG: tokens.app.bg.$value.light,
+    PRINT_BG: tokens.app.bg.$print,
   }),
   'typescript/oryc-desktop-ui/index.html': replace(
     'typescript/oryc-desktop-ui/index.html',
@@ -165,6 +186,20 @@ for (const found of globSync('typescript/*/src/**/*.{css,svelte,astro}')) {
         `${path}: "${value.trim()}" types a color; add it to design-tokens.jsonc`,
       );
     }
+  }
+}
+
+// In Rust, a color is a number given to a color type, or a hex string.
+const rustColor =
+  /\bColor\s*\(\s*\d[^)]*\)|\bCOREWEBVIEW2_COLOR\s*\{\s*[ARGB]\s*:\s*\d[^}]*\}|#(?:[0-9a-f]{8}|[0-9a-f]{6})\b/gi;
+for (const found of globSync('rust/*/src/**/*.rs')) {
+  const path = found.replaceAll('\\', '/');
+  if (path in outputs) continue;
+  const code = read(path).replace(/^\s*\/\/.*$/gm, '');
+  for (const [value] of code.matchAll(rustColor)) {
+    problems.push(
+      `${path}: "${value.replace(/\s+/g, ' ')}" types a color; add it to design-tokens.jsonc`,
+    );
   }
 }
 

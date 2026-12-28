@@ -43,7 +43,7 @@
     "$type": "color",
 
     // Surfaces and text.
-    // The dark `bg` is also the window's color before the page loads.
+    // `bg` is also the color of the native window behind the page.
     "bg": {
       "$value": { "dark": "{palette.pit}", "light": "{palette.paper}" },
       "$print": "{palette.white}",

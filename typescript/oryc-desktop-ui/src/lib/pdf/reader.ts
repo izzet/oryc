@@ -21,6 +21,7 @@ import {
 } from './comments';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
+import { pdfDarkInk, pdfDarkPage, white } from '../../styles/tokens';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 export interface Outline {
@@ -193,7 +194,12 @@ export class Reader {
       enableAutoLinking: false,
       abortSignal: abort.signal,
       ...(view.color === 'dark'
-        ? { pageColors: { background: '#18211e', foreground: '#ebe6d8' } }
+        ? {
+            pageColors: {
+              background: pdfDarkPage,
+              foreground: pdfDarkInk,
+            },
+          }
         : {}),
       maxCanvasPixels: 16 * 1024 * 1024,
     };
@@ -638,7 +644,7 @@ export class Reader {
           canvas,
           viewport,
           intent: 'print',
-          background: '#ffffff',
+          background: white,
         });
         const cancel = () => renderTask.cancel();
         signal.addEventListener('abort', cancel, { once: true });

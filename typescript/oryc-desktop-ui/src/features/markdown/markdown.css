@@ -28,17 +28,17 @@
 }
 
 ::highlight(oryc-find) {
-  background-color: rgb(255 202 102 / 0.34);
+  background-color: var(--find-match);
   color: inherit;
 }
 
 ::highlight(oryc-find-current) {
-  background-color: rgb(255 166 43 / 0.78);
-  color: #111;
+  background-color: var(--find-current);
+  color: var(--find-current-text);
 }
 
 ::highlight(oryc-code-match) {
-  background-color: rgb(64 196 170 / 0.34);
+  background-color: var(--code-match);
   color: inherit;
 }
 
@@ -282,7 +282,7 @@
 .markdown-preview .markdown-diagram {
   display: block;
   margin: 0 0 1em;
-  background: #f5f2eb;
+  background: var(--diagram-bg);
   border-radius: 5px;
 }
 
@@ -296,7 +296,7 @@
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: color-mix(in srgb, var(--bg) 94%, black);
+  background: color-mix(in srgb, var(--bg) 94%, var(--shade));
   color: var(--text);
   outline: none;
 }
@@ -382,7 +382,7 @@
 }
 
 .markdown-lightbox-frame.diagram {
-  background: #f5f2eb;
+  background: var(--diagram-bg);
   padding: 16px;
 }
 
@@ -487,7 +487,7 @@
     max-width: none !important;
     margin: 0 !important;
     padding: 0 !important;
-    color: #111827;
+    color: var(--text);
   }
 
   .markdown-code-bar,

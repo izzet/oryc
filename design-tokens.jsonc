@@ -89,7 +89,7 @@
 
     // Error messages and the dot that shows a document's status.
     "error": {
-      "$value": { "dark": "#ed8b8b", "light": "#b33c3c" },
+      "$value": { "dark": "#ed8b8b", "light": "#a93636" },
     },
     "warning": {
       "$value": { "dark": "#e4a943", "light": "#916000" },
@@ -118,7 +118,7 @@
     },
     // Also removed lines in a diff.
     "syn-variable": {
-      "$value": { "dark": "#e06c75", "light": "#cf222e" },
+      "$value": { "dark": "#ec8a91", "light": "#bd1c28" },
     },
 
     // ---- The same in every theme. ----

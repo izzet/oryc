@@ -18,7 +18,7 @@
   --syn-title: #61afef;
   --syn-type: #e5c07b;
   --syn-attr: #56b6c2;
-  --syn-variable: #e06c75;
+  --syn-variable: #ec8a91;
   --mark: #ffca66;
   --mark-edge: #362707;
   --guide: #a4f6e0;
@@ -33,7 +33,7 @@
   --error-line: rgb(237 139 139 / 0.4);
   --error-fill: rgb(237 139 139 / 0.1);
   --syn-addition-bg: rgb(152 195 121 / 0.15);
-  --syn-deletion-bg: rgb(224 108 117 / 0.15);
+  --syn-deletion-bg: rgb(236 138 145 / 0.15);
   --mark-fill: rgb(255 202 102 / 0.15);
   --mark-selected: rgb(255 202 102 / 0.2);
   --find-match: rgb(255 202 102 / 0.34);
@@ -52,7 +52,7 @@
   --accent: #147c68;
   --accent-bg: #dcece3;
   --on-accent: #ffffff;
-  --error: #b33c3c;
+  --error: #a93636;
   --warning: #916000;
   --syn-keyword: #8250df;
   --syn-string: #116329;
@@ -60,11 +60,11 @@
   --syn-title: #0550ae;
   --syn-type: #7c4a03;
   --syn-attr: #0a6c74;
-  --syn-variable: #cf222e;
-  --error-line: rgb(179 60 60 / 0.4);
-  --error-fill: rgb(179 60 60 / 0.1);
+  --syn-variable: #bd1c28;
+  --error-line: rgb(169 54 54 / 0.4);
+  --error-fill: rgb(169 54 54 / 0.1);
   --syn-addition-bg: rgb(17 99 41 / 0.15);
-  --syn-deletion-bg: rgb(207 34 46 / 0.15);
+  --syn-deletion-bg: rgb(189 28 40 / 0.15);
   --code-match: rgb(20 124 104 / 0.3);
 }
 @media (prefers-color-scheme: light) {
@@ -79,7 +79,7 @@
     --accent: #147c68;
     --accent-bg: #dcece3;
     --on-accent: #ffffff;
-    --error: #b33c3c;
+    --error: #a93636;
     --warning: #916000;
     --syn-keyword: #8250df;
     --syn-string: #116329;
@@ -87,11 +87,11 @@
     --syn-title: #0550ae;
     --syn-type: #7c4a03;
     --syn-attr: #0a6c74;
-    --syn-variable: #cf222e;
-    --error-line: rgb(179 60 60 / 0.4);
-    --error-fill: rgb(179 60 60 / 0.1);
+    --syn-variable: #bd1c28;
+    --error-line: rgb(169 54 54 / 0.4);
+    --error-fill: rgb(169 54 54 / 0.1);
     --syn-addition-bg: rgb(17 99 41 / 0.15);
-    --syn-deletion-bg: rgb(207 34 46 / 0.15);
+    --syn-deletion-bg: rgb(189 28 40 / 0.15);
     --code-match: rgb(20 124 104 / 0.3);
   }
 }
@@ -108,7 +108,7 @@
     --accent: #0f6b59;
     --accent-bg: #e6f4f0;
     --on-accent: #ffffff;
-    --error: #b33c3c;
+    --error: #a93636;
     --warning: #8a5600;
     --syn-keyword: #8250df;
     --syn-string: #116329;
@@ -116,11 +116,11 @@
     --syn-title: #0550ae;
     --syn-type: #7c4a03;
     --syn-attr: #0a6c74;
-    --syn-variable: #cf222e;
-    --error-line: rgb(179 60 60 / 0.4);
-    --error-fill: rgb(179 60 60 / 0.1);
+    --syn-variable: #bd1c28;
+    --error-line: rgb(169 54 54 / 0.4);
+    --error-fill: rgb(169 54 54 / 0.1);
     --syn-addition-bg: rgb(17 99 41 / 0.15);
-    --syn-deletion-bg: rgb(207 34 46 / 0.15);
+    --syn-deletion-bg: rgb(189 28 40 / 0.15);
     --code-match: rgb(15 107 89 / 0.3);
   }
 }

@@ -21,7 +21,7 @@ The ICO files hold a separate drawing for small sizes, so do not regenerate them
 - PDF `#A63A41`, Markdown `#4A6672`, Image `#147C68`
 
 The app and the website take their colors from
-[`design-tokens.json`](../design-tokens.json); change both together.
+[`design-tokens.jsonc`](../design-tokens.jsonc); change both together.
 
 ## Type
 

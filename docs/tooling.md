@@ -16,7 +16,7 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm knip`                               | Find unused files, dependencies and exports                                                          |
 | `pnpm cargo:order`                        | Check that Cargo dependencies are in alphabetical order                                              |
 | `pnpm version:check`                      | Check that versioned files agree with the released version                                           |
-| `pnpm design-tokens:generate`             | Rewrite the color files from `design-tokens.json`                                                    |
+| `pnpm design-tokens:generate`             | Rewrite the color files from `design-tokens.jsonc`                                                   |
 | `pnpm design-tokens:check`                | Check those files are current and no stylesheet types its own color                                  |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
@@ -37,18 +37,18 @@ and test data stay out of commits.
 `typescript/website/` is an [Astro](https://astro.build) site. It publishes `usage.md`,
 `agents.md`, `ssh-support-matrix.md` and `security.md` from this folder, so edit those
 files here. The website workflow deploys to GitHub Pages when `typescript/website/`,
-`docs/`, `brand/` or `design-tokens.json` changes on `main`. It is skipped while the
+`docs/`, `brand/` or `design-tokens.jsonc` changes on `main`. It is skipped while the
 repository is private.
 
 ## Colors
 
-Every color of the app and the website is written once, in `design-tokens.json`.
+Every color of the app and the website is written once, in `design-tokens.jsonc`.
 Shared colors are under `palette`, and each side names what it uses them for. A
 token takes one value, or a `dark` and a `light` one, and `$print` where printing
-needs another.
+needs another. Comments in the file say what the less obvious ones are for.
 
-After editing it, run `pnpm design-tokens:generate`. That writes a `tokens.css` for the
-app and one for the website, and the window color in `index.html` and
+After editing it, run `pnpm design-tokens:generate`. That writes a `tokens.css` and a
+`tokens.ts` for the app and for the website, and the window color in `index.html` and
 `tauri.conf.json`. Commit the results. The SVG and icon files in `brand/` are
 artwork and keep their own colors.
 

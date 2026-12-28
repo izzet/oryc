@@ -89,7 +89,7 @@ function websiteStylesheet() {
 }
 
 // Scripts that need a color as a string import it from a small module.
-function module(colors) {
+function tsModule(colors) {
   const lines = Object.entries(colors).map(
     ([name, value]) => `export const ${name} = '${color(value)}';`,
   );
@@ -124,12 +124,12 @@ const windowColor = color(tokens.app.bg.$value.dark);
 const outputs = {
   'typescript/oryc-desktop-ui/src/styles/tokens.css': appStylesheet(),
   'typescript/website/src/styles/tokens.css': websiteStylesheet(),
-  'typescript/oryc-desktop-ui/src/styles/tokens.ts': module({
+  'typescript/oryc-desktop-ui/src/styles/tokens.ts': tsModule({
     pdfDarkPage: tokens.app['pdf-dark-page'].$value,
     pdfDarkInk: tokens.app['pdf-dark-ink'].$value,
     white: tokens.palette.white.$value,
   }),
-  'typescript/website/src/styles/tokens.ts': module({
+  'typescript/website/src/styles/tokens.ts': tsModule({
     themeColor: tokens.palette.moss.$value,
   }),
   'rust/oryc-desktop/src/colors.rs': rustModule({

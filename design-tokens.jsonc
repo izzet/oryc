@@ -2,7 +2,8 @@
 // `pnpm design-tokens:generate` and commit the files it writes.
 //
 // A token's `$value` is one color, or a `dark` and a `light` one. A color is
-// written out here or taken from the palette as "{palette.name}".
+// written out here or taken from the palette as "{palette.name}". An app token
+// can also take another's color, as "{app.name}", and follows it in every theme.
 //   $alpha  makes the color see-through, from 0 to 1.
 //   $print  is the app's color on paper. Without it, printing uses `light`.
 {
@@ -27,7 +28,6 @@
     "mint": { "$value": "#82d9c4" },
     "teal": { "$value": "#147c68" },
     "amber": { "$value": "#ffca66" },
-    "leaf": { "$value": "#116329" },
     "sage": { "$value": "#a7b5ae" },
 
     // Plain colors, and the bases of shadows and dimming.
@@ -35,12 +35,13 @@
     "frost": { "$value": "#f4f6f8" },
     "black": { "$value": "#000000" },
     "night": { "$value": "#050a12" },
-    "lagoon": { "$value": "#142c32" },
   },
 
   // The desktop app. Each name is a CSS custom property: `bg` is `--bg`.
   "app": {
     "$type": "color",
+
+    // ---- What a theme chooses. ----
 
     // Surfaces and text.
     // `bg` is also the color of the native window behind the page.
@@ -68,6 +69,7 @@
       "$value": { "dark": "{palette.bone}", "light": "{palette.ink}" },
       "$print": "#111827",
     },
+    // Also code comments.
     "muted": {
       "$value": { "dark": "#9dada6", "light": "#5b6964" },
       "$print": "#4b5563",
@@ -85,26 +87,22 @@
       "$value": { "dark": "#0b211c", "light": "{palette.white}" },
     },
 
-    // Errors, and the dot that shows a document's status.
+    // Error messages and the dot that shows a document's status.
     "error": {
-      "$value": { "dark": "#f3b18f", "light": "#a33d20" },
+      "$value": { "dark": "#ed8b8b", "light": "#b33c3c" },
     },
-    "error-line": { "$value": "#694d40" },
-    "error-fill": { "$value": "#663c25", "$alpha": 0.11 },
-    "status-warning": {
+    "warning": {
       "$value": { "dark": "#e4a943", "light": "#916000" },
       "$print": "#8a5600",
-    },
-    "status-error": {
-      "$value": { "dark": "#ed8b8b", "light": "#b33c3c" },
     },
 
     // Syntax highlighting in Markdown code blocks.
     "syn-keyword": {
       "$value": { "dark": "#c792ea", "light": "#8250df" },
     },
+    // Also added lines in a diff.
     "syn-string": {
-      "$value": { "dark": "#98c379", "light": "{palette.leaf}" },
+      "$value": { "dark": "#98c379", "light": "#116329" },
     },
     "syn-number": {
       "$value": { "dark": "#d19a66", "light": "#953800" },
@@ -118,75 +116,47 @@
     "syn-attr": {
       "$value": { "dark": "#56b6c2", "light": "#0a6c74" },
     },
+    // Also removed lines in a diff.
     "syn-variable": {
       "$value": { "dark": "#e06c75", "light": "#cf222e" },
     },
-    "syn-meta": {
-      "$value": { "dark": "#7aa2f7", "light": "#1f55a5" },
-    },
-    "syn-comment": {
-      "$value": { "dark": "#7f8ca0", "light": "#57606a" },
-    },
-    "syn-addition": {
-      "$value": { "dark": "#7ee787", "light": "{palette.leaf}" },
-    },
-    "syn-addition-bg": {
-      "$value": {
-        "dark": "rgb(46 160 67 / 0.16)",
-        "light": "rgb(46 160 67 / 0.14)",
-      },
-    },
-    "syn-deletion": {
-      "$value": { "dark": "#ff8b8b", "light": "#a40e26" },
-    },
-    "syn-deletion-bg": {
-      "$value": {
-        "dark": "rgb(248 81 73 / 0.16)",
-        "light": "rgb(207 34 46 / 0.12)",
-      },
-    },
 
-    // Comments and annotations: amber in both themes. The fills differ only in
-    // how see-through they are.
+    // ---- The same in every theme. ----
+
+    // Comments and annotations.
     "mark": { "$value": "{palette.amber}" },
-    // A dark outline that keeps a mark visible on a light picture.
+    // A dark outline that keeps a mark visible on a light picture, and the
+    // text on the current search result.
     "mark-edge": { "$value": "#362707" },
-    "mark-fill": { "$value": "{palette.amber}", "$alpha": 0.149 },
-    "mark-region": { "$value": "{palette.amber}", "$alpha": 0.161 },
-    "mark-highlight": { "$value": "{palette.amber}", "$alpha": 0.188 },
-    "mark-quote": { "$value": "{palette.amber}", "$alpha": 0.231 },
 
-    // Search results in Markdown.
-    "find-match": { "$value": "{palette.amber}", "$alpha": 0.34 },
-    "find-current": { "$value": "#ffa62b", "$alpha": 0.78 },
-    "find-current-text": { "$value": "#111111" },
-    // Other copies of a word selected in a code block.
-    "code-match": { "$value": "#40c4aa", "$alpha": 0.34 },
-
-    // Crosshair and selection drawn over images, the same in both themes.
+    // Crosshair and selection drawn over images.
     "guide": { "$value": "#a4f6e0" },
-    "guide-edge": { "$value": "{palette.lagoon}" },
-    "guide-shadow": { "$value": "{palette.lagoon}", "$alpha": 0.651 },
-    "guide-fill": { "$value": "{palette.mint}", "$alpha": 0.149 },
+    "guide-edge": { "$value": "#142c32" },
 
-    // Drop shadows, lightest first.
-    "shadow-faint": { "$value": "{palette.black}", "$alpha": 0.267 },
-    "shadow-soft": { "$value": "{palette.black}", "$alpha": 0.333 },
-    "shadow": { "$value": "{palette.black}", "$alpha": 0.4 },
-    "shadow-strong": { "$value": "{palette.black}", "$alpha": 0.467 },
+    // Drop shadows, and the dimming behind a dialog. The strong dimming is for
+    // the sign-in prompt.
+    "shadow": { "$value": "{palette.black}", "$alpha": 0.35 },
+    "shadow-strong": { "$value": "{palette.black}", "$alpha": 0.45 },
+    "scrim": { "$value": "{palette.night}", "$alpha": 0.5 },
+    "scrim-strong": { "$value": "{palette.night}", "$alpha": 0.73 },
 
-    // Dimming behind the comment box, the dialogs and the sign-in prompt.
-    "scrim": { "$value": "{palette.black}", "$alpha": 0.4 },
-    "scrim-dialog": { "$value": "{palette.night}", "$alpha": 0.549 },
-    "scrim-auth": { "$value": "{palette.night}", "$alpha": 0.733 },
-
-    // Mixed into `bg` behind an enlarged figure.
-    "shade": { "$value": "{palette.black}" },
-    // Diagrams sit on the same light ground in both themes.
+    // Diagrams sit on a light ground in both themes.
     "diagram-bg": { "$value": "#f5f2eb" },
     // The PDF page and its text when dark pages are on.
     "pdf-dark-page": { "$value": "#18211e" },
     "pdf-dark-ink": { "$value": "#ebe6d8" },
+
+    // ---- Tints, computed from the colors above. ----
+    "error-line": { "$value": "{app.error}", "$alpha": 0.4 },
+    "error-fill": { "$value": "{app.error}", "$alpha": 0.1 },
+    "syn-addition-bg": { "$value": "{app.syn-string}", "$alpha": 0.15 },
+    "syn-deletion-bg": { "$value": "{app.syn-variable}", "$alpha": 0.15 },
+    "mark-fill": { "$value": "{app.mark}", "$alpha": 0.15 },
+    "mark-selected": { "$value": "{app.mark}", "$alpha": 0.2 },
+    "find-match": { "$value": "{app.mark}", "$alpha": 0.34 },
+    "find-current": { "$value": "{app.mark}", "$alpha": 0.8 },
+    "code-match": { "$value": "{app.accent}", "$alpha": 0.3 },
+    "guide-fill": { "$value": "{app.guide}", "$alpha": 0.15 },
   },
 
   // The website. It follows the system's light or dark setting.

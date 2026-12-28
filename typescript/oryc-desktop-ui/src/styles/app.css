@@ -174,7 +174,7 @@ button {
 }
 .image-guide {
   background: var(--guide);
-  box-shadow: 0 0 0 1px var(--guide-shadow);
+  box-shadow: 0 0 0 1px var(--guide-edge);
 }
 .image-guide.horizontal {
   width: 100%;
@@ -881,10 +881,10 @@ button {
 }
 .document-status.status-busy .status-indicator,
 .document-status.status-warning .status-indicator {
-  background: var(--status-warning);
+  background: var(--warning);
 }
 .document-status.status-error .status-indicator {
-  background: var(--status-error);
+  background: var(--error);
 }
 .status-refresh {
   flex-shrink: 0;
@@ -902,7 +902,7 @@ button {
   border-radius: 10px;
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 8px 40px var(--shadow-faint);
+  box-shadow: 0 8px 40px var(--shadow);
 }
 .status-details h3 {
   margin-bottom: 10px;
@@ -949,7 +949,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--scrim-dialog);
+  background: var(--scrim);
   backdrop-filter: blur(4px);
   z-index: 20;
   padding: 25px;
@@ -1114,7 +1114,7 @@ button {
 }
 .auth-backdrop {
   z-index: 30;
-  background: var(--scrim-auth);
+  background: var(--scrim-strong);
 }
 .auth-dialog {
   width: min(570px, 100%);
@@ -1440,7 +1440,7 @@ button {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 6px 18px var(--shadow-soft);
+  box-shadow: 0 6px 18px var(--shadow);
   white-space: nowrap;
 }
 .comment-selection-pill:hover:not(:disabled) {
@@ -1457,7 +1457,7 @@ button {
 }
 .image-comment-region.selected {
   outline-color: var(--mark);
-  background: var(--mark-region);
+  background: var(--mark-selected);
 }
 .image-comment-region.resolved {
   outline-style: dashed;
@@ -1517,7 +1517,7 @@ button {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 .pdf-comment-highlight.selected {
-  background: var(--mark-highlight);
+  background: var(--mark-selected);
   box-shadow: inset 0 0 0 2px var(--mark);
 }
 .pdf-comment-highlight.resolved {
@@ -1565,7 +1565,7 @@ button {
   cursor: pointer;
 }
 .oryc-comment-quote.selected {
-  background: var(--mark-quote);
+  background: var(--mark-selected);
   border-bottom-color: var(--mark);
 }
 .oryc-comment-quote.resolved {

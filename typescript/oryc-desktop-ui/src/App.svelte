@@ -289,7 +289,7 @@
       ><Mark lit={updated} /><Wordmark /></button
     >
     <div class="window-document">
-      {document?.name ?? 'Your reading workspace'}
+      {document?.name ?? 'Home'}
     </div>
     <button onclick={() => void local()} title="Open a local file (Ctrl+O)"
       >Open file</button
@@ -352,10 +352,11 @@
     <main class="home">
       <section class="home-intro">
         <div class="home-mark"><Mark height={260} detailed /></div>
-        <h1>Local files.<br />Remote machines.<br />One reader.</h1>
+        <h1>You and your agent,<br />on the same page.</h1>
         <p class="intro-copy">
-          Preview a PDF, image, or Markdown file from this computer or over SSH.
-          Oryc refreshes the preview when the file changes.
+          Open a PDF, image or Markdown file and comment on what you want
+          changed. Ask your agent to address your comments, and the page updates
+          here.
         </p>
       </section>
       <div class="open-actions">

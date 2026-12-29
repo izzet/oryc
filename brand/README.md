@@ -29,4 +29,11 @@ The wordmark is four drawn letters, not a font. The interface uses Inter.
 
 ## Line
 
-Local files. Remote machines. One reader.
+You and your agent, on the same page.
+
+For posts and headings: Stop describing it. Point at it.
+
+## Comment box
+
+A comment box from the app can mark a word in a heading or a spot in a picture, as in
+`social-preview.png`. Use one box at a time, in mint on dark or `#147C68` on light.

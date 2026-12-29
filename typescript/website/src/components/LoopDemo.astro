@@ -1,0 +1,76 @@
+---
+import Shot from './Shot.astro';
+---
+
+<section class="demo" aria-label="Comment and reply demo">
+  <div class="terminal">
+    <p class="prompt">
+      <span class="host">&gt;</span> Address my comments in Oryc
+      <span class="result" role="status"></span>
+    </p>
+    <button type="button" hidden>Run it</button>
+  </div>
+  <div class="frame">
+    <Shot
+      name="comment"
+      eager
+      alt="Oryc showing a plot from the host devbox. A comment on the legend says: The legend covers the data. Can you move it?"
+    />
+    <Shot name="answer-lit" alt="" />
+    <Shot name="answer" alt="" />
+  </div>
+  <p class="note">
+    The file is on a remote machine. Oryc keeps your place when it changes, and
+    its eye lights up to tell you.
+  </p>
+</section>
+
+<script>
+  const demo = document.querySelector('.demo');
+  const button = demo?.querySelector('button');
+  const result = demo?.querySelector('.result');
+  const frame = demo?.querySelector('.frame');
+  if (button && result && frame) {
+    const shots = [...frame.querySelectorAll('img')];
+    const [comment, answerLit, answer] = shots;
+    const alt = {
+      comment: comment.alt,
+      answer:
+        'The same plot with the legend moved to the lower right. The agent has replied: Moved it to the lower right, where there is nothing to cover.',
+    };
+    const show = (shot: HTMLImageElement, text: string) => {
+      for (const item of shots) {
+        item.classList.toggle('current', item === shot);
+        item.alt = item === shot ? text : '';
+      }
+    };
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    let answered = false;
+    show(comment, alt.comment);
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      if (answered) {
+        answered = false;
+        result.textContent = '';
+        button.textContent = 'Run it';
+        show(comment, alt.comment);
+        return;
+      }
+      button.disabled = true;
+      for (const shot of shots) shot.loading = 'eager';
+      await Promise.all([
+        wait(900),
+        answerLit.decode().catch(() => {}),
+        answer.decode().catch(() => {}),
+      ]);
+      result.textContent = 'Edited plot.py and replied to c1';
+      await wait(350);
+      show(answerLit, alt.answer);
+      answered = true;
+      await wait(3000);
+      show(answer, alt.answer);
+      button.textContent = 'Start over';
+      button.disabled = false;
+    });
+  }
+</script>

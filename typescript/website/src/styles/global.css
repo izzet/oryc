@@ -121,21 +121,21 @@ pre code {
 }
 .hero > .wrap {
   display: grid;
-  grid-template-columns: auto minmax(18rem, 1fr);
-  gap: 2rem 3rem;
-  align-items: end;
+  gap: 2rem;
 }
 .hero h1 {
-  font-size: clamp(2.35rem, 6.6vw, 5.25rem);
+  font-size: clamp(1.85rem, 8.6vw, 5.75rem);
   font-weight: 700;
-  line-height: 0.98;
+  line-height: 1.02;
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .lead {
   display: grid;
-  gap: 1.75rem;
-  font-size: 1.125rem;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 1.75rem 4rem;
+  align-items: end;
+  font-size: 1.1875rem;
 }
 .actions {
   display: flex;
@@ -169,13 +169,13 @@ pre code {
 }
 
 .platforms {
-  margin-top: -0.75rem;
+  margin-top: 0.875rem;
   font-size: 0.9375rem;
 }
 
-/* Live reload demo */
+/* Comment and reply demo */
 .demo {
-  grid-column: 1 / -1;
+  min-width: 0;
   margin-top: 1.5rem;
 }
 .terminal {
@@ -337,8 +337,7 @@ pre code {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 2.5rem 4rem;
 }
-.split p,
-.agents p {
+.split p {
   margin-block: 1.25rem;
 }
 dl {
@@ -360,15 +359,53 @@ dt {
 dd {
   margin: 0;
 }
-.agents {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 2.5rem 4rem;
-  align-items: center;
+
+/* Point, work, answer */
+.keep {
+  white-space: nowrap;
 }
-.agents img {
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem 2rem;
+  margin-top: 2.5rem;
+}
+.steps img,
+.steps pre {
+  display: block;
+  box-sizing: border-box;
   width: 100%;
-  max-width: 27rem;
+  height: auto;
+  aspect-ratio: 704 / 478;
+  margin: 0;
+  object-fit: cover;
+}
+.steps pre {
+  display: flex;
+  align-items: center;
+  padding: 1.25rem;
+  white-space: pre-wrap;
+}
+.steps pre b {
+  color: var(--mint);
+}
+.steps h3 {
+  margin-top: 1.25rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.steps p {
+  margin-top: 0.5rem;
+}
+.setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem 4rem;
+  align-items: center;
+  margin-top: 3rem;
+}
+.setup pre {
+  margin: 0;
 }
 
 /* Install */
@@ -522,12 +559,19 @@ article td:not(:last-child) > code:only-child {
 }
 
 @media (max-width: 54rem) {
-  .hero > .wrap,
+  .lead,
   .split,
-  .agents,
+  .setup,
+  .steps,
   .files,
   .docs > .wrap {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .steps > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 2rem;
+    align-items: center;
   }
   .file-panel {
     grid-column: 1;
@@ -565,14 +609,23 @@ article td:not(:last-child) > code:only-child {
     width: 46rem;
     max-width: none;
   }
+  .steps > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The comment and the reply are on the right. */
+  .demo .frame {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .demo .frame img {
+    flex: none;
+  }
+  .demo .frame img + img {
+    left: auto;
+  }
   dl > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
-  }
-}
-@media (max-width: 23rem) {
-  .hero h1 {
-    font-size: 2rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

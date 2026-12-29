@@ -6,20 +6,18 @@ body,
 #app {
   height: 100%;
   margin: 0;
-  background: #121a18;
+  background: var(--bg);
   color-scheme: dark;
 }
 html.light,
 html.light body,
 html.light #app {
-  background: #fcfaf3;
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
   html.follow-system,
   html.follow-system body,
   html.follow-system #app {
-    background: #fcfaf3;
     color-scheme: light;
   }
 }
@@ -74,95 +72,11 @@ button {
   transition: background 0.12s;
 }
 .app {
-  --bg: #121a18;
-  --raised: #1d2a26;
-  --panel: #18231f;
-  --hover: #283a34;
-  --line: #2e3f39;
-  --text: #f6efde;
-  --muted: #9dada6;
-  --accent: #82d9c4;
-  --accent-bg: #203b37;
-  --on-accent: #0b211c;
-  --error: #f3b18f;
-  --status-warning: #e4a943;
-  --status-error: #ed8b8b;
-  --syn-keyword: #c792ea;
-  --syn-string: #98c379;
-  --syn-number: #d19a66;
-  --syn-title: #61afef;
-  --syn-type: #e5c07b;
-  --syn-attr: #56b6c2;
-  --syn-variable: #e06c75;
-  --syn-meta: #7aa2f7;
-  --syn-comment: #7f8ca0;
-  --syn-addition: #7ee787;
-  --syn-addition-bg: rgb(46 160 67 / 0.16);
-  --syn-deletion: #ff8b8b;
-  --syn-deletion-bg: rgb(248 81 73 / 0.16);
   display: flex;
   flex-direction: column;
   height: 100%;
   background: var(--bg);
   color: var(--text);
-}
-.light {
-  --bg: #fcfaf3;
-  --raised: #fff;
-  --panel: #f3ecdb;
-  --hover: #eae1cb;
-  --line: #dad2be;
-  --text: #1b2a26;
-  --muted: #5b6964;
-  --accent: #147c68;
-  --accent-bg: #dcece3;
-  --on-accent: #fff;
-  --error: #a33d20;
-  --status-warning: #916000;
-  --status-error: #b33c3c;
-  --syn-keyword: #8250df;
-  --syn-string: #116329;
-  --syn-number: #953800;
-  --syn-title: #0550ae;
-  --syn-type: #7c4a03;
-  --syn-attr: #0a6c74;
-  --syn-variable: #cf222e;
-  --syn-meta: #1f55a5;
-  --syn-comment: #57606a;
-  --syn-addition: #116329;
-  --syn-addition-bg: rgb(46 160 67 / 0.14);
-  --syn-deletion: #a40e26;
-  --syn-deletion-bg: rgb(207 34 46 / 0.12);
-}
-@media (prefers-color-scheme: light) {
-  .follow-system {
-    --bg: #fcfaf3;
-    --raised: #fff;
-    --panel: #f3ecdb;
-    --hover: #eae1cb;
-    --line: #dad2be;
-    --text: #1b2a26;
-    --muted: #5b6964;
-    --accent: #147c68;
-    --accent-bg: #dcece3;
-    --on-accent: #fff;
-    --error: #a33d20;
-    --status-warning: #916000;
-    --status-error: #b33c3c;
-    --syn-keyword: #8250df;
-    --syn-string: #116329;
-    --syn-number: #953800;
-    --syn-title: #0550ae;
-    --syn-type: #7c4a03;
-    --syn-attr: #0a6c74;
-    --syn-variable: #cf222e;
-    --syn-meta: #1f55a5;
-    --syn-comment: #57606a;
-    --syn-addition: #116329;
-    --syn-addition-bg: rgb(46 160 67 / 0.14);
-    --syn-deletion: #a40e26;
-    --syn-deletion-bg: rgb(207 34 46 / 0.12);
-  }
 }
 .muted {
   color: var(--muted);
@@ -259,8 +173,8 @@ button {
   pointer-events: none;
 }
 .image-guide {
-  background: #a4f6e0;
-  box-shadow: 0 0 0 1px #142c32a6;
+  background: var(--guide);
+  box-shadow: 0 0 0 1px var(--guide-edge);
 }
 .image-guide.horizontal {
   width: 100%;
@@ -271,16 +185,16 @@ button {
   height: 100%;
 }
 .image-selection {
-  outline: 1px solid #a4f6e0;
+  outline: 1px solid var(--guide);
   outline-offset: -1px;
-  box-shadow: 0 0 0 1px #142c32;
-  background: #82d9c426;
+  box-shadow: 0 0 0 1px var(--guide-edge);
+  background: var(--guide-fill);
 }
 .image-annotation-region {
-  outline: 2px solid #ffca66;
+  outline: 2px solid var(--mark);
   outline-offset: -2px;
-  box-shadow: 0 0 0 1px #362707;
-  background: #ffca6626;
+  box-shadow: 0 0 0 1px var(--mark-edge);
+  background: var(--mark-fill);
 }
 .annotation-message {
   display: flex;
@@ -288,7 +202,7 @@ button {
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  border-top: 1px solid #ffca66;
+  border-top: 1px solid var(--mark);
   background: var(--panel);
   color: var(--text);
 }
@@ -388,7 +302,7 @@ button {
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: 6px;
-  box-shadow: 0 4px 12px #0006;
+  box-shadow: 0 4px 12px var(--shadow);
 }
 .image-context-menu button {
   text-align: left;
@@ -694,13 +608,13 @@ button {
   inset: var(--annotation-box);
   z-index: 8;
   pointer-events: none;
-  box-shadow: inset 0 0 0 2px #ffca66;
-  background: #ffca6626;
+  box-shadow: inset 0 0 0 2px var(--mark);
+  background: var(--mark-fill);
 }
 .oryc-marked-heading {
-  outline: 2px solid #ffca66;
+  outline: 2px solid var(--mark);
   outline-offset: 4px;
-  background: #ffca6626;
+  background: var(--mark-fill);
 }
 .inverted .page {
   filter: invert(1) hue-rotate(180deg);
@@ -761,7 +675,7 @@ button {
   border-radius: 10px;
   background: var(--bg);
   color: var(--text);
-  box-shadow: 0 8px 30px #0006;
+  box-shadow: 0 8px 30px var(--shadow);
   font-size: 12px;
 }
 .citation-heading,
@@ -967,10 +881,10 @@ button {
 }
 .document-status.status-busy .status-indicator,
 .document-status.status-warning .status-indicator {
-  background: var(--status-warning);
+  background: var(--warning);
 }
 .document-status.status-error .status-indicator {
-  background: var(--status-error);
+  background: var(--error);
 }
 .status-refresh {
   flex-shrink: 0;
@@ -988,7 +902,7 @@ button {
   border-radius: 10px;
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 8px 40px #0004;
+  box-shadow: 0 8px 40px var(--shadow);
 }
 .status-details h3 {
   margin-bottom: 10px;
@@ -1035,7 +949,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #050a128c;
+  background: var(--scrim);
   backdrop-filter: blur(4px);
   z-index: 20;
   padding: 25px;
@@ -1046,7 +960,7 @@ button {
   overflow: auto;
   background: var(--panel);
   border: 1px solid var(--line);
-  box-shadow: 0 25px 100px #0007;
+  box-shadow: 0 25px 100px var(--shadow-strong);
   border-radius: 15px;
   padding: 28px;
 }
@@ -1122,8 +1036,8 @@ button {
 }
 .inline-error {
   padding: 12px 14px;
-  border: 1px solid #694d40;
-  background: #663c251c;
+  border: 1px solid var(--error-line);
+  background: var(--error-fill);
   border-radius: 6px;
   color: var(--error);
   font-size: 12px;
@@ -1200,7 +1114,7 @@ button {
 }
 .auth-backdrop {
   z-index: 30;
-  background: #050a12bb;
+  background: var(--scrim-strong);
 }
 .auth-dialog {
   width: min(570px, 100%);
@@ -1494,7 +1408,7 @@ button {
   position: absolute;
   inset: 0;
   z-index: 35;
-  background: #0006;
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1508,7 +1422,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: 0 14px 36px #0007;
+  box-shadow: 0 14px 36px var(--shadow-strong);
 }
 .comment-composer-header {
   display: flex;
@@ -1526,7 +1440,7 @@ button {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
-  box-shadow: 0 6px 18px #0005;
+  box-shadow: 0 6px 18px var(--shadow);
   white-space: nowrap;
 }
 .comment-selection-pill:hover:not(:disabled) {
@@ -1538,12 +1452,12 @@ button {
   pointer-events: none;
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-  box-shadow: 0 0 0 1px #142c32;
+  box-shadow: 0 0 0 1px var(--guide-edge);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .image-comment-region.selected {
-  outline-color: #ffca66;
-  background: #ffca6629;
+  outline-color: var(--mark);
+  background: var(--mark-selected);
 }
 .image-comment-region.resolved {
   outline-style: dashed;
@@ -1561,7 +1475,7 @@ button {
   border: 1px solid var(--accent);
   background: var(--panel);
   color: var(--accent);
-  box-shadow: 0 2px 6px #0006;
+  box-shadow: 0 2px 6px var(--shadow);
   line-height: 1.3;
 }
 .image-comment-badge {
@@ -1573,7 +1487,7 @@ button {
 .image-comment-region.selected .image-comment-badge,
 .pdf-comment-badge.selected {
   background: var(--accent-bg);
-  border-color: #ffca66;
+  border-color: var(--mark);
   color: var(--text);
 }
 
@@ -1603,8 +1517,8 @@ button {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 .pdf-comment-highlight.selected {
-  background: #ffca6630;
-  box-shadow: inset 0 0 0 2px #ffca66;
+  background: var(--mark-selected);
+  box-shadow: inset 0 0 0 2px var(--mark);
 }
 .pdf-comment-highlight.resolved {
   opacity: 0.55;
@@ -1633,7 +1547,7 @@ button {
   content: attr(data-comment-badge);
 }
 .oryc-heading-comment-badge.selected {
-  border-color: #ffca66;
+  border-color: var(--mark);
   color: var(--text);
 }
 .oryc-comment-heading {
@@ -1641,7 +1555,7 @@ button {
   padding-left: 8px;
 }
 .oryc-comment-heading.oryc-comment-selected {
-  border-left-color: #ffca66;
+  border-left-color: var(--mark);
 }
 .oryc-comment-quote {
   background: color-mix(in srgb, var(--accent) 26%, transparent);
@@ -1651,8 +1565,8 @@ button {
   cursor: pointer;
 }
 .oryc-comment-quote.selected {
-  background: #ffca663b;
-  border-bottom-color: #ffca66;
+  background: var(--mark-selected);
+  border-bottom-color: var(--mark);
 }
 .oryc-comment-quote.resolved {
   opacity: 0.65;
@@ -1706,37 +1620,9 @@ button {
     min-height: 0 !important;
     overflow: visible !important;
     display: block !important;
-    background: #ffffff !important;
-    color: #111827 !important;
+    background: var(--bg) !important;
+    color: var(--text) !important;
     color-scheme: light !important;
-  }
-
-  .app {
-    --bg: #ffffff;
-    --raised: #f4f6f8;
-    --panel: #f4f6f8;
-    --hover: #eef1f5;
-    --line: #d0d7de;
-    --text: #111827;
-    --muted: #4b5563;
-    --accent: #0f6b59;
-    --accent-bg: #e6f4f0;
-    --error: #a33d20;
-    --status-warning: #8a5600;
-    --status-error: #b33c3c;
-    --syn-keyword: #8250df;
-    --syn-string: #116329;
-    --syn-number: #953800;
-    --syn-title: #0550ae;
-    --syn-type: #7c4a03;
-    --syn-attr: #0a6c74;
-    --syn-variable: #cf222e;
-    --syn-meta: #1f55a5;
-    --syn-comment: #57606a;
-    --syn-addition: #116329;
-    --syn-addition-bg: rgb(46 160 67 / 0.14);
-    --syn-deletion: #a40e26;
-    --syn-deletion-bg: rgb(207 34 46 / 0.12);
   }
 
   .window-header,
@@ -1764,7 +1650,7 @@ button {
   .pdf-print-pages {
     display: block !important;
     page: oryc-pdf;
-    background: #ffffff;
+    background: var(--bg);
   }
 
   .pdf-print-sheet {
@@ -1774,7 +1660,7 @@ button {
     width: 100%;
     height: 99.5vh;
     overflow: hidden;
-    background: #ffffff;
+    background: var(--bg);
     page-break-after: always;
     break-after: page;
     break-inside: avoid;
@@ -1801,7 +1687,7 @@ button {
     width: 100%;
     height: 99.5vh;
     overflow: hidden;
-    background: #ffffff;
+    background: var(--bg);
     page: oryc-image;
     break-inside: avoid;
   }

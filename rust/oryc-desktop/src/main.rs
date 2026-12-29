@@ -10,19 +10,22 @@ use std::{
 };
 use tauri::{Emitter, Manager, Theme, window::Color};
 use tauri_plugin_dialog::DialogExt;
+mod colors;
 #[cfg(windows)]
 mod document_windows;
 #[cfg(windows)]
 mod jump_list;
 mod verification;
 
+#[cfg(windows)]
+use colors::PRINT_BG;
+use colors::{DARK_BG, LIGHT_BG};
+
 type Service = Arc<Core>;
 #[cfg(windows)]
 pub(crate) const BLANK_WINDOW: &str = "--blank";
 const OPEN_RECENT: &str = "--open-recent";
 const AGENT_OPEN: &str = "--agent-open";
-const DARK_BG: Color = Color(0x12, 0x1a, 0x18, 0xff);
-const LIGHT_BG: Color = Color(0xfc, 0xfa, 0xf3, 0xff);
 const REVEAL_FALLBACK_MS: u64 = 2_000;
 struct WindowReveal(AtomicBool);
 #[cfg(windows)]
@@ -464,11 +467,12 @@ pub(crate) async fn print_webview_to_pdf(
                         let mut color = COREWEBVIEW2_COLOR::default();
                         if controller2.DefaultBackgroundColor(&mut color).is_ok() {
                             *saved_bg.lock().unwrap() = Some(color);
+                            let Color(r, g, b, a) = PRINT_BG;
                             let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                                A: 255,
-                                R: 255,
-                                G: 255,
-                                B: 255,
+                                A: a,
+                                R: r,
+                                G: g,
+                                B: b,
                             });
                         }
                     }

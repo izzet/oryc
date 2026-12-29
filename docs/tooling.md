@@ -16,6 +16,8 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm knip`                               | Find unused files, dependencies and exports                                                          |
 | `pnpm cargo:order`                        | Check that Cargo dependencies are in alphabetical order                                              |
 | `pnpm version:check`                      | Check that versioned files agree with the released version                                           |
+| `pnpm design-tokens:generate`             | Rewrite the color files from `design-tokens.jsonc`                                                   |
+| `pnpm design-tokens:check`                | Check those files are current and no stylesheet or Rust file types its own color                     |
 | `pnpm check`                              | Svelte/TypeScript diagnostics                                                                        |
 | `pnpm rust:fmt`                           | Rustfmt check across the production Rust workspace                                                   |
 | `pnpm test`                               | Locked core Rust unit/integration tests; no SSH host required                                        |
@@ -34,8 +36,25 @@ and test data stay out of commits.
 
 `typescript/website/` is an [Astro](https://astro.build) site. It publishes `usage.md`,
 `agents.md`, `ssh-support-matrix.md` and `security.md` from this folder, so edit those
-files here. The website workflow deploys to GitHub Pages when `typescript/website/`, `docs/` or
-`brand/` changes on `main`. It is skipped while the repository is private.
+files here. The website workflow deploys to GitHub Pages when `typescript/website/`,
+`docs/`, `brand/` or `design-tokens.jsonc` changes on `main`. It is skipped while the
+repository is private.
+
+## Colors
+
+Every color of the app and the website is written once, in `design-tokens.jsonc`.
+Shared colors are under `palette`, and each side names what it uses them for. A
+token takes one value, or a `dark` and a `light` one, and `$print` where printing
+needs another. Comments in the file say what the less obvious ones are for.
+
+The app's tokens come in three parts: the colors a theme chooses, the ones that are
+the same in every theme, and tints computed from either as `{app.name}` with an
+`$alpha`.
+
+After editing it, run `pnpm design-tokens:generate`. That writes a `tokens.css` and a
+`tokens.ts` for the app and for the website, and the window colors in `index.html`,
+`tauri.conf.json` and the desktop crate's `colors.rs`. Commit the results. The SVG and icon files in `brand/` are
+artwork and keep their own colors.
 
 ## Lefthook
 
@@ -114,8 +133,8 @@ It cancels superseded runs and uses read-only repository permissions. Action
 references are pinned to reviewed commit SHAs; pnpm and Cargo caches reduce repeat
 build time without turning pull-request caches into trusted main-branch caches.
 
-1. **Quality and core tests (Ubuntu):** formatting, ESLint, Svelte/TypeScript,
-   Rustfmt, frontend build and portable core tests.
+1. **Quality and core tests (Ubuntu):** formatting, ESLint, design tokens,
+   Svelte/TypeScript, Rustfmt, frontend build and portable core tests.
 2. **Windows build and GUI tests:** build the normal executables, run Clippy with
    all targets/features and warnings denied, run every Rust test in the workspace
    with coverage, upload it to [Codecov](https://codecov.io/gh/izzet/oryc), then execute

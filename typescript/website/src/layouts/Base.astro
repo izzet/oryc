@@ -9,6 +9,7 @@ import social from '../../../../brand/social-preview.png?url';
 import mark from '../../../../brand/logo/oryc-mark-bone.svg?raw';
 import lockup from '../../../../brand/logo/oryc-lockup-bone.svg?raw';
 import { path, repository } from '../guides';
+import { themeColor } from '../styles/tokens';
 
 interface Props {
   title: string;
@@ -25,7 +26,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#233b36" />
+    <meta name="theme-color" content={themeColor} />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href={icon} />
@@ -75,12 +76,10 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         </ul>
       </div>
     </footer>
-    <!-- Cloudflare Web Analytics -->
     <script
       is:inline
       type="module"
       src="https://static.cloudflareinsights.com/beacon.min.js"
       data-cf-beacon='{"token": "ecda960e409f4f7cb930b56f688e75e6"}'></script>
-    <!-- End Cloudflare Web Analytics -->
   </body>
 </html>

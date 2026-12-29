@@ -1,0 +1,201 @@
+// Every color of the app and the website. After editing, run
+// `pnpm design-tokens:generate` and commit the files it writes.
+//
+// A token's `$value` is one color, or a `dark` and a `light` one. A color is
+// written out here or taken from the palette as "{palette.name}". An app token
+// can also take another's color, as "{app.name}", and follows it in every theme.
+//   $alpha  makes the color see-through, from 0 to 1.
+//   $print  is the app's color on paper. Without it, printing uses `light`.
+{
+  // The brand colors, and any color that more than one token uses.
+  "palette": {
+    "$type": "color",
+
+    // Dark greens.
+    "moss": { "$value": "#233b36" },
+    "pit": { "$value": "#121a18" },
+    "forest": { "$value": "#1d2a26" },
+    "fern": { "$value": "#2e3f39" },
+    "ink": { "$value": "#1b2a26" },
+
+    // Warm light neutrals.
+    "bone": { "$value": "#f6efde" },
+    "paper": { "$value": "#fcfaf3" },
+    "parchment": { "$value": "#f3ecdb" },
+    "sand": { "$value": "#dad2be" },
+
+    // Accents.
+    "mint": { "$value": "#82d9c4" },
+    "teal": { "$value": "#147c68" },
+    "amber": { "$value": "#ffca66" },
+    "sage": { "$value": "#a7b5ae" },
+
+    // Plain colors, and the bases of shadows and dimming.
+    "white": { "$value": "#ffffff" },
+    "frost": { "$value": "#f4f6f8" },
+    "black": { "$value": "#000000" },
+    "night": { "$value": "#050a12" },
+  },
+
+  // The desktop app. Each name is a CSS custom property: `bg` is `--bg`.
+  "app": {
+    "$type": "color",
+
+    // ---- What a theme chooses. ----
+
+    // Surfaces and text.
+    // `bg` is also the color of the native window behind the page.
+    "bg": {
+      "$value": { "dark": "{palette.pit}", "light": "{palette.paper}" },
+      "$print": "{palette.white}",
+    },
+    "raised": {
+      "$value": { "dark": "{palette.forest}", "light": "{palette.white}" },
+      "$print": "{palette.frost}",
+    },
+    "panel": {
+      "$value": { "dark": "#18231f", "light": "{palette.parchment}" },
+      "$print": "{palette.frost}",
+    },
+    "hover": {
+      "$value": { "dark": "#283a34", "light": "#eae1cb" },
+      "$print": "#eef1f5",
+    },
+    "line": {
+      "$value": { "dark": "{palette.fern}", "light": "{palette.sand}" },
+      "$print": "#d0d7de",
+    },
+    "text": {
+      "$value": { "dark": "{palette.bone}", "light": "{palette.ink}" },
+      "$print": "#111827",
+    },
+    // Also code comments.
+    "muted": {
+      "$value": { "dark": "#9dada6", "light": "#5b6964" },
+      "$print": "#4b5563",
+    },
+    "accent": {
+      "$value": { "dark": "{palette.mint}", "light": "{palette.teal}" },
+      "$print": "#0f6b59",
+    },
+    "accent-bg": {
+      "$value": { "dark": "#203b37", "light": "#dcece3" },
+      "$print": "#e6f4f0",
+    },
+    // Text on an `accent` background.
+    "on-accent": {
+      "$value": { "dark": "#0b211c", "light": "{palette.white}" },
+    },
+
+    // Error messages and the dot that shows a document's status.
+    "error": {
+      "$value": { "dark": "#ed8b8b", "light": "#a93636" },
+    },
+    "warning": {
+      "$value": { "dark": "#e4a943", "light": "#916000" },
+      "$print": "#8a5600",
+    },
+
+    // Syntax highlighting in Markdown code blocks.
+    "syn-keyword": {
+      "$value": { "dark": "#c792ea", "light": "#8250df" },
+    },
+    // Also added lines in a diff.
+    "syn-string": {
+      "$value": { "dark": "#98c379", "light": "#116329" },
+    },
+    "syn-number": {
+      "$value": { "dark": "#d19a66", "light": "#953800" },
+    },
+    "syn-title": {
+      "$value": { "dark": "#61afef", "light": "#0550ae" },
+    },
+    "syn-type": {
+      "$value": { "dark": "#e5c07b", "light": "#7c4a03" },
+    },
+    "syn-attr": {
+      "$value": { "dark": "#56b6c2", "light": "#0a6c74" },
+    },
+    // Also removed lines in a diff.
+    "syn-variable": {
+      "$value": { "dark": "#ec8a91", "light": "#bd1c28" },
+    },
+
+    // ---- The same in every theme. ----
+
+    // Comments and annotations.
+    "mark": { "$value": "{palette.amber}" },
+    // A dark outline that keeps a mark visible on a light picture, and the
+    // text on the current search result.
+    "mark-edge": { "$value": "#362707" },
+
+    // Crosshair and selection drawn over images.
+    "guide": { "$value": "#a4f6e0" },
+    "guide-edge": { "$value": "#142c32" },
+
+    // Drop shadows, and the dimming behind a dialog. The strong dimming is for
+    // the sign-in prompt.
+    "shadow": { "$value": "{palette.black}", "$alpha": 0.35 },
+    "shadow-strong": { "$value": "{palette.black}", "$alpha": 0.45 },
+    "scrim": { "$value": "{palette.night}", "$alpha": 0.5 },
+    "scrim-strong": { "$value": "{palette.night}", "$alpha": 0.73 },
+
+    // Diagrams sit on a light ground in both themes.
+    "diagram-bg": { "$value": "#f5f2eb" },
+    // The PDF page and its text when dark pages are on.
+    "pdf-dark-page": { "$value": "#18211e" },
+    "pdf-dark-ink": { "$value": "#ebe6d8" },
+
+    // ---- Tints, computed from the colors above. ----
+    "error-line": { "$value": "{app.error}", "$alpha": 0.4 },
+    "error-fill": { "$value": "{app.error}", "$alpha": 0.1 },
+    "syn-addition-bg": { "$value": "{app.syn-string}", "$alpha": 0.15 },
+    "syn-deletion-bg": { "$value": "{app.syn-variable}", "$alpha": 0.15 },
+    "mark-fill": { "$value": "{app.mark}", "$alpha": 0.15 },
+    "mark-selected": { "$value": "{app.mark}", "$alpha": 0.2 },
+    "find-match": { "$value": "{app.mark}", "$alpha": 0.34 },
+    "find-current": { "$value": "{app.mark}", "$alpha": 0.8 },
+    "code-match": { "$value": "{app.accent}", "$alpha": 0.3 },
+    "guide-fill": { "$value": "{app.guide}", "$alpha": 0.15 },
+  },
+
+  // The website. It follows the system's light or dark setting.
+  "website": {
+    "$type": "color",
+
+    // The same in both themes.
+    "moss": { "$value": "{palette.moss}" },
+    "pit": { "$value": "{palette.pit}" },
+    "bone": { "$value": "{palette.bone}" },
+    "mint": { "$value": "{palette.mint}" },
+    "mint-hover": { "$value": "#a3e6d5" },
+    "teal": { "$value": "{palette.teal}" },
+    "white": { "$value": "{palette.white}" },
+    "muted-on-dark": { "$value": "{palette.sage}" },
+
+    // Follow the theme.
+    "ground": {
+      "$value": { "dark": "{palette.pit}", "light": "{palette.paper}" },
+    },
+    "text": {
+      "$value": { "dark": "{palette.bone}", "light": "{palette.ink}" },
+    },
+    // A little darker than the app's, for contrast on `tint`.
+    "muted": {
+      "$value": { "dark": "{palette.sage}", "light": "#53625c" },
+    },
+    "line": {
+      "$value": { "dark": "{palette.fern}", "light": "{palette.sand}" },
+    },
+    "tint": {
+      "$value": { "dark": "{palette.forest}", "light": "{palette.parchment}" },
+    },
+    // The app's teal is only 4.34:1 on `tint`, under the 4.5:1 text minimum.
+    "link": {
+      "$value": { "dark": "{palette.mint}", "light": "#11705d" },
+    },
+    "code-ground": {
+      "$value": { "dark": "#0b1110", "light": "{palette.pit}" },
+    },
+  },
+}

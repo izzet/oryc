@@ -20,6 +20,9 @@ The ICO files hold a separate drawing for small sizes, so do not regenerate them
 - Mint `#82D9C4` on dark, `#147C68` on light: live, linked or clickable
 - PDF `#A63A41`, Markdown `#4A6672`, Image `#147C68`
 
+The app and the website take their colors from
+[`design-tokens.jsonc`](../design-tokens.jsonc); change both together.
+
 ## Type
 
 The wordmark is four drawn letters, not a font. The interface uses Inter.

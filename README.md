@@ -9,16 +9,18 @@
 [![release](https://img.shields.io/github/v/release/izzet/oryc)](https://github.com/izzet/oryc/releases)
 [![license](https://img.shields.io/github/license/izzet/oryc)](LICENSE)
 
-**Local files. Remote machines. One reader.**
+**You and your agent, on the same page.**
 
-Oryc is a desktop viewer for PDFs, images and Markdown, on your computer or over SSH. When a build, script or coding agent changes the file, Oryc updates it in place and keeps your position.
+Oryc is a desktop app for working on PDFs, figures and Markdown with a coding agent. Point at a spot and say what you think. Your agent edits the source and replies right there, even when the file is on a remote machine.
 
 [Website](https://oryc.app/) · [Download](https://github.com/izzet/oryc/releases/latest) · [Documentation](#documentation)
 
-![Oryc showing a figure in a remote PDF](docs/images/oryc-pdf.png)
+![A plot in Oryc. A comment asks to move the legend, and the agent has moved it and replied.](docs/images/oryc-comments.png)
 
 ## What it does
 
+- **Comments:** mark up any file, ask your coding agent to go through the comments, and
+  read its replies next to them.
 - **PDFs:** selectable text, outline, search, citation previews, dark and inverted
   pages, print.
 - **Images:** pixel colors, measurements, crosshair, zoom and fullscreen for PNG, JPEG
@@ -28,10 +30,10 @@ Oryc is a desktop viewer for PDFs, images and Markdown, on your computer or over
   host.
 - **Live reload:** your page, zoom and scroll position survive every rebuild. A failed
   build leaves the last good version on screen.
-- **Comments:** mark up any file and trade replies with a coding agent.
 - **Command line:** open, point, comment and export from a terminal, or from a remote
   host through the optional bridge.
 
+You can also use Oryc without an agent, as a viewer that keeps up with your files.
 There is no account, cloud service or telemetry. [Security](docs/security.md) explains
 what Oryc connects to and what the bridge changes on a remote host.
 
@@ -88,17 +90,21 @@ oryc devbox:/home/alice/paper/main.pdf
 `devbox` is a host alias from your SSH config. [Using Oryc](docs/usage.md) covers
 everything else, including keyboard shortcuts.
 
-With a coding agent:
+### With a coding agent
+
+Install the skill, which teaches your agent the `oryc` commands:
 
 ```sh
 npx skills add izzet/oryc --skill oryc -g
-oryc open --id chart out/chart.png
-oryc annotate --id chart --rect "120,80,300,160" --message "The legend overlaps the plot"
-oryc comment list --id chart --json
 ```
 
-See [Oryc with coding agents](docs/agents.md), which also covers agents on remote
-hosts.
+Then open a file, comment on it, and tell your agent:
+
+> Address my comments in Oryc.
+
+The agent reads the comments, edits the source, rebuilds the file and replies. The new
+version appears in the same window. [Oryc with coding agents](docs/agents.md) has the
+commands and the setup for agents on remote hosts.
 
 ## Documentation
 

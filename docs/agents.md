@@ -11,6 +11,15 @@ The [Oryc skill](../skills/oryc/SKILL.md) teaches an agent these commands:
 npx skills add izzet/oryc --skill oryc -g
 ```
 
+## Ask for fixes
+
+1. Open the file in Oryc and comment on what you want changed.
+2. Tell your agent: "Address my comments in Oryc."
+3. The agent reads the comments, edits the source, rebuilds the file and replies.
+4. The new version appears in place. Resolve the comments you are happy with.
+
+Oryc does not tell the agent when you add a comment, so ask it each time.
+
 ## Open and point
 
 ```sh

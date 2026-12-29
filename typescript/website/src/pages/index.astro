@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import RebuildDemo from '../components/RebuildDemo.astro';
+import LoopDemo from '../components/LoopDemo.astro';
 import Files from '../components/Files.astro';
 import { path, repository } from '../guides';
 
@@ -8,32 +8,100 @@ const release = `${repository}/releases/latest`;
 ---
 
 <Base
-  title="Oryc: a viewer for local and remote PDFs, images and Markdown"
-  description="Oryc is a desktop viewer for PDFs, images and Markdown, on your computer or over SSH. It reloads files in place when they change."
+  title="Oryc: you and your agent, on the same page"
+  description="Oryc is a desktop app for working on PDFs, figures and Markdown with a coding agent. Point at a spot, and your agent edits the source and replies right there."
 >
   <div class="hero">
     <div class="wrap">
-      <h1>Local files.<br />Remote machines.<br />One reader.</h1>
+      <h1>You and your agent,<br />on the same page.</h1>
       <div class="lead">
         <p>
-          Oryc opens PDFs, images and Markdown from your computer or over SSH, and
-          updates them in place when a build, a script or an agent changes the
-          file.
+          Oryc is a desktop app for working on PDFs, figures and Markdown with a
+          coding agent. Point at a spot and say what you think. Your agent edits
+          the source and replies right there, even when the file is on a remote
+          machine.
         </p>
-        <p class="actions">
-          <a class="button" href={release}>Download Oryc</a>
-          <a href={path('docs/usage/')}>Read the docs</a>
-        </p>
-        <p class="platforms">
-          Available for Windows. macOS and Linux are planned.
-        </p>
+        <div>
+          <p class="actions">
+            <a class="button" href={release}>Download Oryc</a>
+            <a href={path('docs/usage/')}>Read the docs</a>
+          </p>
+          <p class="platforms">
+            Available for Windows. macOS and Linux are planned.
+          </p>
+        </div>
       </div>
-      <RebuildDemo />
+      <LoopDemo />
     </div>
   </div>
 
   <div class="sheet">
     <div class="wrap">
+      <section>
+        <h2>
+          <span class="keep">Stop describing it.</span>{' '}
+          <span class="keep">Point at it.</span>
+        </h2>
+        <div class="steps">
+          <div>
+            <img
+              src={path('shots/step-point.webp')}
+              alt="A comment box drawn around the legend of a plot"
+              width="704"
+              height="478"
+              loading="lazy"
+              decoding="async"
+            />
+            <div>
+              <h3>You point</h3>
+              <p>
+                Draw a box on a figure or select some text, and say what is wrong.
+              </p>
+            </div>
+          </div>
+          <div>
+            <pre><code><b>&gt;</b> Address my comments in Oryc
+
+1 open comment on latency.png
+Edited plot.py
+Replied to c1</code></pre>
+            <div>
+              <h3>Your agent works</h3>
+              <p>
+                It reads your comments from the command line and edits the script or
+                document behind the file.
+              </p>
+            </div>
+          </div>
+          <div>
+            <img
+              src={path('shots/step-reply.webp')}
+              alt="The agent's reply under your comment: Moved it to the lower right, where there is nothing to cover."
+              width="650"
+              height="441"
+              loading="lazy"
+              decoding="async"
+            />
+            <div>
+              <h3>The page answers</h3>
+              <p>
+                The file updates without losing your place, and the reply appears
+                under your comment.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="setup">
+          <p>
+            A skill teaches your agent the commands. An agent on a remote host can
+            use them too, through the optional bridge. <a
+              href={path('docs/agents/')}>Set up Oryc with an agent</a
+            >
+          </p>
+          <pre><code>npx skills add izzet/oryc --skill oryc -g</code></pre>
+        </div>
+      </section>
+
       <section>
         <h2>Three kinds of file, one window</h2>
         <Files />
@@ -78,30 +146,6 @@ const release = `${repository}/releases/latest`;
             </dd>
           </div>
         </dl>
-      </section>
-
-      <section class="agents">
-        <div>
-          <h2>Give your agent somewhere to point</h2>
-          <p>
-            A coding agent can open what it made, highlight part of it, and
-            answer the comments you leave. An agent on a remote host can do the
-            same through the optional bridge.
-          </p>
-          <pre><code>oryc open --id notes ./notes.md
-oryc comment list --id notes --json
-oryc comment reply --id notes --comment c1 \
-  --message "Added a sentence under the table"</code></pre>
-          <p><a href={path('docs/agents/')}>Set up Oryc with an agent</a></p>
-        </div>
-        <img
-          src={path('shots/comments.webp')}
-          alt="The comments panel in Oryc. You asked how 4 MiB was picked, and the agent has replied."
-          width="495"
-          height="637"
-          loading="lazy"
-          decoding="async"
-        />
       </section>
 
       <section class="install" id="install">

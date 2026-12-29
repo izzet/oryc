@@ -1,6 +1,6 @@
 ---
 name: oryc
-description: Open PDF, PNG, JPEG, WebP, or Markdown artifacts in the user's Oryc desktop viewer. Use when asked to show or open an artifact in Oryc, including files on SSH hosts.
+description: Open PDF, PNG, JPEG, WebP, or Markdown artifacts in the user's Oryc desktop viewer, point at part of them, and read, act on, and reply to the comments the user leaves there. Use when asked to show or open an artifact in Oryc, or to check, address, fix, or answer the user's comments, feedback, or markup on a PDF, figure, image, or Markdown file, including files on SSH hosts.
 ---
 
 # Oryc
@@ -26,7 +26,18 @@ Use `oryc wait --id chart --ready` before reporting that a preview rendered. Use
 
 PDF anchors use `--page N` with an optional `--rect` in percentages of the unrotated page. Markdown anchors use `--heading "Exact heading text"`. Use the same anchors with `oryc show --id ID` to navigate, or use `oryc annotate --id ID --clear` to remove the temporary highlight. Use `oryc focus --id ID` or `oryc close --id ID` when the user wants a specific window focused or closed.
 
-To read, reply to, or resolve persistent user comments (`~/.oryc/comments/`) on any open window (`--id ID`) or file path:
+## Address the user's comments
+
+When the user asks you to address their comments:
+
+1. Find the document with `oryc list --json`, or use the path the user gave. If several are open and the request does not say which, check each one for open comments.
+2. Read the open comments with `oryc comment list --id ID --status open --json`. Each has an anchor: a pixel rectangle for an image, a page with percentages or quoted text for a PDF, a heading or quoted text for Markdown. Look at that part of the file before changing anything.
+3. Note `rendered_revision` from `oryc inspect --id ID --json`.
+4. Edit the source that produces the file, such as the plotting script or the LaTeX, and rebuild to the same path. Do not edit the PDF or image itself. For Markdown, edit the file.
+5. Run `oryc wait --id ID --ready`, then inspect again. The fix is on screen once `rendered_revision` has gone up.
+6. Reply to each comment with what you changed, or with why you did not change it. Leave comments open so the user can check them, unless they asked you to resolve them.
+
+The comment commands work on any open window (`--id ID`) or file path. Comments are stored in `~/.oryc/comments/` on the user's machine:
 
 ```sh
 oryc comment list --id chart --status open --json
@@ -35,6 +46,8 @@ oryc comment resolve --id chart --comment c1
 ```
 
 `oryc inspect --id ID --json` also reports `open_comments`. Use `oryc comment list TARGET --json` when no window is open.
+
+## Files on SSH hosts
 
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
 

@@ -22,7 +22,7 @@ oryc open --id chart 'out/chart.png'
 oryc annotate --id chart --rect '120,80,300,160' --message 'The legend overlaps the plot'
 ```
 
-Use `oryc wait --id chart --ready` before reporting that a preview rendered. Use `oryc inspect --id chart --json` for status and rendered revision. If the file is replaced in the window, use `oryc list --json` to find the current ID.
+Use `oryc inspect --id chart --wait` before reporting that a preview rendered. Use `oryc inspect --id chart --json` for status and rendered revision. If the file is replaced in the window, use `oryc list --json` to find the current ID.
 
 PDF anchors use `--page N` with an optional `--rect` in percentages of the unrotated page. Markdown anchors use `--heading "Exact heading text"`. Use the same anchors with `oryc show --id ID` to navigate, or use `oryc annotate --id ID --clear` to remove the temporary highlight. Use `oryc focus --id ID` or `oryc close --id ID` when the user wants a specific window focused or closed.
 
@@ -34,7 +34,7 @@ When the user asks you to address their comments:
 2. Read the open comments with `oryc comment list --id ID --status open --json`. Each has an anchor: a pixel rectangle for an image, a page with percentages or quoted text for a PDF, a heading or quoted text for Markdown. Look at that part of the file before changing anything.
 3. Note `rendered_revision` from `oryc inspect --id ID --json`.
 4. Edit the source that produces the file, such as the plotting script or the LaTeX, and rebuild to the same path. Do not edit the PDF or image itself. For Markdown, edit the file.
-5. Run `oryc wait --id ID --ready`, then inspect again. The fix is on screen once `rendered_revision` has gone up.
+5. Run `oryc inspect --id ID --json` again. The fix is on screen once `rendered_revision` has gone up; if it has not yet, inspect again after a moment. `--wait` only waits for the first render, not for a rebuild.
 6. Reply to each comment with what you changed, or with why you did not change it. Leave comments open so the user can check them, unless they asked you to resolve them.
 
 The comment commands work on any open window (`--id ID`) or file path. Comments are stored in `~/.oryc/comments/` on the user's machine:
@@ -47,6 +47,16 @@ oryc comment resolve --id chart --comment c1
 
 `oryc inspect --id ID --json` also reports `open_comments`. Use `oryc comment list TARGET --json` when no window is open.
 
+## Stay for more comments
+
+When the user asks you to keep answering as they comment:
+
+```sh
+oryc comment list --id chart --wait --json
+```
+
+It returns only the open comments where the user wrote last, at once if there are any, otherwise as soon as the user writes one. Address them as above, then run it again. A comment you have replied to is not returned again until the user answers. It exits with an error after `--timeout` seconds (300 by default and at most), so give your shell tool longer than that or run it in the background. Stop when the user says they are done.
+
 ## Files on SSH hosts
 
 Use the user's SSH alias and an absolute remote path. For Markdown with assets or links outside its folder, pass the enclosing project directory as `--root` on the same machine as the file. Oryc watches the original file for updates. Authentication prompts appear in Oryc.
@@ -55,7 +65,7 @@ If the agent is running remotely with an active Oryc bridge (`~/.oryc/bridge.jso
 
 ```sh
 oryc open --id chart /work/output/chart.png
-oryc wait --id chart --ready
+oryc inspect --id chart --wait
 oryc annotate --id chart --rect '120,80,300,160' --message 'Legend overlaps'
 ```
 

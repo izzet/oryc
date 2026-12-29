@@ -535,7 +535,7 @@ impl Pending {
 }
 
 /// Replies usually arrive within a few milliseconds, so poll quickly at first
-/// and back off to the steady interval for slow operations such as `wait --ready`.
+/// and back off to the steady interval for slow operations such as `inspect --wait`.
 const REPLY_POLL_MIN: Duration = Duration::from_millis(1);
 const REPLY_POLL_MAX: Duration = Duration::from_millis(40);
 

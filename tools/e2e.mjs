@@ -268,7 +268,7 @@ try {
     }
     cli('close', '--id', unnamedRow.id);
     const rendered = JSON.parse(
-      cli('wait', '--id', 'replacement', '--ready', '--json'),
+      cli('inspect', '--id', 'replacement', '--wait', '--json'),
     );
     const inspected = JSON.parse(
       cli('inspect', '--id', 'replacement', '--json'),
@@ -280,7 +280,7 @@ try {
       inspected.rendered?.size?.width !== 48
     ) {
       throw new Error(
-        'Expected inspection and wait to return the rendered image revision',
+        'Expected inspection to return the rendered image revision',
       );
     }
     cli('annotate', '--id', 'replacement', '--rect', '1,1,8,8');
@@ -308,9 +308,19 @@ try {
         '2,2,10,8',
         '--message',
         'Check CLI comment lifecycle',
+        '--author',
+        'user',
         '--json',
       ),
     );
+    const awaited = JSON.parse(
+      cli('comment', 'list', '--id', 'replacement', '--wait', '--json'),
+    );
+    if (awaited.length !== 1 || awaited[0].id !== 'c1') {
+      throw new Error(
+        'Expected oryc comment list --wait to return the user comment',
+      );
+    }
     if (addedComment.id !== 'c1' || addedComment.status !== 'open') {
       throw new Error('Expected oryc comment add to return open comment c1');
     }
@@ -398,7 +408,7 @@ try {
     }
     cli('open', '--id', 'pending', `${directory}/pending.png`);
     try {
-      cli('wait', '--id', 'pending', '--ready', '--timeout', '1');
+      cli('inspect', '--id', 'pending', '--wait', '--timeout', '1');
       throw new Error('Wait succeeded before a preview rendered');
     } catch (error) {
       if (

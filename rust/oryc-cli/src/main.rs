@@ -19,8 +19,7 @@ fn usage_text() -> &'static str {
      \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
      \x20      oryc focus --id ID\n\
      \x20      oryc close --id ID\n\
-     \x20      oryc inspect --id ID [--json]\n\
-     \x20      oryc wait --id ID --ready [--timeout SECONDS] [--json]\n\
+     \x20      oryc inspect --id ID [--wait [--timeout SECONDS]] [--json]\n\
      \x20      oryc export (--id ID | LOCAL_FILE | HOST_ALIAS:/absolute/path) [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
      \x20      oryc export --remote HOST_ALIAS /absolute/path [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
      \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
@@ -49,7 +48,6 @@ fn is_help_request(args: &[String]) -> bool {
                     | "focus"
                     | "close"
                     | "inspect"
-                    | "wait"
                     | "export"
                     | "comment"
                     | "bridge"
@@ -659,9 +657,7 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     }
     match args {
         [action, rest @ ..] if action == "list" || action == "ls" => return list(rest, out),
-        [action, rest @ ..] if action == "inspect" || action == "wait" => {
-            return inspect(rest, action == "wait", out);
-        }
+        [action, rest @ ..] if action == "inspect" => return inspect(rest, out),
         [action, rest @ ..] if action == "annotate" || action == "show" => {
             return presentation(rest, action == "annotate");
         }
@@ -1113,10 +1109,10 @@ fn source(target: &Target) -> String {
 }
 
 #[cfg(windows)]
-fn inspect(mut args: &[String], wait: bool, out: &mut impl Write) -> Result<()> {
+fn inspect(mut args: &[String], out: &mut impl Write) -> Result<()> {
     let mut id = None;
     let mut json = false;
-    let mut ready = false;
+    let mut wait = false;
     let mut timeout = None;
     while let [flag, rest @ ..] = args {
         match flag.as_str() {
@@ -1124,8 +1120,8 @@ fn inspect(mut args: &[String], wait: bool, out: &mut impl Write) -> Result<()> 
                 json = true;
                 args = rest;
             }
-            "--ready" if wait && !ready => {
-                ready = true;
+            "--wait" if !wait => {
+                wait = true;
                 args = rest;
             }
             "--id" | "--timeout" => {
@@ -1135,7 +1131,7 @@ fn inspect(mut args: &[String], wait: bool, out: &mut impl Write) -> Result<()> 
                 if flag == "--id" && id.is_none() {
                     control::validate_id(value)?;
                     id = Some(value.clone());
-                } else if flag == "--timeout" && wait && timeout.is_none() {
+                } else if flag == "--timeout" && timeout.is_none() {
                     let seconds = value
                         .parse::<u64>()
                         .context("Use a timeout of 1–300 seconds")?;
@@ -1152,9 +1148,7 @@ fn inspect(mut args: &[String], wait: bool, out: &mut impl Write) -> Result<()> 
             _ => bail!("Unknown or repeated option '{flag}'"),
         }
     }
-    if wait {
-        ensure!(ready, "oryc wait requires --ready");
-    }
+    ensure!(wait || timeout.is_none(), "--timeout requires --wait");
     let action = if wait {
         control::Action::Wait {
             timeout_seconds: timeout.unwrap_or(30),
@@ -1301,6 +1295,11 @@ enum CommentAction {
         status: Option<comments::CommentStatus>,
         json: bool,
     },
+    Wait {
+        source: CommentSource,
+        timeout_seconds: u64,
+        json: bool,
+    },
     Add {
         source: CommentSource,
         author: comments::CommentAuthor,
@@ -1330,7 +1329,7 @@ enum CommentAction {
 
 #[cfg(windows)]
 fn comment_usage() -> &'static str {
-    "Usage: oryc comment list (--id ID | TARGET) [--status open|resolved|all] [--json]\n\
+    "Usage: oryc comment list (--id ID | TARGET) [--status open|resolved|all] [--wait [--timeout SECONDS]] [--json]\n\
      \x20      oryc comment add (--id ID | TARGET) (--rect X,Y,W,H | --page N [--rect X,Y,W,H] [--quote TEXT] | --heading TEXT [--quote TEXT] [--occurrence N] | --quote TEXT [--occurrence N]) --message TEXT [--author agent|user] [--json]\n\
      \x20      oryc comment reply (--id ID | TARGET) --comment COMMENT_ID --message TEXT [--author agent|user] [--json]\n\
      \x20      oryc comment (resolve | reopen | delete) (--id ID | TARGET) --comment COMMENT_ID [--json]"
@@ -1370,6 +1369,8 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
     let mut occurrence = None;
     let mut message = None;
     let mut author = None;
+    let mut wait = false;
+    let mut timeout = None;
     let mut json = false;
     let mut positional: Vec<String> = Vec::new();
 
@@ -1379,8 +1380,12 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
                 json = true;
                 rest = tail;
             }
+            "--wait" if sub == "list" && !wait => {
+                wait = true;
+                rest = tail;
+            }
             "--id" | "--status" | "--comment" | "--rect" | "--page" | "--heading" | "--quote"
-            | "--occurrence" | "--message" | "--author" => {
+            | "--occurrence" | "--message" | "--author" | "--timeout" => {
                 let Some((value, next)) = tail.split_first() else {
                     bail!("Expected a value after '{token}'");
                 };
@@ -1423,6 +1428,16 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
                     "--author" if matches!(sub.as_str(), "add" | "reply") && author.is_none() => {
                         author = Some(parse_comment_author(value)?);
                     }
+                    "--timeout" if sub == "list" && timeout.is_none() => {
+                        let seconds = value
+                            .parse::<u64>()
+                            .context("Use a timeout of 1–300 seconds")?;
+                        ensure!(
+                            (1..=300).contains(&seconds),
+                            "Use a timeout of 1–300 seconds"
+                        );
+                        timeout = Some(seconds);
+                    }
                     _ => bail!("Unknown or repeated option '{token}'"),
                 }
                 rest = next;
@@ -1452,7 +1467,22 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
         (None, None) => bail!("Specify --id ID or a document target"),
     };
 
+    ensure!(wait || timeout.is_none(), "--timeout requires --wait");
     match sub.as_str() {
+        "list" if wait => {
+            ensure!(
+                matches!(
+                    status_filter,
+                    None | Some(Some(comments::CommentStatus::Open))
+                ),
+                "--wait returns open comments only"
+            );
+            Ok(CommentAction::Wait {
+                source,
+                timeout_seconds: timeout.unwrap_or(300),
+                json,
+            })
+        }
         "list" => Ok(CommentAction::List {
             source,
             status: status_filter.flatten(),
@@ -1619,6 +1649,20 @@ fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> R
 }
 
 #[cfg(windows)]
+fn print_comments(rows: &[comments::Comment], json: bool, out: &mut impl Write) -> Result<()> {
+    if json {
+        writeln!(out, "{}", serde_json::to_string(&rows)?)?;
+    } else if rows.is_empty() {
+        writeln!(out, "No comments.")?;
+    } else {
+        for row in rows {
+            print_comment_summary(row, out)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     if args.is_empty()
         || matches!(args, [flag] if flag == "--help" || flag == "-h")
@@ -1639,15 +1683,17 @@ fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> 
             if let Some(status) = status {
                 rows.retain(|row| row.status == status);
             }
-            if json {
-                writeln!(out, "{}", serde_json::to_string(&rows)?)?;
-            } else if rows.is_empty() {
-                writeln!(out, "No comments.")?;
-            } else {
-                for row in &rows {
-                    print_comment_summary(row, out)?;
-                }
-            }
+            print_comments(&rows, json, out)?;
+        }
+        CommentAction::Wait {
+            source,
+            timeout_seconds,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            let timeout = std::time::Duration::from_secs(timeout_seconds);
+            let rows = comments::wait_for_user(&comments_dir, &target, timeout)?;
+            print_comments(&rows, json, out)?;
         }
         CommentAction::Add {
             source,
@@ -1840,6 +1886,24 @@ mod tests {
             }
         );
         assert!(parse_comment_action(&owned(&["resolve", "--id", "a", "file.png"]), cwd).is_err());
+
+        assert_eq!(
+            parse_comment_action(&owned(&["list", "--id", "a", "--wait"]), cwd).unwrap(),
+            CommentAction::Wait {
+                source: CommentSource::Id("a".into()),
+                timeout_seconds: 300,
+                json: false,
+            }
+        );
+        for invalid in [
+            &["list", "--id", "a", "--wait", "--timeout", "0"][..],
+            &["list", "--id", "a", "--wait", "--timeout", "301"],
+            &["list", "--id", "a", "--timeout", "30"],
+            &["list", "--id", "a", "--wait", "--status", "resolved"],
+            &["reply", "--id", "a", "--wait"],
+        ] {
+            assert!(parse_comment_action(&owned(invalid), cwd).is_err());
+        }
     }
 
     #[cfg(windows)]

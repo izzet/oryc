@@ -711,7 +711,6 @@ pub fn rewrite_remote_args(
                     | "list"
                     | "ls"
                     | "inspect"
-                    | "wait"
                     | "annotate"
                     | "show"
                     | "focus"
@@ -721,7 +720,7 @@ pub fn rewrite_remote_args(
             ]
     ) || matches!(
         first,
-        Some("list" | "ls" | "inspect" | "wait" | "annotate" | "show" | "focus" | "close")
+        Some("list" | "ls" | "inspect" | "annotate" | "show" | "focus" | "close")
     ) {
         return Ok(args.to_vec());
     }
@@ -805,6 +804,7 @@ fn rewrite_remote_comment_args(
                 | "--occurrence"
                 | "--message"
                 | "--author"
+                | "--timeout"
         ) {
             let value = args
                 .get(index + 1)
@@ -1023,6 +1023,31 @@ mod tests {
         assert_eq!(
             rewrite_remote_args(&comment_id, Some("/work/out"), "devbox").unwrap(),
             comment_id
+        );
+
+        let comment_wait: Vec<String> = vec![
+            "comment",
+            "list",
+            "--wait",
+            "--timeout",
+            "90",
+            "./chart.png",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(
+            rewrite_remote_args(&comment_wait, Some("/work/out"), "devbox").unwrap(),
+            vec![
+                "comment",
+                "list",
+                "--wait",
+                "--timeout",
+                "90",
+                "--remote",
+                "devbox",
+                "/work/out/chart.png"
+            ]
         );
 
         let other_host: Vec<String> = vec!["open", "--remote", "other", "/etc/passwd"]

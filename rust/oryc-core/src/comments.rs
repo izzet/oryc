@@ -8,10 +8,11 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
-    io::Write,
+    fs::{self, File, OpenOptions},
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tempfile::NamedTempFile;
 
@@ -19,6 +20,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 const MAX_BODY_BYTES: usize = 4000;
 const MAX_QUOTE_BYTES: usize = 2000;
 const PERCENT_EPSILON: f64 = 0.01;
+const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -313,7 +315,45 @@ fn write_store(path: &Path, store: &CommentDocumentStore) -> Result<()> {
 
 pub fn load(comments_dir: &Path, target: &Target) -> Result<Vec<Comment>> {
     let path = store_path(comments_dir, target);
+    // Windows can refuse to replace a file while it is read, so keep writers out.
+    let _lock = match File::open(path.with_extension("lock")) {
+        Ok(lock) => {
+            lock.lock_shared()?;
+            Some(lock)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
     Ok(read_store(&path, target)?.comments)
+}
+
+/// Returns the open comments where the user wrote last, so an agent owes an
+/// answer. Blocks until there is at least one.
+pub fn wait_for_user(
+    comments_dir: &Path,
+    target: &Target,
+    timeout: Duration,
+) -> Result<Vec<Comment>> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let mut comments = load(comments_dir, target)?;
+        comments.retain(|comment| {
+            let last_author = comment
+                .replies
+                .last()
+                .map_or(comment.author, |reply| reply.author);
+            comment.status == CommentStatus::Open && last_author == CommentAuthor::User
+        });
+        if !comments.is_empty() {
+            return Ok(comments);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        ensure!(
+            !remaining.is_zero(),
+            "Timed out waiting for a comment from the user"
+        );
+        thread::sleep(WAIT_POLL_INTERVAL.min(remaining));
+    }
 }
 
 fn mutate<T>(
@@ -622,5 +662,48 @@ mod tests {
             }
         });
         assert_eq!(load(&comments_dir, &target).unwrap().len(), 40);
+    }
+
+    #[test]
+    fn waits_until_the_user_has_the_last_word_on_an_open_comment() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = Target::Local {
+            path: "C:/docs/chart.png".into(),
+        };
+        let anchor = CommentAnchor::Image {
+            rect: Rectangle {
+                x: 0,
+                y: 0,
+                width: 5,
+                height: 5,
+            },
+        };
+        let waiting = |timeout| {
+            wait_for_user(dir.path(), &target, timeout)
+                .map(|rows| rows.into_iter().map(|row| row.id).collect::<Vec<_>>())
+        };
+        let note = |author| add(dir.path(), &target, author, anchor.clone(), "Note".into());
+        let answer = |id, author| reply(dir.path(), &target, id, author, "Reply".into());
+
+        assert!(waiting(Duration::ZERO).is_err());
+        note(CommentAuthor::Agent).unwrap();
+        assert!(waiting(Duration::ZERO).is_err());
+
+        note(CommentAuthor::User).unwrap();
+        assert_eq!(waiting(Duration::ZERO).unwrap(), ["c2"]);
+        answer("c2", CommentAuthor::Agent).unwrap();
+        assert!(waiting(Duration::ZERO).is_err());
+        answer("c1", CommentAuthor::User).unwrap();
+        assert_eq!(waiting(Duration::ZERO).unwrap(), ["c1"]);
+        set_status(dir.path(), &target, "c1", CommentStatus::Resolved).unwrap();
+        assert!(waiting(Duration::ZERO).is_err());
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(200));
+                answer("c2", CommentAuthor::User).unwrap();
+            });
+            assert_eq!(waiting(Duration::from_secs(10)).unwrap(), ["c2"]);
+        });
     }
 }

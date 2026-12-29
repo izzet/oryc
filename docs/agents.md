@@ -18,17 +18,18 @@ npx skills add izzet/oryc --skill oryc -g
 3. The agent reads the comments, edits the source, rebuilds the file and replies.
 4. The new version appears in place. Resolve the comments you are happy with.
 
-Oryc does not tell the agent when you add a comment, so ask it each time.
+Oryc does not notify your agent when you add a comment. Ask it each time, or ask it
+to stay and answer as you comment, which it does with `oryc comment list --wait`.
 
 ## Open and point
 
 ```sh
 oryc open --id chart out/chart.png
-oryc wait --id chart --ready
+oryc inspect --id chart --wait
 oryc annotate --id chart --rect "120,80,300,160" --message "The legend overlaps the plot"
 ```
 
-`wait --ready` returns once the file is on screen. `annotate` adds a temporary
+`inspect --wait` returns once the file is first on screen. `annotate` adds a temporary
 highlight that clears when the file next changes. `show` takes the same position
 options and only moves the view.
 
@@ -49,6 +50,14 @@ oryc comment resolve --id chart --comment c1
 ```
 
 You can pass a file path instead of `--id` when no window is open.
+
+```sh
+oryc comment list --id chart --wait --json
+```
+
+With `--wait`, `comment list` returns only the open comments where you wrote last.
+If there are none, it blocks until you write one. It exits with an error after
+`--timeout` seconds, which is 300 by default and at most.
 
 ## Manage windows
 

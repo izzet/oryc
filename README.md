@@ -116,6 +116,7 @@ Using Oryc:
 - [Coding agents and the bridge](docs/agents.md)
 - [SSH support](docs/ssh-support-matrix.md)
 - [Security](docs/security.md)
+- [Privacy](docs/privacy.md)
 
 Working on Oryc:
 

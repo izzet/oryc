@@ -71,6 +71,9 @@ export type CommentAnchor =
       rect?: PercentRect | null;
       rects?: PercentRect[];
       quote?: string | null;
+      /** Text just before and after the quote, to tell repeats apart. */
+      prefix?: string | null;
+      suffix?: string | null;
     }
   | {
       kind: 'markdown';

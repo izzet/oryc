@@ -1,4 +1,5 @@
 import type { Comment, CommentAnchor, PercentRect } from '../types';
+import { marginNumbers } from './margins';
 
 export type PdfComment = Comment & {
   anchor: Extract<CommentAnchor, { kind: 'pdf' }>;
@@ -168,6 +169,62 @@ export function primaryCommentBox(
   return anchor.rect ?? unionPercentRects(anchor.rects ?? []);
 }
 
+/** Flags the line and page numbers in the rendered text, to leave them out. */
+function markMarginNumbers(host: HTMLElement) {
+  for (const page of host.querySelectorAll<HTMLElement>('.page')) {
+    const spans = Array.from(
+      page.querySelectorAll<HTMLElement>('.textLayer span'),
+    ).filter((span) => !span.firstElementChild);
+    if (!spans.length) continue;
+    const bounds = page.getBoundingClientRect();
+    const margins = marginNumbers(
+      spans.map((span) => {
+        const rect = span.getBoundingClientRect();
+        return {
+          text: span.textContent ?? '',
+          left: rect.left - bounds.left,
+          right: rect.right - bounds.left,
+          top: rect.bottom - bounds.top,
+        };
+      }),
+      bounds.width,
+      bounds.height,
+    );
+    spans.forEach((span, index) =>
+      span.toggleAttribute('data-oryc-margin', margins.has(index)),
+    );
+  }
+}
+
+/** A range's words as the reader sees them, without margin numbers. */
+function bodyText(range: Range): string {
+  const fragment = range.cloneContents();
+  for (const number of fragment.querySelectorAll('[data-oryc-margin]'))
+    number.remove();
+  for (const end of fragment.querySelectorAll('br')) end.replaceWith('\n');
+  return fragment.textContent ?? '';
+}
+
+/** The page text on either side of a selection. */
+function surroundings(
+  page: HTMLElement,
+  range: Range,
+): { prefix: string; suffix: string } {
+  const layer = page.querySelector('.textLayer');
+  if (!layer?.contains(range.startContainer)) return { prefix: '', suffix: '' };
+  const before = document.createRange();
+  before.selectNodeContents(layer);
+  before.setEnd(range.startContainer, range.startOffset);
+  const after = document.createRange();
+  after.selectNodeContents(layer);
+  after.setStart(range.endContainer, range.endOffset);
+  // Count characters, not code units, so none is cut in half.
+  return {
+    prefix: Array.from(bodyText(before)).slice(-48).join(''),
+    suffix: Array.from(bodyText(after)).slice(0, 48).join(''),
+  };
+}
+
 export function pdfTextSelectionFromDom(
   selection: Selection | null,
   host: HTMLElement,
@@ -183,7 +240,11 @@ export function pdfTextSelectionFromDom(
   if (!pageEl || !host.contains(pageEl)) return null;
   const pageNumber = Number(pageEl.dataset.pageNumber);
   if (!Number.isFinite(pageNumber) || pageNumber < 1) return null;
-  const quote = selection.toString().replace(/\s+/g, ' ').trim();
+  markMarginNumbers(host);
+  // A selection of nothing but numbers keeps them.
+  const quote = (bodyText(range).trim() || selection.toString())
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!quote) return null;
 
   const pageBounds = pageEl.getBoundingClientRect();
@@ -217,6 +278,7 @@ export function pdfTextSelectionFromDom(
       rect: union,
       rects,
       quote,
+      ...surroundings(pageEl, range),
     },
     pillX: Math.max(
       8,

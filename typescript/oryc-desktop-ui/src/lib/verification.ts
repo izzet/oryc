@@ -973,6 +973,65 @@ export async function verify(plan: Plan) {
       () => !document.querySelector('.comments-panel'),
       'Alt+C closed Comments sidebar',
     );
+    // A quote is shown where its words are, whatever page it was saved with.
+    for (const [quote, message] of [
+      ['Page 4 of 6', 'Follow these words'],
+      ['never printed', 'These words are gone'],
+    ]) {
+      await commentCommand(
+        'add',
+        '--page',
+        '1',
+        '--quote',
+        quote!,
+        '--message',
+        message!,
+      );
+    }
+    const toggleComments = () =>
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'c', altKey: true, bubbles: true }),
+      );
+    toggleComments();
+    const card = (message: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>('.comment-card')).find(
+        (element) => element.textContent?.includes(message),
+      );
+    await until(
+      () =>
+        !!card('Follow these words')
+          ?.querySelector('.comment-anchor-chip')
+          ?.textContent?.includes('Page 4') &&
+        card('These words are gone')?.querySelector('.comment-warning-tag')
+          ?.textContent === 'Text not found',
+      'PDF comment quotes located in the file',
+    );
+    card('Follow these words')!
+      .querySelector<HTMLButtonElement>('.comment-card-jump')!
+      .click();
+    await until(
+      () =>
+        !!document.querySelector(
+          '.pdf-scroller:not(.staged) .page[data-page-number="4"] .pdf-comment-highlight',
+        ),
+      'PDF comment highlighted on the page holding its words',
+    );
+    check(true, 'PDF comments follow their quoted words');
+    for (const commentId of Array.from(
+      document.querySelectorAll<HTMLElement>('[data-comment-card]'),
+      (element) => element.dataset.commentCard!,
+    )) {
+      await commentCommand('delete', '--comment', commentId);
+    }
+    await until(
+      () => !document.querySelector('.comment-card'),
+      'deleted PDF quote comments',
+    );
+    toggleComments();
+    await until(
+      () => !document.querySelector('.comments-panel'),
+      'closed Comments sidebar after quote checks',
+    );
     input('Page number', '5');
     await wait(900);
     await invoke('close_document', { id });

@@ -35,7 +35,7 @@ When the user asks you to address their comments:
 3. Note `rendered_revision` from `oryc inspect --id ID --json`.
 4. Edit the source that produces the file, such as the plotting script or the LaTeX, and rebuild to the same path. Do not edit the PDF or image itself. For Markdown, edit the file.
 5. Run `oryc inspect --id ID --json` again. The fix is on screen once `rendered_revision` has gone up; if it has not yet, inspect again after a moment. `--wait` only waits for the first render, not for a rebuild.
-6. Reply to each comment with what you changed, or with why you did not change it. Leave comments open so the user can check them, unless they asked you to resolve them.
+6. Reply to each comment with what you changed, or with why you did not change it. A PDF comment follows its quoted words, so if you rewrote or removed them, say what the text is now. Leave comments open so the user can check them, unless they asked you to resolve them.
 
 The comment commands work on any open window (`--id ID`) or file path. Comments are stored in `~/.oryc/comments/` on the user's machine:
 

@@ -94,9 +94,13 @@ def main() -> int:
 
         launcher = shutil.which("oryc")
         if not launcher:
-            local_bin = os.path.expanduser("~/.local/bin/oryc")
-            if os.path.isfile(local_bin) and os.access(local_bin, os.X_OK):
-                launcher = local_bin
+            for candidate in (
+                "/Applications/Oryc.app/Contents/MacOS/oryc",
+                os.path.expanduser("~/.local/bin/oryc"),
+            ):
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    launcher = candidate
+                    break
 
         script_dir = os.path.dirname(os.path.abspath(__file__))
         cmd = (

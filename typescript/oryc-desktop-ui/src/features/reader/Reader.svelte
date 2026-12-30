@@ -7,6 +7,7 @@
   import type { Snippet } from 'svelte';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { altShortcut, modBadge, modShortcut } from '../../lib/platform';
   import type { CommentDraft } from '../../lib/comments';
   import {
     commentAnchorSummary,
@@ -457,6 +458,9 @@
       savingCopy = false;
     }
   }
+  export function print() {
+    if (count) void printDocument();
+  }
   function keyboard(event: KeyboardEvent) {
     if (
       event.altKey &&
@@ -487,7 +491,11 @@
       event.preventDefault();
       if (count) void printDocument();
     }
-    if (event.ctrlKey && event.key === 'f') {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'f'
+    ) {
       event.preventDefault();
       showFind = true;
       setTimeout(
@@ -495,11 +503,14 @@
         0,
       );
     }
-    if (event.ctrlKey && (event.key === '+' || event.key === '=')) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      (event.key === '+' || event.key === '=')
+    ) {
       event.preventDefault();
       engine?.zoom(String(Math.min(5, scale * 1.1)));
     }
-    if (event.ctrlKey && event.key === '-') {
+    if ((event.ctrlKey || event.metaKey) && event.key === '-') {
       event.preventDefault();
       engine?.zoom(String(Math.max(0.25, scale / 1.1)));
     }
@@ -530,18 +541,19 @@
     <button
       class:pressed={showOutline}
       onclick={() => (showOutline = !showOutline)}
-      title="Document outline (Ctrl+B)">☷ <span>Outline</span></button
+      title={`Document outline (${modShortcut('B')})`}
+      >☷ <span>Outline</span></button
     >
     <button
       class:pressed={showFind}
       onclick={() => (showFind = !showFind)}
-      title="Find (Ctrl+F)">⌕ <span>Find</span></button
+      title={`Find (${modShortcut('F')})`}>⌕ <span>Find</span></button
     >
     <div class="separator"></div>
     <button
       onclick={() => engine?.back()}
       disabled={!canGoBack}
-      title="Back (Alt+Left)">← Back</button
+      title={`Back (${altShortcut('Left')})`}>← Back</button
     >
     <div class="separator"></div>
     <button
@@ -610,8 +622,8 @@
       <button
         type="button"
         disabled={!count || !!printProgress}
-        title="Print document (Ctrl+P)"
-        data-key="Ctrl P"
+        title={`Print document (${modShortcut('P')})`}
+        data-key={modBadge('P')}
         onclick={() => void printDocument()}
         >{printProgress ? 'Preparing…' : 'Print'}</button
       >
@@ -654,7 +666,7 @@
     <button
       class:pressed={commentsOpen}
       aria-pressed={commentsOpen}
-      title="Comments (Alt+C)"
+      title={`Comments (${altShortcut('C')})`}
       onclick={ontogglecomments}
       >{openCommentsCount
         ? `Comments (${openCommentsCount})`

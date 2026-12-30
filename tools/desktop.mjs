@@ -1,17 +1,31 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
-import { accessSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  accessSync,
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const targetRoot = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
 const desktop = resolve(root, 'rust/oryc-desktop');
 const [command, ...options] = process.argv.slice(2);
 const packageApp = command === 'package' || command === 'install';
-if (packageApp && process.platform !== 'win32') {
-  throw new Error('The Oryc installer must be built on Windows.');
+if (
+  packageApp &&
+  process.platform !== 'win32' &&
+  process.platform !== 'darwin'
+) {
+  throw new Error('The Oryc installer must be built on Windows or macOS.');
 }
 const args = packageApp
-  ? ['build', '--bundles', 'nsis']
+  ? ['build', '--bundles', process.platform === 'win32' ? 'nsis' : 'app']
   : [command, ...options].filter(Boolean);
 const env = { ...process.env, CARGO_TARGET_DIR: targetRoot };
 let host;
@@ -57,30 +71,90 @@ child.on('exit', (code) => {
   const { productName, version } = JSON.parse(
     readFileSync(resolve(desktop, 'tauri.conf.json'), 'utf8'),
   );
-  const arch = { x86_64: 'x64', aarch64: 'arm64', i686: 'x86' }[
-    host.split('-')[0]
-  ];
-  if (!arch)
-    throw new Error(`Unsupported Windows installer architecture: ${host}`);
-  const installer = resolve(
+  if (process.platform === 'win32') {
+    const arch = { x86_64: 'x64', aarch64: 'arm64', i686: 'x86' }[
+      host.split('-')[0]
+    ];
+    if (!arch)
+      throw new Error(`Unsupported Windows installer architecture: ${host}`);
+    const installer = resolve(
+      targetRoot,
+      'release/bundle/nsis',
+      `${productName}_${version}_${arch}-setup.exe`,
+    );
+    accessSync(installer);
+    console.log(`Installer: ${installer}`);
+    if (command === 'install') {
+      const setup = spawnSync(installer, [], { stdio: 'inherit' });
+      if (setup.error) throw setup.error;
+      if (setup.status === 0) {
+        console.log('Oryc setup completed. Open a fresh terminal to use oryc.');
+      } else if (setup.status === 1) {
+        console.error('Oryc setup was cancelled.');
+      } else {
+        console.error(
+          `Oryc setup exited with code ${setup.status ?? 'unknown'}.`,
+        );
+      }
+      process.exitCode = setup.status ?? 1;
+    }
+    return;
+  }
+  const dmgArch = { x86_64: 'x64', aarch64: 'aarch64' }[host.split('-')[0]];
+  if (!dmgArch)
+    throw new Error(`Unsupported macOS bundle architecture: ${host}`);
+  const dmgDir = resolve(targetRoot, 'release/bundle/dmg');
+  const dmg = resolve(dmgDir, `${productName}_${version}_${dmgArch}.dmg`);
+  const appBundle = resolve(
     targetRoot,
-    'release/bundle/nsis',
-    `${productName}_${version}_${arch}-setup.exe`,
+    'release/bundle/macos',
+    `${productName}.app`,
   );
-  accessSync(installer);
-  console.log(`Installer: ${installer}`);
-  if (command === 'install') {
-    const setup = spawnSync(installer, [], { stdio: 'inherit' });
-    if (setup.error) throw setup.error;
-    if (setup.status === 0) {
-      console.log('Oryc setup completed. Open a fresh terminal to use oryc.');
-    } else if (setup.status === 1) {
-      console.error('Oryc setup was cancelled.');
-    } else {
-      console.error(
-        `Oryc setup exited with code ${setup.status ?? 'unknown'}.`,
+  accessSync(appBundle);
+  mkdirSync(dmgDir, { recursive: true });
+  // Build the compressed DMG directly via hdiutil instead of Tauri's Finder-scripted
+  // bundle_dmg.sh, which frequently fails to detach under Spotlight or headless CI.
+  const staging = mkdtempSync(join(tmpdir(), 'oryc-dmg-'));
+  try {
+    cpSync(appBundle, join(staging, `${productName}.app`), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+    symlinkSync('/Applications', join(staging, 'Applications'));
+    const hdiutil = spawnSync(
+      'hdiutil',
+      [
+        'create',
+        '-volname',
+        productName,
+        '-srcfolder',
+        staging,
+        '-ov',
+        '-format',
+        'UDZO',
+        dmg,
+      ],
+      { stdio: 'inherit' },
+    );
+    if (hdiutil.error) throw hdiutil.error;
+    if (hdiutil.status !== 0) {
+      throw new Error(
+        `hdiutil exited with code ${hdiutil.status ?? 'unknown'}`,
       );
     }
-    process.exitCode = setup.status ?? 1;
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  accessSync(dmg);
+  console.log(`Disk image: ${dmg}`);
+  console.log(`App bundle: ${appBundle}`);
+  if (command === 'install') {
+    const destination = `/Applications/${productName}.app`;
+    rmSync(destination, { recursive: true, force: true });
+    cpSync(appBundle, destination, { recursive: true, verbatimSymlinks: true });
+    console.log(`Installed ${destination}.`);
+    console.log(
+      `To add \`oryc\` to PATH: ln -sf "${destination}/Contents/MacOS/oryc" /usr/local/bin/oryc`,
+    );
   }
 });

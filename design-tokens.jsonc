@@ -5,6 +5,7 @@
 // written out here or taken from the palette as "{palette.name}". An app token
 // can also take another's color, as "{app.name}", and follows it in every theme.
 //   $alpha  makes the color see-through, from 0 to 1.
+//   $over   lays a see-through color over another app token, giving a solid one.
 //   $print  is the app's color on paper. Without it, printing uses `light`.
 {
   // The brand colors, and any color that more than one token uses.
@@ -157,6 +158,43 @@
     "find-current": { "$value": "{app.mark}", "$alpha": 0.8 },
     "code-match": { "$value": "{app.accent}", "$alpha": 0.3 },
     "guide-fill": { "$value": "{app.guide}", "$alpha": 0.15 },
+    "line-soft": { "$value": "{app.line}", "$alpha": 0.75 },
+    "accent-line": { "$value": "{app.accent}", "$alpha": 0.45 },
+    "accent-edge": { "$value": "{app.accent}", "$alpha": 0.55 },
+    "link-fill": { "$value": "{app.accent}", "$alpha": 0.14 },
+    "link-fill-hover": { "$value": "{app.accent}", "$alpha": 0.28 },
+    "quote-fill": { "$value": "{app.accent}", "$alpha": 0.08 },
+    "comment-fill": { "$value": "{app.accent}", "$alpha": 0.22 },
+    "comment-edge": { "$value": "{app.accent}", "$alpha": 0.7 },
+    "comment-quote-fill": { "$value": "{app.accent}", "$alpha": 0.26 },
+    "comment-region-fill": { "$value": "{app.accent}", "$alpha": 0.16 },
+    "marquee-fill": { "$value": "{app.accent}", "$alpha": 0.2 },
+    "media-button": { "$value": "{app.panel}", "$alpha": 0.88 },
+    "citation-current": {
+      "$value": "{app.accent}",
+      "$alpha": 0.25,
+      "$over": "{app.accent-bg}",
+    },
+    "pill-hover": {
+      "$value": "{app.accent}",
+      "$alpha": 0.32,
+      "$over": "{app.accent-bg}",
+    },
+    "code-select-line": {
+      "$value": "{app.accent}",
+      "$alpha": 0.6,
+      "$over": "{app.line}",
+    },
+    "code-bar": {
+      "$value": "{app.panel}",
+      "$alpha": 0.72,
+      "$over": "{app.raised}",
+    },
+    "home-mark": {
+      "$value": "{app.accent-bg}",
+      "$alpha": 0.55,
+      "$over": "{app.bg}",
+    },
   },
 
   // The website. It follows the system's light or dark setting.

@@ -229,8 +229,7 @@ pub async fn resolve(target: &Target) -> Result<Config> {
         cmd.args(["-l", user]);
     }
     cmd.arg(alias);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
+    crate::platform::configure_hidden_tokio_command(&mut cmd);
     let result = tokio::time::timeout(Duration::from_secs(10), cmd.output())
         .await
         .context("SSH config lookup timed out")?;
@@ -253,14 +252,25 @@ pub async fn resolve(target: &Target) -> Result<Config> {
         "certificatefile",
     ] {
         if let Some(value) = first(name) {
-            ensure!(
-                value == "none",
+            #[cfg(target_os = "macos")]
+            let hint = format!(
+                "Unsupported SSH setting {name}: direct connections do not support it. Run `oryc bridge add {alias} --openssh` and `oryc bridge reconnect {alias}` to use OpenSSH instead"
+            );
+            #[cfg(not(target_os = "macos"))]
+            let hint = format!(
                 "Unsupported SSH setting {name}: native direct connections are supported; edit this profile or choose a direct host"
             );
+            ensure!(value == "none", "{hint}");
         }
     }
     if let Some(value) = first("gssapiauthentication") {
-        ensure!(value != "yes", "GSSAPI is not supported by this transport");
+        #[cfg(target_os = "macos")]
+        let hint = format!(
+            "GSSAPI is not supported by direct connections. Run `oryc bridge add {alias} --openssh` and `oryc bridge reconnect {alias}` to use OpenSSH instead"
+        );
+        #[cfg(not(target_os = "macos"))]
+        let hint = "GSSAPI is not supported by this transport".to_owned();
+        ensure!(value != "yes", "{hint}");
     }
     let trust_files = ["userknownhostsfile", "globalknownhostsfile"]
         .iter()
@@ -384,13 +394,11 @@ impl client::Handler for Handler {
     }
 }
 
-#[cfg(windows)]
 struct ChildStdio {
     stdout: tokio::process::ChildStdout,
     stdin: tokio::process::ChildStdin,
 }
 
-#[cfg(windows)]
 impl tokio::io::AsyncRead for ChildStdio {
     fn poll_read(
         mut self: std::pin::Pin<&mut Self>,
@@ -401,7 +409,6 @@ impl tokio::io::AsyncRead for ChildStdio {
     }
 }
 
-#[cfg(windows)]
 impl tokio::io::AsyncWrite for ChildStdio {
     fn poll_write(
         mut self: std::pin::Pin<&mut Self>,
@@ -428,8 +435,8 @@ impl tokio::io::AsyncWrite for ChildStdio {
 
 enum SessionTransport {
     Direct(client::Handle<Handler>),
-    #[cfg(windows)]
-    Wsl(Box<tokio::sync::Mutex<tokio::process::Child>>),
+    #[cfg(any(windows, target_os = "macos"))]
+    Mux(Box<tokio::sync::Mutex<tokio::process::Child>>),
 }
 
 pub struct Session {
@@ -472,12 +479,183 @@ impl Session {
     pub fn needs_reconnect(&self, error: &anyhow::Error) -> bool {
         let disconnected = match &self.transport {
             SessionTransport::Direct(handle) => handle.is_closed(),
-            #[cfg(windows)]
-            SessionTransport::Wsl(child) => child
+            #[cfg(any(windows, target_os = "macos"))]
+            SessionTransport::Mux(child) => child
                 .try_lock()
                 .is_ok_and(|mut proc_guard| matches!(proc_guard.try_wait(), Ok(Some(_)))),
         };
         disconnected || transport_failure(error)
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    async fn finish_mux_sftp(
+        mut child: tokio::process::Child,
+        alias: &str,
+        user: Option<&str>,
+        port: Option<u16>,
+        transport_label: &str,
+        decode_stderr: fn(&[u8]) -> String,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let stdin = child
+            .stdin
+            .take()
+            .with_context(|| format!("Missing {transport_label} SSH stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .with_context(|| format!("Missing {transport_label} SSH stdout"))?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .with_context(|| format!("Missing {transport_label} SSH stderr"))?;
+        let stderr_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = (&mut stderr).take(16 * 1024).read_to_end(&mut buf).await;
+            decode_stderr(&buf)
+        });
+
+        let sftp_init = tokio::select! {
+            _ = cancel.cancelled() => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                bail!("Connection cancelled");
+            }
+            result = SftpSession::new(ChildStdio { stdout, stdin }) => result,
+        };
+        let sftp = match sftp_init {
+            Ok(sftp) => {
+                stderr_task.abort();
+                sftp
+            }
+            Err(error) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                let detail = tokio::time::timeout(Duration::from_secs(2), stderr_task)
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default();
+                if matches!(
+                    crate::bridge::classify_ssh_failure(&detail),
+                    crate::bridge::SshFailureKind::AuthFailed
+                ) {
+                    bail!(
+                        "Authentication required for {transport_label} host '{alias}'. Run `oryc bridge reconnect {alias}` in a terminal, then Retry."
+                    );
+                }
+                if !detail.is_empty() {
+                    bail!("{transport_label} SSH connection to '{alias}' failed: {detail}");
+                }
+                return Err(error).with_context(|| {
+                    format!("Server did not provide SFTP over {transport_label}")
+                });
+            }
+        };
+        sftp.set_timeout(30);
+        let config = Config {
+            alias: alias.to_owned(),
+            host: alias.to_owned(),
+            user: user.unwrap_or_default().to_owned(),
+            port: port.unwrap_or(22),
+            identities: Vec::new(),
+            trust_files: Vec::new(),
+            agent: None,
+            identities_only: false,
+            password: false,
+            interactive: false,
+            kex: Vec::new(),
+        };
+        Ok(Self {
+            sftp,
+            transport: SessionTransport::Mux(Box::new(tokio::sync::Mutex::new(child))),
+            config,
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn configured_openssh(host: &str) -> bool {
+        let Ok(dir) = crate::paths::home_dir() else {
+            return false;
+        };
+        let Ok(config) = crate::bridge::load_hosts(&dir) else {
+            return false;
+        };
+        config.uses_openssh(host)
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn connect_openssh(target: &Target, cancel: &CancellationToken) -> Result<Self> {
+        let Target::Remote {
+            host: alias,
+            user,
+            port,
+            ..
+        } = target
+        else {
+            bail!("Not a remote document");
+        };
+        validate_host(alias)?;
+        if let Some(port) = port {
+            ensure!(*port > 0, "Port must be between 1 and 65535");
+        }
+        if let Some(user) = user {
+            ensure!(
+                !user.is_empty() && !user.contains(['\0', '\n', '\r']),
+                "Invalid SSH username"
+            );
+        }
+
+        let alias_owned = alias.clone();
+        let control = tokio::select! {
+            _ = cancel.cancelled() => bail!("Connection cancelled"),
+            result = tokio::task::spawn_blocking(move || {
+                crate::bridge::ensure_openssh_ready_for_host(&alias_owned)
+            }) => {
+                result.context("OpenSSH readiness task failed")??
+            }
+        };
+
+        let mut cmd = tokio::process::Command::new("ssh");
+        cmd.args([
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-o",
+            "ConnectTimeout=15",
+        ])
+        .args(control.ssh_mux_args(false));
+        if let Some(port) = port {
+            cmd.args(["-p", &port.to_string()]);
+        }
+        if let Some(user) = user {
+            cmd.args(["-l", user]);
+        }
+        cmd.args([alias.as_str(), "-s", "sftp"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+
+        let child = cmd.spawn().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("OpenSSH client (ssh) is not installed or available on PATH")
+            } else {
+                anyhow::anyhow!("Failed to launch ssh for SFTP: {error}")
+            }
+        })?;
+        Self::finish_mux_sftp(
+            child,
+            alias,
+            user.as_deref(),
+            *port,
+            "OpenSSH",
+            |bytes| String::from_utf8_lossy(bytes).trim().to_owned(),
+            cancel,
+        )
+        .await
     }
 
     #[cfg(windows)]
@@ -556,76 +734,23 @@ impl Session {
             .kill_on_drop(true)
             .creation_flags(0x08000000);
 
-        let mut child = cmd.spawn().map_err(|error| {
+        let child = cmd.spawn().map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 anyhow::anyhow!("WSL (wsl.exe) is not installed or available on PATH")
             } else {
                 anyhow::anyhow!("Failed to launch wsl.exe for SFTP: {error}")
             }
         })?;
-        let stdin = child.stdin.take().context("Missing WSL SSH stdin")?;
-        let stdout = child.stdout.take().context("Missing WSL SSH stdout")?;
-        let mut stderr = child.stderr.take().context("Missing WSL SSH stderr")?;
-        let stderr_task = tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let _ = (&mut stderr).take(16 * 1024).read_to_end(&mut buf).await;
-            crate::bridge::decode_wsl_output(&buf)
-        });
-
-        let sftp_init = tokio::select! {
-            _ = cancel.cancelled() => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                bail!("Connection cancelled");
-            }
-            result = SftpSession::new(ChildStdio { stdout, stdin }) => result,
-        };
-        let sftp = match sftp_init {
-            Ok(sftp) => {
-                stderr_task.abort();
-                sftp
-            }
-            Err(error) => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
-                let detail = tokio::time::timeout(Duration::from_secs(2), stderr_task)
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
-                    .unwrap_or_default();
-                if matches!(
-                    crate::bridge::classify_ssh_failure(&detail),
-                    crate::bridge::SshFailureKind::AuthFailed
-                ) {
-                    bail!(
-                        "Authentication required for WSL host '{alias}'. Run `oryc bridge reconnect {alias}` in a terminal, then Retry."
-                    );
-                }
-                if !detail.is_empty() {
-                    bail!("WSL SSH connection to '{alias}' failed: {detail}");
-                }
-                return Err(error).context("Server did not provide SFTP over WSL");
-            }
-        };
-        sftp.set_timeout(30);
-        let config = Config {
-            alias: alias.clone(),
-            host: alias.clone(),
-            user: user.clone().unwrap_or_default(),
-            port: port.unwrap_or(22),
-            identities: Vec::new(),
-            trust_files: Vec::new(),
-            agent: None,
-            identities_only: false,
-            password: false,
-            interactive: false,
-            kex: Vec::new(),
-        };
-        Ok(Self {
-            sftp,
-            transport: SessionTransport::Wsl(Box::new(tokio::sync::Mutex::new(child))),
-            config,
-        })
+        Self::finish_mux_sftp(
+            child,
+            alias,
+            user.as_deref(),
+            *port,
+            "WSL",
+            crate::bridge::decode_wsl_output,
+            cancel,
+        )
+        .await
     }
 
     pub async fn connect(
@@ -640,6 +765,12 @@ impl Session {
             && let Some(distro) = Self::configured_wsl_distro(host)
         {
             return Self::connect_wsl(target, distro.as_deref(), cancel).await;
+        }
+        #[cfg(target_os = "macos")]
+        if let Target::Remote { host, .. } = target
+            && Self::configured_openssh(host)
+        {
+            return Self::connect_openssh(target, cancel).await;
         }
         let config = resolve(target).await?;
         let handler = Handler {
@@ -672,7 +803,16 @@ impl Session {
                     .unwrap_or(r"\\.\pipe\openssh-ssh-agent"),
             );
             #[cfg(not(windows))]
-            let agent = keys::agent::client::AgentClient::connect_env();
+            let agent = async {
+                match config
+                    .agent
+                    .as_deref()
+                    .filter(|s| !matches!(*s, "none" | "SSH_AUTH_SOCK"))
+                {
+                    Some(path) => keys::agent::client::AgentClient::connect_uds(expand(path)).await,
+                    None => keys::agent::client::AgentClient::connect_env().await,
+                }
+            };
             if config.agent.as_deref() != Some("none")
                 && let Ok(Ok(mut agent)) = tokio::time::timeout(Duration::from_secs(2), agent).await
                 && let Ok(identities) = agent.request_identities().await
@@ -946,8 +1086,8 @@ impl Session {
                     .disconnect(russh::Disconnect::ByApplication, "Closed", "en")
                     .await;
             }
-            #[cfg(windows)]
-            SessionTransport::Wsl(child) => {
+            #[cfg(any(windows, target_os = "macos"))]
+            SessionTransport::Mux(child) => {
                 let mut guard = child.lock().await;
                 let _ = guard.kill().await;
                 let _ = guard.wait().await;

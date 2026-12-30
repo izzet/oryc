@@ -2,7 +2,9 @@
 
 Oryc is a Rust and [Tauri 2](https://v2.tauri.app) desktop app with a Svelte
 interface. PDFs are drawn by [PDF.js](https://mozilla.github.io/pdf.js/), which ships
-with the app.
+with the app. It carries PDF.js's modern and legacy builds, and at startup loads the
+legacy one only in a web view that lacks an API the modern one calls, such as Safari
+before 26.2.
 
 ## Parts
 
@@ -51,9 +53,11 @@ flowchart LR
 beside it, and exits. Sign-in questions always appear in the window, not in the
 terminal.
 
-Each window is its own process and shows one document. Replacing or closing the
-document cancels its watcher, its connection and any open question. Every document
-and version has an ID, so a late result for an old one is ignored.
+Each window shows one document with its own watcher, SSH connection and cache session.
+On Windows each window runs in its own process; on macOS one process hosts all open
+windows so Oryc keeps a single Dock icon. Replacing or closing the document cancels
+its watcher, its connection and any open question. Every document and version has an
+ID, so a late result for an old one is ignored.
 
 ## Updating a file
 

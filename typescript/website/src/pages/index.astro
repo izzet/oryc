@@ -27,7 +27,7 @@ const release = `${repository}/releases/latest`;
             <a href={path('docs/usage/')}>Read the docs</a>
           </p>
           <p class="platforms">
-            Available for Windows. macOS and Linux are planned.
+            Available for Windows and macOS. Linux is planned.
           </p>
         </div>
       </div>
@@ -127,7 +127,8 @@ Replied to c1</code></pre>
           <div>
             <dt>Jump hosts</dt>
             <dd>
-              On Windows, Oryc can use OpenSSH inside WSL for hosts that need{' '}
+              Oryc can use OpenSSH <code>ControlMaster</code> sessions natively
+              on macOS or inside WSL on Windows for hosts that need{' '}
               <code>ProxyJump</code> or a session that stays signed in.
             </dd>
           </div>
@@ -151,18 +152,19 @@ Replied to c1</code></pre>
       <section class="install" id="install">
         <h2>Install</h2>
         <p>
-          Oryc is available for 64-bit Windows today. macOS and Linux are
+          Oryc is available for 64-bit Windows and macOS (12+). Linux is
           planned.
         </p>
         <ol>
           <li>
-            Download the setup file from the <a href={release}>latest release</a
-            >.
+            Download the installer or disk image from the{' '}
+            <a href={release}>latest release</a>, or install on macOS with{' '}
+            <code>brew install --cask izzet/tap/oryc</code>.
           </li>
           <li>
-            Run it. The installer is not code-signed yet, so Windows may show a
-            warning. Compare the file with the SHA-256 file in the release, then
-            choose <b>More info</b> and <b>Run anyway</b>.
+            Install it. Releases are not code-signed yet, so Windows SmartScreen
+            or macOS Gatekeeper may show a warning. Compare the file with the
+            SHA-256 file in the release before continuing.
           </li>
           <li>
             Open a file with <code>oryc</code> in a terminal, or with{' '}

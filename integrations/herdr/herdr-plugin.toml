@@ -39,6 +39,17 @@ title = "Open in Oryc"
 contexts = ["selection", "pane"]
 command = ["python3", "unix-open.py"]
 
+[[actions]]
+id = "bridge-macos"
+platforms = ["macos"]
+title = "Start or reload Oryc background bridge"
+contexts = ["global", "workspace", "pane"]
+command = [
+  "sh",
+  "-c",
+  "exe=$(command -v oryc 2>/dev/null || true); if [ -z \"$exe\" ] && [ -x /Applications/Oryc.app/Contents/MacOS/oryc ]; then exe=/Applications/Oryc.app/Contents/MacOS/oryc; fi; exec \"${exe:-oryc}\" bridge reload",
+]
+
 [[link_handlers]]
 id = "artifact-remote"
 platforms = ["linux", "macos"]

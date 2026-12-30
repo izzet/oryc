@@ -166,3 +166,94 @@ jobs:
           }
           ./packaging/chocolatey/pack.ps1 -Version $env:RELEASE_VERSION -Tag $env:RELEASE_TAG
           choco push "oryc.$env:RELEASE_VERSION.nupkg" --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+
+  package-macos:
+    name: Build and upload macOS DMG (${{ matrix.arch }})
+    needs: [release-please]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            tauri_arch: aarch64
+            runner: macos-15
+          - arch: x64
+            tauri_arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: pnpm install --frozen-lockfile
+      - name: Build macOS DMG
+        run: pnpm package
+      - name: Upload DMG and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          TAURI_ARCH: ${{ matrix.tauri_arch }}
+        run: |
+          built="target/release/bundle/dmg/Oryc_${RELEASE_VERSION}_${TAURI_ARCH}.dmg"
+          if [ ! -f "$built" ]; then
+            echo "Expected DMG not found at $built" >&2
+            exit 1
+          fi
+          asset="target/release/Oryc-macos-${ARCH}.dmg"
+          cp "$built" "$asset"
+          hash="$(shasum -a 256 "$asset" | awk '{print $1}')"
+          printf '%s  %s\n' "$hash" "$(basename "$asset")" > "${asset}.sha256"
+          gh release upload "$RELEASE_TAG" "$asset" "${asset}.sha256" --clobber
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: [release-please, package-macos]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+      RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - name: Render and push Cask
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo '::warning::HOMEBREW_TAP_TOKEN is not set; skipping Homebrew tap update.'
+            exit 0
+          fi
+          base="https://github.com/izzet/oryc/releases/download/${RELEASE_TAG}"
+          arm64_sha="$(curl -fsSL "${base}/Oryc-macos-arm64.dmg.sha256" | awk '{print $1}')"
+          x64_sha="$(curl -fsSL "${base}/Oryc-macos-x64.dmg.sha256" | awk '{print $1}')"
+          tap_dir="$(mktemp -d)"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/izzet/homebrew-tap.git" "$tap_dir"
+          ./packaging/homebrew/render.sh "$RELEASE_VERSION" "$arm64_sha" "$x64_sha" "$tap_dir/Casks/oryc.rb"
+          cd "$tap_dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/oryc.rb
+          if ! git diff --cached --quiet -- Casks/oryc.rb; then
+            git commit -m "chore(oryc): update to ${RELEASE_VERSION}"
+            git push origin HEAD
+          fi

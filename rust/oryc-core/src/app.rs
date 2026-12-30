@@ -1247,7 +1247,7 @@ impl App {
                         || detail.contains("Unsupported")
                         || detail.contains("not supported")
                         || detail.contains("Invalid SSH")
-                        || crate::bridge::classify_wsl_unavailable(&detail);
+                        || crate::bridge::classify_transport_unavailable(&detail);
                     // Rebuild races and server file-status errors do not invalidate SSH authentication.
                     let reconnect = {
                         let mut session = doc.session.lock().await;

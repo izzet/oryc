@@ -1,8 +1,10 @@
 fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
+    println!("cargo:rerun-if-changed=icons/icon.icns");
     println!("cargo:rerun-if-changed=icons/pdf.ico");
     println!("cargo:rerun-if-changed=icons/markdown.ico");
     println!("cargo:rerun-if-changed=icons/image.ico");
+    println!("cargo:rerun-if-changed=Info.plist");
     // Keep Jump List icon indices 1 through 3 after Tauri's primary app icon (32512).
     let windows = tauri_build::WindowsAttributes::new()
         .append_rc_content(r#"32513 ICON "icons/pdf.ico""#)

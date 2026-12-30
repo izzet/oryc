@@ -1,27 +1,29 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(not(windows))]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
-    eprintln!("oryc-bridge is only supported on Windows.");
-    std::process::exit(1);
+    platform::unsupported_main();
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn main() {
-    if let Err(error) = windows_daemon::run() {
-        windows_daemon::log_line(&format!("fatal: {error:#}"));
+    if let Err(error) = daemon::run() {
+        daemon::log_line(&format!("fatal: {error:#}"));
         std::process::exit(1);
     }
 }
 
-#[cfg(windows)]
-mod windows_daemon {
+#[cfg(any(windows, target_os = "macos"))]
+mod daemon {
+    use crate::platform;
     use anyhow::{Context, Result, ensure};
     use oryc_core::{
         bridge::{
-            self, BridgeRequest, BridgeResponse, ControlCommand, ControlRequest, ControlResponse,
-            DaemonEndpoint, DaemonStatus, HostStatus, HostTransport, SshFailureKind,
-            WslControlOptions,
+            self, BridgeRequest, BridgeResponse, ControlCommand, ControlMasterState,
+            ControlRequest, ControlResponse, DaemonEndpoint, DaemonStatus, HostStatus,
+            HostTransport, SshControlOptions, SshFailureKind,
         },
         launch, paths,
     };
@@ -31,7 +33,6 @@ mod windows_daemon {
         fs::{self, File, OpenOptions},
         io::{BufRead, BufReader, Write},
         net::{TcpListener, TcpStream},
-        os::windows::process::CommandExt,
         path::{Path, PathBuf},
         process::{Child, Command, Stdio},
         sync::{
@@ -41,17 +42,6 @@ mod windows_daemon {
         },
         thread,
         time::{Duration, Instant},
-    };
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        System::{
-            JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-                SetInformationJobObject,
-            },
-            Threading::{CREATE_NO_WINDOW, GetCurrentProcess},
-        },
     };
 
     const REMOTE_CLIENT_SCRIPT: &str = include_str!("../../../integrations/herdr/oryc-client.py");
@@ -122,44 +112,6 @@ mod windows_daemon {
         }
     }
 
-    struct JobGuard(HANDLE);
-
-    impl Drop for JobGuard {
-        fn drop(&mut self) {
-            unsafe {
-                if !self.0.is_null() {
-                    CloseHandle(self.0);
-                }
-            }
-        }
-    }
-
-    fn attach_kill_on_close_job() -> Option<JobGuard> {
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
-                return None;
-            }
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                (&raw const info).cast(),
-                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            );
-            if ok == 0 {
-                CloseHandle(job);
-                return None;
-            }
-            if AssignProcessToJobObject(job, GetCurrentProcess()) == 0 {
-                CloseHandle(job);
-                return None;
-            }
-            Some(JobGuard(job))
-        }
-    }
-
     fn bridge_dir() -> Result<PathBuf> {
         Ok(bridge::directory(&paths::runtime_dir()?))
     }
@@ -195,28 +147,6 @@ mod windows_daemon {
         }
     }
 
-    fn resolve_oryc_cli() -> Result<PathBuf> {
-        if let Some(path) = std::env::var_os("ORYC_CLI_PATH") {
-            let path = PathBuf::from(path);
-            ensure!(
-                path.is_file(),
-                "ORYC_CLI_PATH not found at {}",
-                path.display()
-            );
-            return Ok(path);
-        }
-        let sibling = std::env::current_exe()?
-            .parent()
-            .context("Missing install directory")?
-            .join("oryc.exe");
-        ensure!(
-            sibling.is_file(),
-            "Sibling oryc.exe not found at {}",
-            sibling.display()
-        );
-        Ok(sibling)
-    }
-
     #[derive(Deserialize)]
     struct HerdrMachine {
         target: String,
@@ -225,17 +155,14 @@ mod windows_daemon {
     }
 
     fn query_herdr_machines() -> Vec<TargetSpec> {
-        let bin = std::env::var_os("HERDR_BIN_PATH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("herdr.exe"));
-        let Ok(output) = Command::new(bin)
+        let mut command = Command::new(platform::herdr_binary());
+        command
             .args(["machine", "list", "--json"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        else {
+            .stderr(Stdio::null());
+        platform::configure_command(&mut command);
+        let Ok(output) = command.output() else {
             return Vec::new();
         };
         if !output.status.success() {
@@ -318,8 +245,8 @@ mod windows_daemon {
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW);
+            .stderr(Stdio::piped());
+        platform::configure_command(&mut command);
         match command.output() {
             Ok(output) => BridgeResponse {
                 ok: output.status.success(),
@@ -331,7 +258,10 @@ mod windows_daemon {
                 ok: false,
                 exit_code: 1,
                 stdout: String::new(),
-                stderr: format!("oryc: Failed to invoke oryc.exe: {error}\n"),
+                stderr: format!(
+                    "oryc: Failed to invoke {}: {error}\n",
+                    platform::ORYC_BINARY
+                ),
             },
         }
     }
@@ -392,32 +322,14 @@ mod windows_daemon {
         }
     }
 
-    fn build_ssh_command(
-        transport: &HostTransport,
-        wsl_control: Option<&WslControlOptions>,
-    ) -> Command {
-        match transport {
-            HostTransport::Ssh => Command::new("ssh.exe"),
-            HostTransport::Wsl { distro } => {
-                let mut command = Command::new("wsl.exe");
-                command.env("WSL_UTF8", "1");
-                command.args(bridge::wsl_exec_prefix(distro.as_deref()));
-                command.arg("ssh");
-                let default_control = WslControlOptions::default();
-                let control = wsl_control.unwrap_or(&default_control);
-                command.args(control.ssh_mux_args(false));
-                command
-            }
-        }
-    }
-
     fn ssh_pipe_write(
         spec: &TargetSpec,
-        wsl_control: Option<&WslControlOptions>,
+        mux_control: Option<&SshControlOptions>,
         remote_cmd: &str,
         input: &[u8],
     ) -> Result<()> {
-        let mut child = build_ssh_command(&spec.transport, wsl_control)
+        let mut command = platform::build_mux_ssh_command(&spec.transport, mux_control);
+        command
             .args([
                 "-T",
                 "-o",
@@ -429,16 +341,15 @@ mod windows_daemon {
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .with_context(|| {
-                format!(
-                    "Failed to launch {} for {}",
-                    spec.transport.label(),
-                    spec.ssh_target
-                )
-            })?;
+            .stderr(Stdio::piped());
+        platform::configure_command(&mut command);
+        let mut child = command.spawn().with_context(|| {
+            format!(
+                "Failed to launch {} for {}",
+                spec.transport.label(),
+                spec.ssh_target
+            )
+        })?;
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(input)?;
         }
@@ -453,7 +364,7 @@ mod windows_daemon {
 
     fn install_remote_bridge_files(
         spec: &TargetSpec,
-        wsl_control: Option<&WslControlOptions>,
+        mux_control: Option<&SshControlOptions>,
         remote_port: u16,
         token: &str,
     ) -> Result<()> {
@@ -466,7 +377,7 @@ mod windows_daemon {
         );
         ssh_pipe_write(
             spec,
-            wsl_control,
+            mux_control,
             "umask 077 && mkdir -p ~/.oryc && cat > ~/.oryc/bridge.json",
             bridge_json.as_bytes(),
         )
@@ -475,7 +386,7 @@ mod windows_daemon {
         let script = REMOTE_CLIENT_SCRIPT.replace("\r\n", "\n");
         let _ = ssh_pipe_write(
             spec,
-            wsl_control,
+            mux_control,
             "umask 077 && mkdir -p ~/.local/bin && if [ ! -e ~/.local/bin/oryc ] || grep -q 'loopback JSON bridge' ~/.local/bin/oryc 2>/dev/null; then cat > ~/.local/bin/oryc && chmod 700 ~/.local/bin/oryc; else cat >/dev/null; fi",
             script.as_bytes(),
         );
@@ -496,18 +407,7 @@ mod windows_daemon {
             .or_else(|| stderr.lines().find_map(parse_allocated_port))
     }
 
-    fn wsl_ssh_cmd(distro: Option<&str>) -> Command {
-        let mut command = Command::new("wsl.exe");
-        command
-            .env("WSL_UTF8", "1")
-            .args(bridge::wsl_exec_prefix(distro))
-            .arg("ssh")
-            .stdin(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
-        command
-    }
-
-    fn run_wsl_ssh_output(
+    fn run_mux_ssh_output(
         spec: &TargetSpec,
         mut command: Command,
     ) -> std::result::Result<(String, String), (SshFailureKind, String)> {
@@ -517,8 +417,8 @@ mod windows_daemon {
                 format!("{} failed: {error}", spec.transport.label()),
             )
         })?;
-        let stdout = bridge::decode_wsl_output(&output.stdout);
-        let stderr = bridge::decode_wsl_output(&output.stderr);
+        let stdout = platform::decode_mux_output(&spec.transport, &output.stdout);
+        let stderr = platform::decode_mux_output(&spec.transport, &output.stderr);
         if !output.status.success() {
             let kind = bridge::classify_ssh_failure(&stderr);
             let detail = stderr
@@ -534,60 +434,58 @@ mod windows_daemon {
         Ok((stdout, stderr))
     }
 
-    fn wsl_ssh_check(distro: Option<&str>, control: &WslControlOptions, ssh_target: &str) -> bool {
-        wsl_ssh_cmd(distro)
+    fn mux_ssh_check(spec: &TargetSpec, control: &SshControlOptions) -> bool {
+        platform::build_mux_ssh_command(&spec.transport, None)
             .args(["-O", "check"])
             .args(control.check_args())
-            .arg(ssh_target)
+            .arg(&spec.ssh_target)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|status| status.success())
     }
 
-    fn wsl_ssh_cancel_forward(
-        distro: Option<&str>,
-        control: &WslControlOptions,
-        ssh_target: &str,
+    fn mux_ssh_cancel_forward(
+        spec: &TargetSpec,
+        control: &SshControlOptions,
         remote_port: u16,
         local_port: u16,
     ) {
         let forward = format!("127.0.0.1:{remote_port}:127.0.0.1:{local_port}");
-        let _ = wsl_ssh_cmd(distro)
+        let _ = platform::build_mux_ssh_command(&spec.transport, None)
             .args(["-O", "cancel"])
             .args(control.check_args())
-            .args(["-R", &forward, ssh_target])
+            .args(["-R", &forward, &spec.ssh_target])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
 
-    fn run_wsl_mux_tunnel(
+    fn run_mux_tunnel(
         spec: &TargetSpec,
-        distro: Option<&str>,
         local_port: u16,
         token: &str,
         stop: &AtomicBool,
         state: &Mutex<SharedHostState>,
     ) -> std::result::Result<(), (SshFailureKind, String)> {
-        let wsl_control =
-            bridge::ensure_wsl_ssh_ready_for_host(distro, &spec.ssh_target).map_err(|error| {
+        let mux_control =
+            platform::mux_ready_for_host(&spec.transport, &spec.ssh_target).map_err(|error| {
                 let detail = format!("{error:#}");
                 (bridge::classify_ssh_failure(&detail), detail)
             })?;
 
-        match bridge::check_wsl_control_master(distro, &wsl_control, &spec.ssh_target, true) {
-            Ok(bridge::WslControlMasterState::Active) => {}
-            Ok(state) => {
-                if let bridge::WslControlMasterState::StaleSocketRemoved(path) = state {
+        match platform::check_mux_master(&spec.transport, &mux_control, &spec.ssh_target, true) {
+            Ok(ControlMasterState::Active) => {}
+            Ok(master_state) => {
+                if let ControlMasterState::StaleSocketRemoved(path) = master_state {
                     log_line(&format!(
-                        "[oryc-bridge] Removed stale WSL SSH control socket for {}: {path}",
+                        "[oryc-bridge] Removed stale SSH control socket for {}: {path}",
                         spec.alias
                     ));
                 }
-                // Try non-interactive master setup once for key-auth WSL hosts;
+                // Try non-interactive master setup once for key-auth hosts;
                 // password/MFA hosts fail with Permission denied -> auth_needed.
-                let mut master = wsl_ssh_cmd(distro);
+                let mut master = platform::build_mux_ssh_command(&spec.transport, None);
                 master
                     .args([
                         "-M",
@@ -598,13 +496,13 @@ mod windows_daemon {
                         "-o",
                         "ConnectTimeout=10",
                     ])
-                    .args(wsl_control.ssh_mux_args(true))
+                    .args(mux_control.ssh_mux_args(true))
                     .arg(&spec.ssh_target);
-                run_wsl_ssh_output(spec, master)?;
-                if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
+                run_mux_ssh_output(spec, master)?;
+                if !mux_ssh_check(spec, &mux_control) {
                     return Err((
                         SshFailureKind::Transient,
-                        "WSL SSH ControlMaster did not stay active".into(),
+                        "SSH ControlMaster did not stay active".into(),
                     ));
                 }
             }
@@ -617,29 +515,23 @@ mod windows_daemon {
         // OpenSSH's mux client ignores `-N` without `-O` and opens a shell that exits
         // on EOF; use `-O forward` so the reverse forward lives directly on the master.
         let forward = format!("127.0.0.1:0:127.0.0.1:{local_port}");
-        let mut forward_cmd = wsl_ssh_cmd(distro);
+        let mut forward_cmd = platform::build_mux_ssh_command(&spec.transport, None);
         forward_cmd
             .args(["-O", "forward", "-o", "ExitOnForwardFailure=yes"])
-            .args(wsl_control.check_args())
+            .args(mux_control.check_args())
             .args(["-R", &forward, &spec.ssh_target]);
-        let (stdout, stderr) = run_wsl_ssh_output(spec, forward_cmd)?;
+        let (stdout, stderr) = run_mux_ssh_output(spec, forward_cmd)?;
         let remote_port = parse_mux_forward_port(&stdout, &stderr).ok_or_else(|| {
             (
                 SshFailureKind::Transient,
-                "Could not determine allocated remote forward port from WSL ControlMaster".into(),
+                "Could not determine allocated remote forward port from SSH ControlMaster".into(),
             )
         })?;
 
         if let Err(error) =
-            install_remote_bridge_files(spec, Some(&wsl_control), remote_port, token)
+            install_remote_bridge_files(spec, Some(&mux_control), remote_port, token)
         {
-            wsl_ssh_cancel_forward(
-                distro,
-                &wsl_control,
-                &spec.ssh_target,
-                remote_port,
-                local_port,
-            );
+            mux_ssh_cancel_forward(spec, &mux_control, remote_port, local_port);
             return Err((SshFailureKind::Transient, format!("{error:#}")));
         }
 
@@ -658,10 +550,10 @@ mod windows_daemon {
         let mut next_check = Instant::now() + CHECK_INTERVAL;
         while !stop.load(Ordering::SeqCst) {
             if Instant::now() >= next_check {
-                if !wsl_ssh_check(distro, &wsl_control, &spec.ssh_target) {
+                if !mux_ssh_check(spec, &mux_control) {
                     return Err((
                         SshFailureKind::Transient,
-                        "WSL SSH ControlMaster session closed".into(),
+                        "SSH ControlMaster session closed".into(),
                     ));
                 }
                 next_check = Instant::now() + CHECK_INTERVAL;
@@ -669,13 +561,7 @@ mod windows_daemon {
             thread::sleep(Duration::from_millis(200));
         }
 
-        wsl_ssh_cancel_forward(
-            distro,
-            &wsl_control,
-            &spec.ssh_target,
-            remote_port,
-            local_port,
-        );
+        mux_ssh_cancel_forward(spec, &mux_control, remote_port, local_port);
         Ok(())
     }
 
@@ -692,50 +578,46 @@ mod windows_daemon {
             guard.remote_port = None;
             guard.detail.clear();
         }
-        if let HostTransport::Wsl { distro } = &spec.transport {
-            return run_wsl_mux_tunnel(spec, distro.as_deref(), local_port, token, stop, state);
+        if spec.transport.is_mux() {
+            return run_mux_tunnel(spec, local_port, token, stop, state);
         }
-        let wsl_control = None;
         let forward = format!("127.0.0.1:0:127.0.0.1:{local_port}");
-        let mut command = build_ssh_command(&spec.transport, wsl_control.as_ref());
-        command.args([
-            "-N",
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ExitOnForwardFailure=yes",
-            "-o",
-            "LogLevel=INFO",
-        ]);
-        if !spec.transport.is_wsl() {
-            command.args([
+        let mut command = Command::new(platform::SSH_BINARY);
+        command
+            .args([
+                "-N",
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "LogLevel=INFO",
                 "-o",
                 "ServerAliveInterval=30",
                 "-o",
                 "ServerAliveCountMax=3",
-            ]);
-        }
-        let mut child = command
-            .args(["-R", &forward, &spec.ssh_target])
+                "-R",
+                &forward,
+                &spec.ssh_target,
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| {
-                (
-                    SshFailureKind::Transient,
-                    format!("{} failed: {e}", spec.transport.label()),
-                )
-            })?;
+            .stderr(Stdio::piped());
+        platform::configure_command(&mut command);
+        let mut child = command.spawn().map_err(|e| {
+            (
+                SshFailureKind::Transient,
+                format!("{} failed: {e}", spec.transport.label()),
+            )
+        })?;
 
         let stderr = child.stderr.take().ok_or_else(|| {
             let _ = child.kill();
             let _ = child.wait();
             (
                 SshFailureKind::Transient,
-                "Missing stderr pipe on ssh.exe".to_owned(),
+                format!("Missing stderr pipe on {}", platform::SSH_BINARY),
             )
         })?;
 
@@ -749,16 +631,7 @@ mod windows_daemon {
             }
         });
 
-        let result = monitor_tunnel(
-            &mut child,
-            &rx,
-            spec,
-            wsl_control.as_ref(),
-            local_port,
-            token,
-            stop,
-            state,
-        );
+        let result = monitor_tunnel(&mut child, &rx, spec, local_port, token, stop, state);
         let _ = child.kill();
         let _ = child.wait();
         let _ = reader_thread.join();
@@ -770,7 +643,6 @@ mod windows_daemon {
         child: &mut Child,
         rx: &mpsc::Receiver<String>,
         spec: &TargetSpec,
-        wsl_control: Option<&WslControlOptions>,
         local_port: u16,
         token: &str,
         stop: &AtomicBool,
@@ -784,8 +656,7 @@ mod windows_daemon {
         while !stop.load(Ordering::SeqCst) {
             while let Ok(line) = rx.try_recv() {
                 if !connected && let Some(remote_port) = parse_allocated_port(&line) {
-                    if let Err(error) =
-                        install_remote_bridge_files(spec, wsl_control, remote_port, token)
+                    if let Err(error) = install_remote_bridge_files(spec, None, remote_port, token)
                     {
                         return Err((SshFailureKind::Transient, format!("{error:#}")));
                     }
@@ -913,7 +784,9 @@ mod windows_daemon {
                             guard.state = match kind {
                                 SshFailureKind::AuthFailed => "auth_needed",
                                 SshFailureKind::HostKeyFailed => "host_key_failed",
-                                SshFailureKind::Unavailable => "wsl_unavailable",
+                                SshFailureKind::Unavailable => {
+                                    platform::unavailable_state_name(&worker_spec.transport)
+                                }
                                 SshFailureKind::Transient => "reconnecting",
                             }
                             .into();
@@ -1083,8 +956,9 @@ mod windows_daemon {
         let Some(_lock) = acquire_daemon_lock(&bridge_dir)? else {
             return Ok(());
         };
-        let _job = attach_kill_on_close_job();
-        let oryc_exe = resolve_oryc_cli()?;
+        let stop_daemon = Arc::new(AtomicBool::new(false));
+        let _guard = platform::install_process_guard(stop_daemon.clone());
+        let oryc_exe = platform::resolve_sibling_oryc()?;
 
         let control_token = bridge::generate_token();
         let control_listener =
@@ -1105,13 +979,12 @@ mod windows_daemon {
             std::process::id()
         ));
 
-        let stop_daemon = Arc::new(AtomicBool::new(false));
         let mut workers: HashMap<String, WorkerHandle> = HashMap::new();
         let mut include_herdr_machines = true;
         sync_workers(&oryc_exe, &mut workers, &mut include_herdr_machines, false);
 
         let mut next_resync = Instant::now() + Duration::from_secs(30);
-        while !stop_daemon.load(Ordering::SeqCst) {
+        while !stop_daemon.load(Ordering::SeqCst) && !platform::poll_signal_stop() {
             match control_listener.accept() {
                 Ok((stream, _)) => {
                     let _ = stream.set_nonblocking(false);

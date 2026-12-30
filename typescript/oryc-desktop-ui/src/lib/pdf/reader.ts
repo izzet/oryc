@@ -1,16 +1,13 @@
+import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
 import {
   getDocument,
   GlobalWorkerOptions,
-  type PDFDocumentProxy,
-  type PDFDocumentLoadingTask,
-} from 'pdfjs-dist';
-import {
   PDFViewer,
   EventBus,
   PDFLinkService,
   PDFFindController,
-} from 'pdfjs-dist/web/pdf_viewer.mjs';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+  workerUrl,
+} from './pdf-engine';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Anchor, Comment, View } from '../types';
 import {
@@ -312,7 +309,7 @@ export class Reader {
       container.addEventListener(
         'wheel',
         (event) => {
-          if (!event.ctrlKey || !event.deltaY) return;
+          if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
           event.preventDefault();
           pendingWheelDelta +=
             event.deltaY *
@@ -721,8 +718,11 @@ export class Reader {
         });
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx) throw new Error('Could not get 2d canvas context');
         const renderTask = page.render({
           canvas,
+          canvasContext: ctx,
           viewport,
           intent: 'print',
           background: white,
@@ -752,10 +752,23 @@ export class Reader {
         const img = document.createElement('img');
         img.className = 'pdf-print-page';
         img.alt = `Page ${pageNumber}`;
+        const loaded = new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+        });
         img.src = url;
+        if (!img.complete) {
+          await Promise.race([
+            loaded,
+            new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+          ]);
+        }
+        await Promise.race([
+          img.decode().catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, 100)),
+        ]);
         sheet.append(img);
         container.append(sheet);
-        await img.decode().catch(() => {});
       }
       await frame();
       if (signal.aborted || this.scene !== scene) throw abortError();

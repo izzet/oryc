@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { fullscreenShortcut } from '../../lib/platform';
 
   let {
     src,
@@ -257,7 +258,10 @@
       close();
       return;
     }
-    if (event.key === 'F11') {
+    if (
+      event.key === 'F11' ||
+      (event.ctrlKey && event.metaKey && event.key.toLowerCase() === 'f')
+    ) {
       event.preventDefault();
       event.stopPropagation();
       void onfullscreen(!fullscreen);
@@ -359,7 +363,7 @@
         type="button"
         class:pressed={fullscreen}
         aria-pressed={fullscreen}
-        title="Toggle fullscreen (F11)"
+        title={`Toggle fullscreen (${fullscreenShortcut})`}
         onclick={() => void onfullscreen(!fullscreen)}>Fullscreen</button
       >
       <button

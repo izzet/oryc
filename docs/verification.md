@@ -13,7 +13,7 @@ during a download.
 ## The built app
 
 `pnpm e2e` builds the desktop app and drives it from the inside through a test
-harness. It runs on Windows today. It covers:
+harness. It runs on Windows and macOS today. It covers:
 
 - opening, replacing and rejecting PDFs while keeping the reading position
 - status messages during rebuilds and failures

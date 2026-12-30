@@ -18,6 +18,22 @@ const DOCUMENT: &str = "document.json";
 const REQUEST: &str = "request.json";
 const REPLY: &str = "reply.json";
 const PENDING: &str = "request-";
+const APP_HOST: &str = "app";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AppAction {
+    OpenWindow {
+        id: String,
+        target: Target,
+        root: Option<String>,
+        #[serde(default)]
+        hidden: bool,
+        #[serde(default)]
+        e2e_child: bool,
+    },
+    NewBlankWindow,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OpenRequest {
@@ -340,10 +356,30 @@ pub struct Window {
     lease: File,
 }
 
-/// Keeps a [`Window::watch_requests`] subscription alive until dropped.
-#[cfg(all(windows, feature = "backend"))]
+/// Keeps a [`Window::watch_requests`] or [`AppHost::watch_requests`] subscription alive until dropped.
+#[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
 pub struct RequestWatcher {
     _watcher: notify::RecommendedWatcher,
+}
+
+#[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
+fn watch_request_directory(
+    path: &Path,
+    wake: impl Fn() + Send + 'static,
+) -> Result<RequestWatcher> {
+    use notify::Watcher;
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        // A watcher error may hide a request, so it wakes too.
+        let relevant = match &event {
+            Ok(event) => announces_request(event),
+            Err(_) => true,
+        };
+        if relevant {
+            wake();
+        }
+    })?;
+    watcher.watch(path, notify::RecursiveMode::Recursive)?;
+    Ok(RequestWatcher { _watcher: watcher })
 }
 
 impl Window {
@@ -389,26 +425,11 @@ impl Window {
     /// best-effort (an overflowing event buffer drops them silently), so keep
     /// polling `handle_requests` as a fallback.
     ///
-    /// Windows-only, like the control channel itself: ReadDirectoryChangesW
-    /// reports files in newly created request folders, whereas inotify only
-    /// watches a new subfolder after its creation event arrives, by which time
-    /// the client has usually already published `request.json`.
-    #[cfg(all(windows, feature = "backend"))]
+    /// Supported on Windows (ReadDirectoryChangesW) and macOS (FSEvents), both
+    /// of which report files written inside newly created request subfolders.
+    #[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
     pub fn watch_requests(&self, wake: impl Fn() + Send + 'static) -> Result<RequestWatcher> {
-        use notify::Watcher;
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                // A watcher error may hide a request, so it wakes too.
-                let relevant = match &event {
-                    Ok(event) => announces_request(event),
-                    Err(_) => true,
-                };
-                if relevant {
-                    wake();
-                }
-            })?;
-        watcher.watch(&self.path, notify::RecursiveMode::Recursive)?;
-        Ok(RequestWatcher { _watcher: watcher })
+        watch_request_directory(&self.path, wake)
     }
 
     pub fn handle_requests(
@@ -462,6 +483,101 @@ impl Drop for Window {
             let _ = fs::remove_dir_all(&self.path);
         }
     }
+}
+
+/// App-level single-instance host used on platforms where one desktop process
+/// manages multiple document windows (such as macOS).
+pub struct AppHost {
+    path: PathBuf,
+    lease: File,
+}
+
+impl AppHost {
+    pub fn register(root: &Path) -> Result<Option<Self>> {
+        let _lock = scan_lock(root)?;
+        let path = root.join(APP_HOST);
+        fs::create_dir_all(&path)?;
+        let lease = new_lock(&path.join(LEASE))?;
+        match lease.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+        // Clean up any stale pending request directories from a previous crash.
+        for entry in fs::read_dir(&path)? {
+            let entry = entry?;
+            if pending_name(&entry.file_name().to_string_lossy())
+                && entry.file_type()?.is_dir()
+                && !live(&entry.path())?
+            {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+        Ok(Some(Self { path, lease }))
+    }
+
+    pub fn is_running(root: &Path) -> Result<bool> {
+        let _lock = scan_lock(root)?;
+        live(&root.join(APP_HOST))
+    }
+
+    #[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
+    pub fn watch_requests(&self, wake: impl Fn() + Send + 'static) -> Result<RequestWatcher> {
+        watch_request_directory(&self.path, wake)
+    }
+
+    pub fn handle_requests(&self, mut handle: impl FnMut(AppAction) -> Result<()>) -> Result<()> {
+        for entry in fs::read_dir(&self.path)? {
+            let entry = entry?;
+            if !pending_name(&entry.file_name().to_string_lossy()) || !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            let Some(action) = read_optional::<AppAction>(&path.join(REQUEST))? else {
+                continue;
+            };
+            if !live(&path)? {
+                let _ = fs::remove_dir_all(path);
+            } else {
+                let result = handle(action).map_err(|error| error.to_string());
+                let _ = fs::remove_file(path.join(REQUEST));
+                let _ = write(&path.join(REPLY), &result);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for AppHost {
+    fn drop(&mut self) {
+        if let Some(root) = self.path.parent()
+            && let Ok(_lock) = scan_lock(root)
+        {
+            let _ = self.lease.unlock();
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+/// Sends an app-level request to the running desktop host. Returns `Ok(false)`
+/// when no app host is currently running so the caller can spawn one.
+pub fn send_app(root: &Path, action: AppAction) -> Result<bool> {
+    let pending = {
+        let _lock = scan_lock(root)?;
+        let path = root.join(APP_HOST);
+        if !live(&path)? {
+            return Ok(false);
+        }
+        let pending = Pending::new(&path)?;
+        write(&pending.path.path().join(REQUEST), &action)?;
+        pending
+    };
+    let (): () = pending.wait(
+        Duration::from_secs(30),
+        "Timed out waiting for Oryc to open the window",
+        || Ok(()),
+    )?;
+    Ok(true)
 }
 
 pub struct Pending {
@@ -545,7 +661,7 @@ fn next_reply_poll(delay: Duration) -> Duration {
 
 /// One request produces about two dozen file events (its folder, lease, temp
 /// files, reply and cleanup); only `request.json` appearing means new work.
-#[cfg(all(windows, feature = "backend"))]
+#[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
 fn announces_request(event: &notify::Event) -> bool {
     !event.kind.is_remove()
         && !event.kind.is_access()
@@ -676,7 +792,7 @@ mod tests {
         assert_eq!(millis, [1, 2, 4, 8, 16, 32, 40, 40, 40]);
     }
 
-    #[cfg(all(windows, feature = "backend"))]
+    #[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
     #[test]
     fn request_watcher_wakes_the_window_for_each_request() {
         use std::sync::mpsc;
@@ -728,7 +844,7 @@ mod tests {
         });
     }
 
-    #[cfg(all(windows, feature = "backend"))]
+    #[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
     #[test]
     fn only_a_published_request_wakes_the_window() {
         use notify::event::{
@@ -817,5 +933,56 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, "notes");
         assert_eq!(rows[0].target.path(), "two.md");
+    }
+
+    #[test]
+    fn app_host_is_exclusive_and_delivers_requests() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(!AppHost::is_running(root.path()).unwrap());
+        assert!(!send_app(root.path(), AppAction::NewBlankWindow).unwrap());
+
+        let host = AppHost::register(root.path()).unwrap().unwrap();
+        assert!(AppHost::is_running(root.path()).unwrap());
+        assert!(AppHost::register(root.path()).unwrap().is_none());
+
+        let host_ref = &host;
+        thread::scope(|scope| {
+            let server = scope.spawn(move || {
+                let mut seen = Vec::new();
+                while seen.len() < 2 {
+                    host_ref
+                        .handle_requests(|action| {
+                            seen.push(match action {
+                                AppAction::NewBlankWindow => "blank".to_owned(),
+                                AppAction::OpenWindow { id, .. } => id,
+                            });
+                            Ok(())
+                        })
+                        .unwrap();
+                    thread::sleep(Duration::from_millis(5));
+                }
+                seen
+            });
+            assert!(send_app(root.path(), AppAction::NewBlankWindow).unwrap());
+            assert!(
+                send_app(
+                    root.path(),
+                    AppAction::OpenWindow {
+                        id: "fig".into(),
+                        target: Target::Local {
+                            path: "/tmp/fig.png".into(),
+                        },
+                        root: None,
+                        hidden: false,
+                        e2e_child: false,
+                    },
+                )
+                .unwrap()
+            );
+            assert_eq!(server.join().unwrap(), ["blank", "fig"]);
+        });
+
+        drop(host);
+        assert!(!AppHost::is_running(root.path()).unwrap());
     }
 }

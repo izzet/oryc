@@ -105,17 +105,28 @@ If `oryc` is not found on the host, add `~/.local/bin` to its `PATH`.
 
 ### Hosts that need a password, a code or a jump host
 
-The bridge cannot type a password for you. On Windows, you can use OpenSSH inside WSL
-for these hosts and sign in once:
+The bridge cannot type a password for you. Instead, you can delegate these hosts to an
+OpenSSH `ControlMaster` session and sign in once in your terminal.
+
+On macOS:
+
+```sh
+oryc bridge add cluster --openssh
+oryc bridge reconnect cluster
+```
+
+On Windows, OpenSSH runs inside WSL:
 
 ```sh
 oryc bridge add cluster --wsl
 oryc bridge reconnect cluster
 ```
 
-Put a distribution name after `--wsl` if you do not want the default one. The host
-must be set up in the SSH config inside WSL. When the session ends, `oryc bridge
-status` reports `auth_needed`; run `reconnect` again.
+Put a distribution name after `--wsl` if you do not want the default one. When the
+session ends, `oryc bridge status` reports `auth_needed`; run `reconnect` again.
+
+On macOS, run `oryc bridge autostart on` if you want the bridge to start automatically
+when you sign in (managed via `~/Library/LaunchAgents/app.oryc.bridge.plist`).
 
 ## Herdr
 

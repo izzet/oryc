@@ -23,8 +23,8 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-The desktop app builds on Windows today. The core library, interface checks and
-website also work on macOS and Linux.
+The desktop app builds on Windows and macOS today. The core library, interface
+checks and website also work on Linux.
 
 ## Before you open a pull request
 

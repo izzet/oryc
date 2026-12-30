@@ -18,13 +18,16 @@ service, analytics or telemetry, and **the developer receives none of your data*
 - **The hosts you open files from**, over SSH.
 - **The hosts you add to the [bridge](security.md#the-bridge)**, over SSH, and, if
   [Herdr](https://herdr.dev) is installed, the machines enabled in Herdr. The bridge
-  starts when you sign in and writes two files in your home directory on each of
-  those hosts.
+  writes two files in your home directory on each of those hosts. On Windows it
+  starts when you sign in. On macOS it does so only if you run
+  `oryc bridge autostart on`.
 - **Links you click** in a document open in your browser.
 
 Nothing is sent to the developer or to any other third party. Oryc shows its window
-with Microsoft Edge WebView2, which is covered by
-[Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
+with the system's web view: on Windows, Microsoft Edge WebView2, which is covered by
+[Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement), and
+on macOS, WebKit, which is covered by
+[Apple's privacy policy](https://www.apple.com/legal/privacy/).
 
 ## Coding agents
 
@@ -35,17 +38,20 @@ not this one.
 ## What Oryc stores on your computer
 
 Settings, recent files, trusted host keys, bridge hosts and comments are kept in
-the `.oryc` folder in your user profile. Temporary copies of open documents, locks
-and the bridge log are kept in your local app data. None of it is uploaded.
+the `.oryc` folder in your user profile (`~/.oryc` on macOS). Temporary copies of
+open documents, locks and the bridge log are kept in your local app data on Windows
+and in `~/Library/Application Support/Oryc` on macOS. None of it is uploaded.
 
 ## Your choices
 
 - Turn off the bridge at sign-in in Windows Settings under **Apps**, then
-  **Startup**.
+  **Startup**, or on macOS with `oryc bridge autostart off`.
 - Remove a host with `oryc bridge remove HOST`, and stop connecting to Herdr's
   machines with `oryc bridge herdr-sync off`.
-- Uninstall Oryc to remove the app and its temporary files, and delete the `.oryc`
-  folder to remove what it kept.
+- On Windows, uninstall Oryc to remove the app and its temporary files. On macOS,
+  run `oryc bridge autostart off`, move Oryc to the Trash and delete
+  `~/Library/Application Support/Oryc`.
+- Delete the `.oryc` folder to remove what Oryc kept.
 
 ## This website
 

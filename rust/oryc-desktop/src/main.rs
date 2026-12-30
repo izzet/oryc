@@ -2,39 +2,117 @@
 use oryc_core::{App as Core, Browser, DocumentFormat, RemoteEntry, Settings, State, Target, View};
 use oryc_core::{comments, control, paths};
 use std::{
-    path::Path,
+    collections::HashMap,
+    path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
 };
-use tauri::{Emitter, Manager, Theme, window::Color};
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::DialogExt;
+
 mod colors;
 #[cfg(windows)]
 mod document_windows;
 #[cfg(windows)]
 mod jump_list;
+mod platform;
 mod verification;
 
-#[cfg(windows)]
-use colors::PRINT_BG;
 use colors::{DARK_BG, LIGHT_BG};
 
-type Service = Arc<Core>;
-#[cfg(windows)]
+pub(crate) type Service = Arc<Core>;
+pub(crate) const MAIN_WINDOW: &str = "main";
 pub(crate) const BLANK_WINDOW: &str = "--blank";
+pub(crate) const AGENT_OPEN: &str = "--agent-open";
 const OPEN_RECENT: &str = "--open-recent";
-const AGENT_OPEN: &str = "--agent-open";
 const REVEAL_FALLBACK_MS: u64 = 2_000;
-struct WindowReveal(AtomicBool);
-#[cfg(windows)]
+
+pub(crate) struct ControlDirectory(pub(crate) PathBuf);
+struct RuntimeDirectory(PathBuf);
+struct HomeDirectory(PathBuf);
+
+pub(crate) struct NewWindowOptions {
+    pub(crate) label: String,
+    pub(crate) hidden: bool,
+    pub(crate) e2e_child: bool,
+}
+
+pub(crate) struct WindowSession {
+    pub(crate) label: String,
+    pub(crate) service: Service,
+    revealed: AtomicBool,
+    export_waiters: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) hidden: bool,
+    #[cfg_attr(not(feature = "e2e"), allow(dead_code))]
+    pub(crate) e2e_child: bool,
+}
+
 #[derive(Default)]
-struct ExportPrepWaiters(
-    std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>,
-);
-#[cfg(windows)]
-struct ControlDirectory(std::path::PathBuf);
+pub(crate) struct WindowRegistry(Mutex<HashMap<String, Arc<WindowSession>>>);
+
+impl WindowRegistry {
+    fn insert(&self, session: Arc<WindowSession>) {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(session.label.clone(), session);
+    }
+
+    pub(crate) fn get(&self, label: &str) -> Result<Arc<WindowSession>, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(label)
+            .cloned()
+            .ok_or_else(|| "This Oryc window is no longer available".to_owned())
+    }
+
+    #[cfg_attr(windows, allow(dead_code))]
+    pub(crate) fn remove(&self, label: &str) -> Option<Arc<WindowSession>> {
+        self.0.lock().unwrap().remove(label)
+    }
+
+    pub(crate) fn all(&self) -> Vec<Arc<WindowSession>> {
+        self.0.lock().unwrap().values().cloned().collect()
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.lock().unwrap().is_empty()
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn find_blank_window(&self) -> Option<String> {
+        self.0.lock().unwrap().values().find_map(|session| {
+            (!session.hidden && session.service.current_document().is_none())
+                .then(|| session.label.clone())
+        })
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn next_window_label() -> String {
+    format!("doc-{}", uuid::Uuid::new_v4().simple())
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn is_e2e_child_window(window: &WebviewWindow) -> bool {
+    window
+        .state::<WindowRegistry>()
+        .get(window.label())
+        .is_ok_and(|session| session.e2e_child)
+}
+
+fn session_for(window: &WebviewWindow) -> Result<Arc<WindowSession>, String> {
+    window.state::<WindowRegistry>().get(window.label())
+}
+
+fn service_for(window: &WebviewWindow) -> Result<Service, String> {
+    Ok(session_for(window)?.service.clone())
+}
 
 fn configured_theme(theme: &str) -> Option<Theme> {
     match theme {
@@ -51,43 +129,28 @@ fn background_for_theme(theme: Option<Theme>) -> Color {
     }
 }
 
-fn apply_window_appearance(window: &tauri::WebviewWindow, theme: &str) {
+fn apply_window_appearance(window: &WebviewWindow, theme: &str) {
     let desired = configured_theme(theme);
     let _ = window.set_theme(desired);
     let resolved = desired.or_else(|| window.theme().ok());
     let _ = window.set_background_color(Some(background_for_theme(resolved)));
 }
 
-fn reveal_main(app: &tauri::AppHandle) {
+pub(crate) fn reveal_window_by_label(app: &AppHandle, label: &str) {
     let should_show = app
-        .try_state::<WindowReveal>()
-        .is_none_or(|state| !state.0.swap(true, Ordering::SeqCst));
+        .try_state::<WindowRegistry>()
+        .and_then(|registry| registry.get(label).ok())
+        .is_none_or(|session| !session.revealed.swap(true, Ordering::SeqCst));
     if !should_show {
         return;
     }
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(label) {
         let _ = window.show();
         let _ = window.set_focus();
     }
 }
 
-#[tauri::command]
-fn app_version() -> String {
-    oryc_core::build_version()
-}
-#[tauri::command]
-fn reveal_window(app: tauri::AppHandle) {
-    reveal_main(&app);
-}
-#[tauri::command]
-fn release_snapshot(
-    id: String,
-    snapshot: String,
-    service: tauri::State<Service>,
-) -> Result<(), String> {
-    service.release(&id, &snapshot).map_err(error)
-}
-fn error(e: impl std::fmt::Display) -> String {
+pub(crate) fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -99,19 +162,137 @@ async fn blocking<T: Send + 'static>(
         .map_err(error)
 }
 
+pub(crate) fn create_document_window(
+    app: &AppHandle,
+    options: NewWindowOptions,
+) -> anyhow::Result<Arc<WindowSession>> {
+    let home_dir = app.state::<HomeDirectory>().0.clone();
+    let runtime_dir = app.state::<RuntimeDirectory>().0.clone();
+    let control_dir = app.state::<ControlDirectory>().0.clone();
+    let cache_dir = runtime_dir.join("cache");
+    let label = options.label.clone();
+
+    let control_wake = Arc::new(tokio::sync::Notify::new());
+    let state_wake = control_wake.clone();
+    let notify_handle = app.clone();
+    let notify_label = label.clone();
+    let notify = Arc::new(move || {
+        let _ = notify_handle.emit_to(&notify_label, "state-changed", ());
+        // Pending wait/annotate/show requests may be answerable after any state change.
+        state_wake.notify_one();
+    });
+    let document_changed = platform::document_changed_hook(app, &label);
+    let recents_changed = platform::recents_changed_hook(app);
+    let service = Core::new(
+        home_dir,
+        cache_dir,
+        notify,
+        recents_changed,
+        document_changed,
+    )?;
+
+    if let Ok(control_window) = control::Window::register(&control_dir) {
+        let control_window = Arc::new(control_window);
+        service.enable_control(control_window.clone());
+        let weak_service = Arc::downgrade(&service);
+        let handle = app.clone();
+        let control_label = label.clone();
+        #[cfg(any(windows, target_os = "macos"))]
+        let watcher = {
+            let wake = control_wake.clone();
+            control_window
+                .watch_requests(move || wake.notify_one())
+                .ok()
+        };
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let watcher: Option<()> = None;
+        tauri::async_runtime::spawn(async move {
+            let _watcher = watcher;
+            // The poll remains a fallback if a change notification is missed.
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(100));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    _ = interval.tick() => {}
+                    _ = control_wake.notified() => {}
+                }
+                let Some(service) = weak_service.upgrade() else {
+                    break;
+                };
+                let control_window = control_window.clone();
+                let handle = handle.clone();
+                let control_label = control_label.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = control_window.handle_requests(|request| {
+                        control_request(&handle, &control_label, &service, request)
+                    });
+                })
+                .await;
+            }
+        });
+    }
+
+    let initial_theme = service.state().settings.theme;
+    let session = Arc::new(WindowSession {
+        label: label.clone(),
+        service,
+        revealed: AtomicBool::new(options.hidden),
+        export_waiters: Mutex::new(HashMap::new()),
+        hidden: options.hidden,
+        e2e_child: options.e2e_child,
+    });
+    app.state::<WindowRegistry>().insert(session.clone());
+
+    if let Some(mut window_config) = app.config().app.windows.first().cloned() {
+        window_config.label = label.clone();
+        let desired_theme = configured_theme(&initial_theme);
+        let webview_builder = tauri::WebviewWindowBuilder::from_config(app, &window_config)?
+            .visible(false)
+            .theme(desired_theme)
+            .background_color(background_for_theme(desired_theme));
+        let webview_builder = platform::configure_webview_builder(webview_builder, &runtime_dir);
+        let window = webview_builder.build()?;
+        if desired_theme.is_none() {
+            apply_window_appearance(&window, &initial_theme);
+        }
+        if !options.hidden {
+            let fallback_handle = app.clone();
+            let fallback_label = label.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(REVEAL_FALLBACK_MS)).await;
+                reveal_window_by_label(&fallback_handle, &fallback_label);
+            });
+        }
+    }
+
+    Ok(session)
+}
+
 #[tauri::command]
-async fn state(service: tauri::State<'_, Service>) -> Result<State, String> {
-    let service = service.inner().clone();
+fn app_version() -> String {
+    oryc_core::build_version()
+}
+
+#[tauri::command]
+fn reveal_window(app: AppHandle, window: WebviewWindow) {
+    reveal_window_by_label(&app, window.label());
+}
+
+#[tauri::command]
+fn release_snapshot(id: String, snapshot: String, window: WebviewWindow) -> Result<(), String> {
+    service_for(&window)?.release(&id, &snapshot).map_err(error)
+}
+
+#[tauri::command]
+async fn state(window: WebviewWindow) -> Result<State, String> {
+    let service = service_for(&window)?;
     blocking(move || service.state()).await
 }
-async fn open_or_focus(
-    app: &tauri::AppHandle,
-    result: anyhow::Result<String>,
-) -> Result<String, String> {
+
+async fn open_or_focus(app: &AppHandle, result: anyhow::Result<String>) -> Result<String, String> {
     match result {
         Ok(id) => Ok(id),
         Err(err) => {
-            #[cfg(windows)]
             if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
                 && let Some(control_dir) = app.try_state::<ControlDirectory>()
             {
@@ -132,60 +313,66 @@ async fn open_or_focus(
 async fn open_document(
     target: Target,
     root: Option<String>,
-    app: tauri::AppHandle,
-    service: tauri::State<'_, Service>,
+    app: AppHandle,
+    window: WebviewWindow,
 ) -> Result<String, String> {
+    let service = service_for(&window)?;
     open_or_focus(&app, service.open_at(target, root)).await
 }
+
 #[tauri::command]
-async fn open_recent(
-    id: String,
-    app: tauri::AppHandle,
-    service: tauri::State<'_, Service>,
-) -> Result<String, String> {
+async fn open_recent(id: String, app: AppHandle, window: WebviewWindow) -> Result<String, String> {
+    let service = service_for(&window)?;
     open_or_focus(&app, service.open_recent(&id)).await
 }
+
 #[tauri::command]
-fn close_document(id: String, service: tauri::State<Service>) -> Result<(), String> {
-    service.close(&id).map_err(error)
+fn close_document(id: String, window: WebviewWindow) -> Result<(), String> {
+    service_for(&window)?.close(&id).map_err(error)
 }
+
 #[tauri::command]
-fn retry(id: String, service: tauri::State<Service>) -> Result<(), String> {
-    service.retry(&id).map_err(error)
+fn retry(id: String, window: WebviewWindow) -> Result<(), String> {
+    service_for(&window)?.retry(&id).map_err(error)
 }
+
 #[tauri::command]
 async fn snapshot(
     id: String,
     snapshot: String,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<tauri::ipc::Response, String> {
-    service
+    service_for(&window)?
         .snapshot(&id, &snapshot)
         .await
         .map(tauri::ipc::Response::new)
         .map_err(error)
 }
+
 #[tauri::command]
 async fn markdown_image(
     id: String,
     relative: String,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<tauri::ipc::Response, String> {
-    service
+    service_for(&window)?
         .markdown_image(&id, &relative)
         .await
         .map(tauri::ipc::Response::new)
         .map_err(error)
 }
+
 #[tauri::command]
 async fn open_markdown_link(
     id: String,
     relative: String,
-    app: tauri::AppHandle,
-    service: tauri::State<'_, Service>,
+    app: AppHandle,
+    window: WebviewWindow,
 ) -> Result<String, String> {
+    let service = service_for(&window)?;
     open_or_focus(&app, service.open_markdown_link(&id, &relative).await).await
 }
+
 #[tauri::command]
 fn open_markdown_url(url: String) -> Result<(), String> {
     let url = tauri::Url::parse(&url).map_err(error)?;
@@ -198,6 +385,7 @@ fn open_markdown_url(url: String) -> Result<(), String> {
     }
     tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(error)
 }
+
 #[tauri::command]
 async fn acknowledge(
     id: String,
@@ -205,9 +393,9 @@ async fn acknowledge(
     snapshot: String,
     success: bool,
     rendered: Option<control::Rendered>,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<(), String> {
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || {
         service
             .acknowledge(&id, generation, &snapshot, success, rendered)
@@ -215,42 +403,44 @@ async fn acknowledge(
     })
     .await?
 }
+
 #[tauri::command]
-fn dismiss_annotation(
-    id: String,
-    token: String,
-    service: tauri::State<Service>,
-) -> Result<(), String> {
-    service.dismiss_annotation(&id, &token).map_err(error)
+fn dismiss_annotation(id: String, token: String, window: WebviewWindow) -> Result<(), String> {
+    service_for(&window)?
+        .dismiss_annotation(&id, &token)
+        .map_err(error)
 }
+
 #[tauri::command]
 async fn add_comment(
     id: String,
     anchor: comments::CommentAnchor,
     body: String,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<comments::Comment, String> {
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || service.add_comment(&id, anchor, body).map_err(error)).await?
 }
+
 #[tauri::command]
 async fn reply_comment(
     id: String,
     comment_id: String,
     body: String,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<comments::Comment, String> {
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || service.reply_comment(&id, &comment_id, body).map_err(error)).await?
 }
+
 #[tauri::command]
 async fn move_comment(
     id: String,
     comment_id: String,
     anchor: comments::CommentAnchor,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<comments::Comment, String> {
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || {
         service
             .move_comment(&id, &comment_id, anchor)
@@ -263,9 +453,9 @@ async fn set_comment_status(
     id: String,
     comment_id: String,
     status: comments::CommentStatus,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<comments::Comment, String> {
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || {
         service
             .set_comment_status(&id, &comment_id, status)
@@ -273,98 +463,112 @@ async fn set_comment_status(
     })
     .await?
 }
+
 #[tauri::command]
 async fn delete_comment(
     id: String,
     comment_id: String,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<(), String> {
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || service.delete_comment(&id, &comment_id).map_err(error)).await?
 }
+
 #[tauri::command]
-fn focus_comment(
-    id: String,
-    comment_id: String,
-    service: tauri::State<Service>,
-) -> Result<(), String> {
-    service.focus_comment(&id, &comment_id).map_err(error)
+fn focus_comment(id: String, comment_id: String, window: WebviewWindow) -> Result<(), String> {
+    service_for(&window)?
+        .focus_comment(&id, &comment_id)
+        .map_err(error)
 }
+
 #[tauri::command]
-async fn update_view(
-    id: String,
-    view: View,
-    service: tauri::State<'_, Service>,
-) -> Result<(), String> {
-    let service = service.inner().clone();
+async fn update_view(id: String, view: View, window: WebviewWindow) -> Result<(), String> {
+    let service = service_for(&window)?;
     blocking(move || service.update_view(&id, view).map_err(error)).await?
 }
+
 #[tauri::command]
-async fn remove_recent(
-    id: Option<String>,
-    service: tauri::State<'_, Service>,
-) -> Result<(), String> {
-    let service = service.inner().clone();
+async fn remove_recent(id: Option<String>, window: WebviewWindow) -> Result<(), String> {
+    let service = service_for(&window)?;
     blocking(move || service.remove_recent(id.as_deref())).await
 }
+
 #[tauri::command]
 async fn update_settings(
     settings: Settings,
-    app: tauri::AppHandle,
-    service: tauri::State<'_, Service>,
+    app: AppHandle,
+    window: WebviewWindow,
 ) -> Result<(), String> {
     let theme = settings.theme.clone();
-    let service = service.inner().clone();
+    let service = service_for(&window)?;
     blocking(move || service.settings(settings).map_err(error)).await??;
-    if let Some(window) = app.get_webview_window("main") {
-        apply_window_appearance(&window, &theme);
+    for (_, open_window) in app.webview_windows() {
+        apply_window_appearance(&open_window, &theme);
+        let _ = app.emit_to(open_window.label(), "state-changed", ());
     }
     Ok(())
 }
+
 #[tauri::command]
 fn list_hosts() -> Vec<String> {
     oryc_core::ssh::aliases()
 }
+
 #[tauri::command]
 fn respond_auth(
     id: String,
     values: Option<Vec<String>>,
-    service: tauri::State<Service>,
+    window: WebviewWindow,
 ) -> Result<(), String> {
-    service.broker.respond(&id, values).map_err(error)
+    service_for(&window)?
+        .broker
+        .respond(&id, values)
+        .map_err(error)
 }
+
 #[tauri::command]
 async fn connect_browser(
     id: String,
     target: Target,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<Browser, String> {
-    service.connect_browser(id, target).await.map_err(error)
+    service_for(&window)?
+        .connect_browser(id, target)
+        .await
+        .map_err(error)
 }
+
 #[tauri::command]
 async fn list_directory(
     id: String,
     path: String,
-    service: tauri::State<'_, Service>,
+    window: WebviewWindow,
 ) -> Result<Vec<RemoteEntry>, String> {
-    service.list_directory(&id, &path).await.map_err(error)
+    service_for(&window)?
+        .list_directory(&id, &path)
+        .await
+        .map_err(error)
 }
+
 #[tauri::command]
 async fn open_browsed(
     id: String,
     path: String,
-    app: tauri::AppHandle,
-    service: tauri::State<'_, Service>,
+    app: AppHandle,
+    window: WebviewWindow,
 ) -> Result<String, String> {
+    let service = service_for(&window)?;
     open_or_focus(&app, service.open_browsed(&id, &path).await).await
 }
+
 #[tauri::command]
-async fn cancel_operation(id: String, service: tauri::State<'_, Service>) -> Result<(), String> {
-    service.cancel_operation(&id).await;
+async fn cancel_operation(id: String, window: WebviewWindow) -> Result<(), String> {
+    service_for(&window)?.cancel_operation(&id).await;
     Ok(())
 }
+
 #[tauri::command]
-async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn choose_local(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -382,12 +586,13 @@ async fn choose_local(app: tauri::AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command]
 async fn save_to_local(
-    app: tauri::AppHandle,
-    service: tauri::State<'_, Service>,
+    app: AppHandle,
+    window: WebviewWindow,
     id: String,
     snapshot: String,
     name: String,
 ) -> Result<(), String> {
+    let service = service_for(&window)?;
     // Lease the displayed cache file before opening the dialog so updates cannot retire it
     // and we avoid holding up to 250 MiB in RAM while the dialog is open.
     let source = service.snapshot_path(&id, &snapshot).map_err(error)?;
@@ -450,132 +655,24 @@ fn default_pdf_name(name: &str) -> String {
     }
 }
 
-#[cfg(windows)]
 pub(crate) async fn print_webview_to_pdf(
-    window: &tauri::WebviewWindow,
-    destination: &std::path::Path,
+    window: &WebviewWindow,
+    destination: &Path,
 ) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use std::sync::{Arc, Mutex};
-    use webview2_com::{
-        Microsoft::Web::WebView2::Win32::{
-            COREWEBVIEW2_COLOR, ICoreWebView2_7, ICoreWebView2Controller2,
-            ICoreWebView2Environment6,
-        },
-        PrintToPdfCompletedHandler,
-    };
-    use windows::core::{Interface, PCWSTR};
-
-    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
-    let sender = Arc::new(Mutex::new(Some(tx)));
-    let error_sender = Arc::clone(&sender);
-    let previous_bg = Arc::new(Mutex::new(None::<COREWEBVIEW2_COLOR>));
-    let saved_bg = Arc::clone(&previous_bg);
-    let destination = destination.to_path_buf();
-
-    window
-        .with_webview(move |platform| {
-            let start = (|| -> Result<(), String> {
-                unsafe {
-                    let controller = platform.controller();
-                    if let Ok(controller2) = controller.cast::<ICoreWebView2Controller2>() {
-                        let mut color = COREWEBVIEW2_COLOR::default();
-                        if controller2.DefaultBackgroundColor(&mut color).is_ok() {
-                            *saved_bg.lock().unwrap() = Some(color);
-                            let Color(r, g, b, a) = PRINT_BG;
-                            let _ = controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-                                A: a,
-                                R: r,
-                                G: g,
-                                B: b,
-                            });
-                        }
-                    }
-                    let core_webview = controller.CoreWebView2().map_err(error)?;
-                    let webview7: ICoreWebView2_7 = core_webview.cast().map_err(error)?;
-                    let env6: ICoreWebView2Environment6 =
-                        platform.environment().cast().map_err(error)?;
-                    let settings = env6.CreatePrintSettings().map_err(error)?;
-                    const PDF_MARGIN_INCHES: f64 = 0.75;
-                    settings.SetMarginTop(PDF_MARGIN_INCHES).map_err(error)?;
-                    settings.SetMarginBottom(PDF_MARGIN_INCHES).map_err(error)?;
-                    settings.SetMarginLeft(PDF_MARGIN_INCHES).map_err(error)?;
-                    settings.SetMarginRight(PDF_MARGIN_INCHES).map_err(error)?;
-                    settings.SetShouldPrintBackgrounds(true).map_err(error)?;
-                    settings
-                        .SetShouldPrintHeaderAndFooter(false)
-                        .map_err(error)?;
-                    settings.SetShouldPrintSelectionOnly(false).map_err(error)?;
-                    let wide_path: Vec<u16> = destination
-                        .as_os_str()
-                        .encode_wide()
-                        .chain(std::iter::once(0))
-                        .collect();
-                    let done_sender = Arc::clone(&sender);
-                    let handler =
-                        PrintToPdfCompletedHandler::create(Box::new(move |status, ok| {
-                            let outcome = match status {
-                                Ok(()) if ok => Ok(()),
-                                Ok(()) => Err("WebView2 did not produce a PDF file".into()),
-                                Err(err) => Err(format!("Could not export PDF: {err}")),
-                            };
-                            if let Some(tx) = done_sender.lock().unwrap().take() {
-                                let _ = tx.send(outcome);
-                            }
-                            Ok(())
-                        }));
-                    webview7
-                        .PrintToPdf(PCWSTR(wide_path.as_ptr()), &settings, &handler)
-                        .map_err(error)?;
-                }
-                Ok(())
-            })();
-            if let Err(err) = start
-                && let Some(tx) = error_sender.lock().unwrap().take()
-            {
-                let _ = tx.send(Err(err));
-            }
-        })
-        .map_err(error)?;
-
-    let outcome = rx.await.map_err(error)?;
-    if let Some(color) = previous_bg.lock().unwrap().take() {
-        let _ = window.with_webview(move |platform| unsafe {
-            if let Ok(controller2) = platform.controller().cast::<ICoreWebView2Controller2>() {
-                let _ = controller2.SetDefaultBackgroundColor(color);
-            }
-        });
-    }
-    outcome
-}
-
-#[cfg(not(windows))]
-pub(crate) async fn print_webview_to_pdf(
-    _window: &tauri::WebviewWindow,
-    _destination: &std::path::Path,
-) -> Result<(), String> {
-    Err("PDF export is only supported on Windows".into())
+    platform::print_webview_to_pdf(window, destination).await
 }
 
 #[tauri::command]
-fn finish_prepare_export(
-    token: String,
-    #[cfg(windows)] waiters: tauri::State<'_, ExportPrepWaiters>,
-) {
-    #[cfg(windows)]
-    if let Some(tx) = waiters.0.lock().unwrap().remove(&token) {
+fn finish_prepare_export(token: String, window: WebviewWindow) {
+    if let Ok(session) = session_for(&window)
+        && let Some(tx) = session.export_waiters.lock().unwrap().remove(&token)
+    {
         let _ = tx.send(());
     }
-    #[cfg(not(windows))]
-    let _ = token;
 }
 
 #[tauri::command]
-async fn export_pdf(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    name: String,
-) -> Result<bool, String> {
+async fn export_pdf(app: AppHandle, window: WebviewWindow, name: String) -> Result<bool, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let default_name = default_pdf_name(&name);
     app.dialog()
@@ -594,17 +691,9 @@ async fn export_pdf(
     Ok(true)
 }
 
-#[cfg(windows)]
-fn focus_main(app: &tauri::AppHandle) {
-    reveal_main(app);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
-}
-#[cfg(windows)]
 fn control_request(
-    app: &tauri::AppHandle,
+    app: &AppHandle,
+    label: &str,
     service: &Service,
     request: control::Request,
 ) -> anyhow::Result<control::Delivery> {
@@ -618,7 +707,7 @@ fn control_request(
         Action::Open { target, root } => {
             service.with_open_document(&id, &document_id, || ())?;
             service.open_named(target, root, id)?;
-            focus_main(app);
+            platform::focus_window_by_label(app, label);
             Ok(Delivery::Done)
         }
         Action::Annotate { annotation } => {
@@ -677,40 +766,52 @@ fn control_request(
                 return Ok(Delivery::Pending);
             }
             let window = app
-                .get_webview_window("main")
+                .get_webview_window(label)
                 .context("The Oryc window was closed")?;
+            let session = app
+                .state::<WindowRegistry>()
+                .get(label)
+                .map_err(anyhow::Error::msg)?;
             let token = control::ephemeral_id("export");
             let (tx, rx) = tokio::sync::oneshot::channel();
-            app.state::<ExportPrepWaiters>()
-                .0
+            session
+                .export_waiters
                 .lock()
                 .unwrap()
                 .insert(token.clone(), tx);
-            let _ = app.emit("prepare-export-pdf", &token);
+            let _ = app.emit_to(label, "prepare-export-pdf", &token);
             let wait_limit = std::time::Duration::from_secs(timeout_seconds.clamp(5, 60));
+            let prepare_limit = wait_limit.min(platform::EXPORT_PREPARE_LIMIT);
             let exported = tauri::async_runtime::block_on(async {
-                let _ = tokio::time::timeout(wait_limit, rx).await;
+                let mut rx = rx;
+                let deadline = tokio::time::Instant::now() + prepare_limit;
+                let mut retry = tokio::time::interval(std::time::Duration::from_millis(250));
+                retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                retry.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = &mut rx => break,
+                        _ = tokio::time::sleep_until(deadline) => break,
+                        _ = retry.tick() => {
+                            let _ = app.emit_to(label, "prepare-export-pdf", &token);
+                        }
+                    }
+                }
                 print_webview_to_pdf(&window, Path::new(&destination)).await
             });
-            app.state::<ExportPrepWaiters>()
-                .0
-                .lock()
-                .unwrap()
-                .remove(&token);
+            session.export_waiters.lock().unwrap().remove(&token);
             exported.map_err(anyhow::Error::msg)?;
             Ok(Delivery::Done)
         }
         Action::Focus | Action::Close => {
             use anyhow::Context;
             let window = app
-                .get_webview_window("main")
+                .get_webview_window(label)
                 .context("The Oryc window was closed")?;
             if matches!(action, Action::Focus) {
                 service.with_open_document(&id, &document_id, || {
-                    reveal_main(app);
-                    window.unminimize()?;
-                    window.set_focus()
-                })??;
+                    platform::focus_window_by_label(app, label);
+                })?;
                 return Ok(Delivery::Done);
             }
             service.with_open_document(&id, &document_id, || ())?;
@@ -721,15 +822,22 @@ fn control_request(
         }
     }
 }
-fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
-    let Some(service) = app.try_state::<Service>() else {
+
+pub(crate) fn route_in_window(
+    app: &AppHandle,
+    label: &str,
+    args: Vec<String>,
+    cwd: &str,
+    startup: bool,
+) {
+    let Ok(session) = app.state::<WindowRegistry>().get(label) else {
         return;
     };
+    let service = session.service.clone();
     let mut args = args.into_iter().skip(1).peekable();
-    #[cfg(windows)]
     if args
         .peek()
-        .is_some_and(|arg| matches!(arg.as_str(), BLANK_WINDOW | document_windows::EXPLORER_OPEN))
+        .is_some_and(|arg| platform::skip_startup_flag(arg))
     {
         args.next();
     }
@@ -737,27 +845,22 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
         return;
     };
     if first == AGENT_OPEN {
-        #[cfg(windows)]
-        {
-            let opened = (|| -> Option<bool> {
-                let request: control::OpenRequest = serde_json::from_str(&args.next()?).ok()?;
-                let directory = app.try_state::<ControlDirectory>()?;
-                control::respond_to_open(&directory.0, &request.reply, || {
-                    service
-                        .open_named(request.target, request.root, request.id)
-                        .map(|_| ())
-                })
-                .ok()
-            })()
-            .unwrap_or(false);
-            if opened && !startup {
-                focus_main(app);
-            } else if !opened && startup {
-                app.exit(1);
-            }
+        let opened = (|| -> Option<bool> {
+            let request: control::OpenRequest = serde_json::from_str(&args.next()?).ok()?;
+            let directory = app.try_state::<ControlDirectory>()?;
+            control::respond_to_open(&directory.0, &request.reply, || {
+                service
+                    .open_named(request.target, request.root, request.id)
+                    .map(|_| ())
+            })
+            .ok()
+        })()
+        .unwrap_or(false);
+        if opened && !startup {
+            platform::focus_window_by_label(app, label);
+        } else if !opened && startup {
+            app.exit(1);
         }
-        #[cfg(not(windows))]
-        let _ = startup;
         return;
     }
     let opened = if first == OPEN_RECENT {
@@ -782,7 +885,6 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
         target.and_then(|target| service.open_at(target, root))
     };
     if let Err(err) = opened {
-        #[cfg(windows)]
         if let Some(in_use) = err.downcast_ref::<control::IdInUseError>()
             && let Some(control_dir) = app.try_state::<ControlDirectory>()
         {
@@ -795,6 +897,7 @@ fn route(app: &tauri::AppHandle, args: Vec<String>, cwd: &str, startup: bool) {
         service.launch_error(err.to_string());
     }
 }
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let hidden_window = args.get(1).is_some_and(|arg| arg == AGENT_OPEN)
@@ -802,193 +905,45 @@ fn main() {
             .get(2)
             .and_then(|raw| serde_json::from_str::<control::OpenRequest>(raw).ok())
             .is_some_and(|request| request.hidden);
-    #[cfg(windows)]
-    let (separate_window, explorer_lock) = {
-        let flag = args.get(1).map(String::as_str);
-        let key = if flag == Some(document_windows::EXPLORER_OPEN) {
-            args.get(2).and_then(|path| {
-                let cwd = std::env::current_dir().ok()?;
-                document_windows::explorer_key(path, &cwd)
-            })
-        } else {
-            None
-        };
-        let lock = key.as_ref().and_then(document_windows::LaunchLock::acquire);
-        if key.as_ref().is_some_and(document_windows::focus) {
-            return;
-        }
-        (args.len() > 1, lock)
+    let Some(startup) = platform::prepare_startup(&args) else {
+        return;
     };
-    let builder = tauri::Builder::default();
-    let context = tauri::generate_context!();
-    #[cfg(windows)]
-    let integrate_taskbar =
-        !cfg!(debug_assertions) || std::env::var_os("ORYC_TEST_DATA_DIR").is_none();
-    #[cfg(all(windows, feature = "e2e", debug_assertions))]
-    let context = {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut context = context;
-        if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
-            let mut hasher = DefaultHasher::new();
-            directory.hash(&mut hasher);
-            // Exercise the real single-instance callback without contacting installed Oryc.
-            context.config_mut().identifier = format!("app.oryc.e2e-{:x}", hasher.finish());
-        }
-        context
-    };
-    #[cfg(windows)]
-    let builder = if (integrate_taskbar || cfg!(feature = "e2e")) && !separate_window {
-        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if args.get(1).is_none_or(|arg| arg != AGENT_OPEN) {
-                focus_main(app);
-            }
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                route(&app, args, &cwd, false);
-            });
-        }))
-    } else {
-        builder
-    };
+
+    let context = platform::configure_context(tauri::generate_context!());
+    let builder = platform::configure_builder(tauri::Builder::default(), &startup);
+
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            let handle = app.handle().clone();
-            #[cfg(windows)]
-            let control_wake = Arc::new(tokio::sync::Notify::new());
-            #[cfg(windows)]
-            let state_wake = control_wake.clone();
-            let notify = Arc::new(move || {
-                let _ = handle.emit("state-changed", ());
-                // Pending wait/annotate/show requests may be answerable after any state change.
-                #[cfg(windows)]
-                state_wake.notify_one();
-            });
-            #[cfg(windows)]
-            let document_changed = {
-                let handle = app.handle().clone();
-                Some(Arc::new(move || document_windows::schedule(&handle))
-                    as Arc<dyn Fn() + Send + Sync>)
-            };
-            #[cfg(not(windows))]
-            let document_changed = None;
-            #[cfg(windows)]
-            let recents_changed = integrate_taskbar.then(|| {
-                let handle = app.handle().clone();
-                Arc::new(move || jump_list::schedule(&handle)) as Arc<dyn Fn() + Send + Sync>
-            });
-            #[cfg(not(windows))]
-            let recents_changed = None;
             let home_dir = paths::home_dir()?;
             let runtime_dir = paths::runtime_dir()?;
-            let cache_dir = runtime_dir.join("cache");
-            #[cfg(windows)]
-            let jump_list_lock = runtime_dir.join("jump-list.lock");
-            #[cfg(windows)]
             let control_dir = control::directory(&runtime_dir);
-            let service = Core::new(
-                home_dir,
-                cache_dir,
-                notify,
-                recents_changed,
-                document_changed,
-            )?;
-            #[cfg(windows)]
-            {
-                if let Ok(window) = control::Window::register(&control_dir) {
-                    let window = Arc::new(window);
-                    service.enable_control(window.clone());
-                    let service = Arc::downgrade(&service);
-                    let handle = app.handle().clone();
-                    let watcher = {
-                        let wake = control_wake.clone();
-                        window.watch_requests(move || wake.notify_one()).ok()
-                    };
-                    tauri::async_runtime::spawn(async move {
-                        let _watcher = watcher;
-                        // The poll remains a fallback if a change notification is missed.
-                        let mut interval =
-                            tokio::time::interval(std::time::Duration::from_millis(100));
-                        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                        loop {
-                            tokio::select! {
-                                _ = interval.tick() => {}
-                                _ = control_wake.notified() => {}
-                            }
-                            let Some(service) = service.upgrade() else {
-                                break;
-                            };
-                            let window = window.clone();
-                            let handle = handle.clone();
-                            let _ = tokio::task::spawn_blocking(move || {
-                                let _ = window.handle_requests(|request| {
-                                    control_request(&handle, &service, request)
-                                });
-                            })
-                            .await;
-                        }
-                    });
-                }
-                app.manage(ControlDirectory(control_dir));
-            }
-            let initial_theme = service.state().settings.theme;
-            app.manage(WindowReveal(AtomicBool::new(hidden_window)));
-            #[cfg(windows)]
-            app.manage(ExportPrepWaiters::default());
-            app.manage(service);
-            #[cfg(windows)]
-            app.manage(document_windows::Registration::default());
-            #[cfg(windows)]
-            if integrate_taskbar && !hidden_window {
-                app.manage(jump_list::State::new(jump_list_lock));
-                jump_list::schedule(app.handle());
-            }
-            if let Some(window_config) = app.config().app.windows.first().cloned() {
-                let desired_theme = configured_theme(&initial_theme);
-                let webview_builder =
-                    tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?
-                        .visible(false)
-                        .theme(desired_theme)
-                        .background_color(background_for_theme(desired_theme));
-                #[cfg(windows)]
-                let webview_builder = webview_builder.data_directory(runtime_dir);
-                let window = webview_builder.build()?;
-                if desired_theme.is_none() {
-                    apply_window_appearance(&window, &initial_theme);
-                }
-                let fallback_handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(REVEAL_FALLBACK_MS)).await;
-                    reveal_main(&fallback_handle);
-                });
-            }
-            let cwd = std::env::current_dir()?;
-            // Core tasks run on Tauri's async runtime, including startup launches.
-            let handle = app.handle().clone();
-            #[cfg(windows)]
-            if let Some(lock) = explorer_lock {
-                tauri::async_runtime::block_on(async {
-                    route(&handle, args, &cwd.to_string_lossy(), true);
-                });
-                document_windows::refresh(&handle);
-                drop(lock);
+            app.manage(HomeDirectory(home_dir));
+            app.manage(RuntimeDirectory(runtime_dir.clone()));
+            app.manage(ControlDirectory(control_dir.clone()));
+            app.manage(WindowRegistry::default());
+
+            platform::setup_menu(app.handle())?;
+            if !platform::setup_app(app, &runtime_dir, &control_dir, hidden_window, &startup)? {
+                app.handle().exit(0);
                 return Ok(());
             }
-            tauri::async_runtime::spawn(async move {
-                route(&handle, args, &cwd.to_string_lossy(), true);
-            });
+
+            create_document_window(
+                app.handle(),
+                NewWindowOptions {
+                    label: MAIN_WINDOW.to_owned(),
+                    hidden: hidden_window,
+                    e2e_child: false,
+                },
+            )?;
+
+            let cwd = std::env::current_dir()?;
+            platform::finish_startup_route(app.handle(), MAIN_WINDOW, args, &cwd, startup);
             Ok(())
         })
         .on_window_event(|window, event| {
-            #[cfg(windows)]
-            if matches!(
-                event,
-                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
-            ) {
-                document_windows::clear(window);
-            }
-            #[cfg(not(windows))]
-            let _ = (window, event);
+            platform::on_window_event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
             state,
@@ -1032,8 +987,6 @@ fn main() {
         .build(context)
         .expect("Could not start Oryc")
         .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<Service>().shutdown();
-            }
+            platform::handle_run_event(app, event);
         });
 }

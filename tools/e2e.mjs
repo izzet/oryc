@@ -1,4 +1,4 @@
-// Exercises the built Windows app through its opt-in in-process test harness.
+// Exercises the built desktop app through its opt-in in-process test harness.
 // No browser debugging listener. --remote uses the SSH host set in ORYC_E2E_REMOTE_HOST.
 import { spawn, spawnSync } from 'node:child_process';
 import {
@@ -10,6 +10,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
+const isWindows = process.platform === 'win32';
+const exe = isWindows ? '.exe' : '';
+const python = isWindows ? 'python' : 'python3';
 const remote = process.argv.includes('--remote');
 const directory = resolve(process.env.ORYC_E2E_DIR ?? '.verification/e2e');
 mkdirSync(directory, { recursive: true });
@@ -18,7 +21,7 @@ function run(command, args) {
   if (r.status !== 0) throw new Error(`${command} failed (${r.status})`);
 }
 for (const revision of [1, 2])
-  run('python', [
+  run(python, [
     'tools/make_fixture.py',
     `${directory}/revision-${revision}.pdf`,
     '--revision',
@@ -26,17 +29,17 @@ for (const revision of [1, 2])
   ]);
 for (const name of ['live.pdf', 'second.pdf'])
   copyFileSync(`${directory}/revision-1.pdf`, `${directory}/${name}`);
-run('python', ['tools/make_fixture.py', `${directory}/groups.pdf`, '--groups']);
-run('python', ['tools/make_fixture.py', `${directory}/live.png`, '--png']);
+run(python, ['tools/make_fixture.py', `${directory}/groups.pdf`, '--groups']);
+run(python, ['tools/make_fixture.py', `${directory}/live.png`, '--png']);
 copyFileSync(`${directory}/live.png`, `${directory}/launch screenshot.png`);
-run('python', [
+run(python, [
   'tools/make_fixture.py',
   `${directory}/tall.png`,
   '--png',
   '--height',
   '8192',
 ]);
-run('python', [
+run(python, [
   'tools/make_fixture.py',
   `${directory}/revision-2.png`,
   '--png',
@@ -131,7 +134,7 @@ if (remote) {
   run('ssh', timestamp);
 }
 const app = spawn(
-  resolve(process.env.CARGO_TARGET_DIR ?? 'target', 'debug/oryc-desktop.exe'),
+  resolve(process.env.CARGO_TARGET_DIR ?? 'target', `debug/oryc-desktop${exe}`),
   [],
   {
     stdio: 'inherit',
@@ -182,7 +185,7 @@ try {
   if (report.passed) {
     const launcher = resolve(
       process.env.CARGO_TARGET_DIR ?? 'target',
-      'debug/oryc.exe',
+      `debug/oryc${exe}`,
     );
     const cli = (...args) => {
       const result = spawnSync(launcher, args, {
@@ -191,7 +194,7 @@ try {
         windowsHide: true,
         env: {
           ...process.env,
-          ORYC_DESKTOP_PATH: resolve(launcher, '..', 'oryc-desktop.exe'),
+          ORYC_DESKTOP_PATH: resolve(launcher, '..', `oryc-desktop${exe}`),
           ORYC_TEST_DATA_DIR: directory,
         },
       });
@@ -444,27 +447,55 @@ try {
     console.log(
       'Verified CLI Markdown PDF export (one-shot headless and --id).',
     );
-    cli('bridge', 'add', 'wsl-sample', '--wsl', 'Ubuntu');
-    const bridgeListOut = cli('bridge', 'list');
-    if (!bridgeListOut.includes('wsl-sample [wsl:Ubuntu]')) {
-      throw new Error(
-        `Expected wsl:Ubuntu entry in bridge list, got: ${bridgeListOut}`,
-      );
+    if (isWindows) {
+      cli('bridge', 'add', 'wsl-sample', '--wsl', 'Ubuntu');
+      const bridgeListOut = cli('bridge', 'list');
+      if (!bridgeListOut.includes('wsl-sample [wsl:Ubuntu]')) {
+        throw new Error(
+          `Expected wsl:Ubuntu entry in bridge list, got: ${bridgeListOut}`,
+        );
+      }
+      cli('bridge', 'remove', 'wsl-sample');
+      cli('bridge', 'add', 'wsl-missing', '--wsl', 'NoSuchDistro');
+      let missingDistroErr = '';
+      try {
+        cli('bridge', 'reconnect', 'wsl-missing');
+      } catch (error) {
+        missingDistroErr = String(error);
+      }
+      if (!missingDistroErr || missingDistroErr.includes('\u0000')) {
+        throw new Error(
+          `Expected readable error for missing WSL distro, got: ${missingDistroErr}`,
+        );
+      }
+      cli('bridge', 'remove', 'wsl-missing');
+    } else if (process.platform === 'darwin') {
+      cli('bridge', 'add', 'openssh-sample', '--openssh');
+      const bridgeListOut = cli('bridge', 'list');
+      if (!bridgeListOut.includes('openssh-sample [openssh]')) {
+        throw new Error(
+          `Expected openssh entry in bridge list, got: ${bridgeListOut}`,
+        );
+      }
+      cli('bridge', 'remove', 'openssh-sample');
+      let wslErr = '';
+      try {
+        cli('bridge', 'add', 'bad-wsl', '--wsl');
+      } catch (error) {
+        wslErr = String(error);
+      }
+      if (!wslErr.includes('--openssh')) {
+        throw new Error(
+          `Expected --wsl rejection mentioning --openssh on macOS, got: ${wslErr}`,
+        );
+      }
+      const autostartOut = cli('bridge', 'autostart', 'status');
+      if (!autostartOut.includes('Oryc bridge autostart:')) {
+        throw new Error(
+          `Expected bridge autostart status output, got: ${autostartOut}`,
+        );
+      }
     }
-    cli('bridge', 'remove', 'wsl-sample');
-    cli('bridge', 'add', 'wsl-missing', '--wsl', 'NoSuchDistro');
-    let missingDistroErr = '';
-    try {
-      cli('bridge', 'reconnect', 'wsl-missing');
-    } catch (error) {
-      missingDistroErr = String(error);
-    }
-    if (!missingDistroErr || missingDistroErr.includes('\u0000')) {
-      throw new Error(
-        `Expected readable error for missing WSL distro, got: ${missingDistroErr}`,
-      );
-    }
-    cli('bridge', 'remove', 'wsl-missing');
     console.log(
       'Inspected rendered revisions and verified the readiness timeout.',
     );
@@ -475,7 +506,7 @@ try {
     const child = JSON.parse(
       readFileSync(`${directory}/child-report.json`, 'utf8'),
     );
-    if (child.process_id)
+    if (child.process_id && child.process_id !== report.process_id)
       try {
         process.kill(child.process_id);
       } catch {

@@ -6,6 +6,12 @@
   import type { Snippet } from 'svelte';
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import {
+    altShortcut,
+    fullscreenShortcut,
+    modBadge,
+    modShortcut,
+  } from '../../lib/platform';
   import type {
     CommentAnchor,
     Comment,
@@ -356,8 +362,27 @@
         URL.revokeObjectURL(url);
         return;
       }
-      if (printImg?.decode) {
-        await printImg.decode().catch(() => {});
+      if (printImg) {
+        if (!printImg.complete) {
+          await Promise.race([
+            new Promise<void>((resolve) => {
+              printImg!.addEventListener('load', () => resolve(), {
+                once: true,
+              });
+              printImg!.addEventListener('error', () => resolve(), {
+                once: true,
+              });
+            }),
+            new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+          ]);
+        }
+        if (printImg.decode) {
+          // WebKit can defer img.decode() indefinitely inside display:none print containers.
+          await Promise.race([
+            printImg.decode().catch(() => {}),
+            new Promise<void>((resolve) => setTimeout(resolve, 100)),
+          ]);
+        }
       }
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
@@ -446,7 +471,7 @@
     const at = point(event);
     const next = pendingWheel ?? { zoomFactor: 1, panX: 0, panY: 0, at };
     next.at = at;
-    if (event.ctrlKey) {
+    if (event.ctrlKey || event.metaKey) {
       next.zoomFactor *= Math.exp((-event.deltaY * unit) / 480);
     } else if (event.shiftKey && !event.deltaX) {
       next.panX += -event.deltaY * unit;
@@ -560,6 +585,10 @@
     menu = undefined;
   }
 
+  export function print() {
+    if (bitmap) void printImage();
+  }
+
   function keyboard(event: KeyboardEvent) {
     if (
       (event.ctrlKey || event.metaKey) &&
@@ -571,7 +600,10 @@
       if (bitmap) void printImage();
       return;
     }
-    if (event.key === 'F11') {
+    if (
+      event.key === 'F11' ||
+      (event.ctrlKey && event.metaKey && event.key.toLowerCase() === 'f')
+    ) {
       event.preventDefault();
       void onfullscreen(!fullscreen);
       return;
@@ -592,7 +624,10 @@
       event.preventDefault();
       space = true;
     }
-    if (event.ctrlKey && ['+', '=', '-'].includes(event.key)) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      ['+', '=', '-'].includes(event.key)
+    ) {
       event.preventDefault();
       zoom(event.key === '-' ? 1 / 1.15 : 1.15);
     }
@@ -733,8 +768,8 @@
         <button
           type="button"
           disabled={!bitmap || printing}
-          title="Print image (Ctrl+P)"
-          data-key="Ctrl P"
+          title={`Print image (${modShortcut('P')})`}
+          data-key={modBadge('P')}
           onclick={() => void printImage()}
           >{printing ? 'Preparing…' : 'Print'}</button
         >
@@ -746,8 +781,8 @@
         >
         <button
           type="button"
-          title="Fullscreen (F11)"
-          data-key="F11"
+          title={`Fullscreen (${fullscreenShortcut})`}
+          data-key={fullscreenShortcut}
           onclick={() => void onfullscreen(true)}>Fullscreen</button
         >
       </Menu>
@@ -759,7 +794,7 @@
       <button
         class:pressed={commentsOpen}
         aria-pressed={commentsOpen}
-        title="Comments (Alt+C)"
+        title={`Comments (${altShortcut('C')})`}
         onclick={ontogglecomments}
         >{openCommentsCount
           ? `Comments (${openCommentsCount})`

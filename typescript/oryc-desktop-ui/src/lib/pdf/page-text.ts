@@ -1,5 +1,6 @@
 // Reads a PDF's text with where each piece sits, for finding quotes again.
-import { Util, type PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { Util } from './pdf-engine';
 import { indexPdfText, type PageText, type PdfTextIndex } from './anchor';
 
 export async function readPdfText(

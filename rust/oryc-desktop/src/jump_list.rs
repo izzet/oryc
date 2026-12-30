@@ -1,4 +1,4 @@
-use crate::Service;
+use crate::WindowRegistry;
 use oryc_core::{DocumentFormat, Recent, Target};
 use std::{
     borrow::Cow, collections::HashSet, fs::OpenOptions, os::windows::ffi::OsStrExt, path::PathBuf,
@@ -91,7 +91,10 @@ fn sync(handle: &AppHandle) {
         }
     };
     // Read after taking the lock so an older notification cannot overwrite a newer list.
-    let recents = handle.state::<Service>().recents();
+    let Ok(session) = handle.state::<WindowRegistry>().get(crate::MAIN_WINDOW) else {
+        return;
+    };
+    let recents = session.service.recents();
     let entries = entries(&recents);
     let mut previous = state.previous.lock().unwrap();
     if previous.as_ref() != Some(&entries) {

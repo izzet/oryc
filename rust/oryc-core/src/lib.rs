@@ -14,6 +14,7 @@ pub mod model;
 pub mod paths;
 #[cfg(feature = "backend")]
 pub mod persistence;
+pub(crate) mod platform;
 #[cfg(feature = "backend")]
 pub mod ssh;
 #[cfg(feature = "backend")]

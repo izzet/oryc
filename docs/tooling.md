@@ -111,15 +111,16 @@ package managers record its address.
 
 ## Package managers
 
-Each release carries the installer, a portable zip, the Store package and their
-checksums. The release
-workflow then publishes to these:
+Each release carries the Windows installer, portable zip and Store package, the macOS
+Apple Silicon and Intel disk images, and their checksums. The release workflow then
+publishes to these:
 
 | Manager    | Uses      | Needs                                                                                  |
 | ---------- | --------- | -------------------------------------------------------------------------------------- |
 | winget     | Installer | `WINGET_TOKEN` secret: a classic token with `public_repo`                              |
 | Chocolatey | Installer | `CHOCOLATEY_API_KEY` secret                                                            |
 | Scoop      | Zip       | Nothing here. [izzet/scoop-bucket](https://github.com/izzet/scoop-bucket) polls GitHub |
+| Homebrew   | DMGs      | `HOMEBREW_TAP_TOKEN` secret with push access to `izzet/homebrew-tap`                   |
 
 A job whose secret is missing passes with a warning. After adding the secret, re-run
 that job from the release's workflow run.
@@ -172,14 +173,18 @@ references are pinned to reviewed commit SHAs; pnpm and Cargo caches reduce repe
 build time without turning pull-request caches into trusted main-branch caches.
 
 1. **Quality and core tests (Ubuntu):** formatting, ESLint, design tokens,
-   Svelte/TypeScript, Rustfmt, frontend build and portable core tests.
+   Svelte/TypeScript, Rustfmt, frontend build, portable core tests, and Clippy on
+   the CLI and bridge as built for Linux.
 2. **Windows build and GUI tests:** build the normal executables, run Clippy with
    all targets/features and warnings denied, run every Rust test in the workspace
    with coverage, upload it to [Codecov](https://codecov.io/gh/izzet/oryc), then execute
    local-only WebView2 scenarios. Test reports are retained for seven days, even
    on failure when reports were produced.
-3. **CI gate:** always evaluate both prerequisite results and succeed only when
-   both succeeded. Configure this stable name as the required main-branch check.
+3. **macOS build and GUI tests:** build the macOS executables, run Clippy with all
+   targets/features and warnings denied, run workspace Rust tests, then execute
+   local-only WKWebView scenarios.
+4. **CI gate:** always evaluate all prerequisite results and succeed only when
+   every check succeeded. Configure this stable name as the required main-branch check.
 
 No private hosts or VPN access, personal SSH credentials, signing keys, release publication,
 or installer execution is part of PR CI. The explicit `--remote` experiment option

@@ -37,17 +37,25 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis"
+      "nsis",
+      "dmg",
+      "app"
     ],
     "publisher": "Izzet Yildirim",
     "shortDescription": "You and your agent, on the same page.",
     "icon": [
+      "icons/oryc.png",
+      "icons/icon.icns",
       "icons/icon.ico"
     ],
     "externalBin": [
       "binaries/oryc",
       "binaries/oryc-bridge"
     ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": "-"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

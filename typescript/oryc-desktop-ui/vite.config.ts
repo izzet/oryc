@@ -22,5 +22,10 @@ export default defineConfig({
   ],
   clearScreen: false,
   server: { host: '127.0.0.1' },
-  build: { target: 'es2022' },
+  // Syntax can't be chosen at run time. macOS 12 ships Safari 15, and Tauri names
+  // the platform it builds for.
+  build: {
+    target: process.env.TAURI_ENV_PLATFORM === 'darwin' ? 'safari15' : 'es2022',
+  },
+  worker: { format: 'es' },
 });

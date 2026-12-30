@@ -1479,7 +1479,7 @@ mod tests {
         )
         .unwrap();
         app.store.lock().unwrap().settings.poll_ms = 50;
-        let (session, file, server) = crate::ssh::tests::fixture::connect().await;
+        let (session, file, server) = crate::ssh::test_server::connect().await;
         let mut target = Target::Remote {
             host: "127.0.0.1".into(),
             user: Some("fixture".into()),
@@ -1725,7 +1725,7 @@ mod tests {
         .unwrap();
         app.store.lock().unwrap().settings.poll_ms = 50;
 
-        let (session, file, server) = crate::ssh::tests::fixture::connect().await;
+        let (session, file, server) = crate::ssh::test_server::connect().await;
         let mut target = Target::Remote {
             host: "127.0.0.1".into(),
             user: Some("fixture".into()),
@@ -1746,7 +1746,7 @@ mod tests {
         assert_eq!(updates.load(Ordering::Relaxed), 1);
         server.abort();
 
-        let (session2, file2, server2) = crate::ssh::tests::fixture::connect().await;
+        let (session2, file2, server2) = crate::ssh::test_server::connect().await;
         file2.lock().unwrap().bytes = None;
         drop(file);
         app.mutate_store(|store| {

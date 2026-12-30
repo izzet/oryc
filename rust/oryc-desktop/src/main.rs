@@ -510,6 +510,20 @@ async fn update_settings(
 }
 
 #[tauri::command]
+async fn set_page_colors(
+    page_colors: String,
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let service = service_for(&window)?;
+    blocking(move || service.set_page_colors(page_colors).map_err(error)).await??;
+    for (_, open_window) in app.webview_windows() {
+        let _ = app.emit_to(open_window.label(), "state-changed", ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn list_hosts() -> Vec<String> {
     oryc_core::ssh::aliases()
 }
@@ -974,6 +988,7 @@ fn main() {
             update_view,
             remove_recent,
             update_settings,
+            set_page_colors,
             list_hosts,
             respond_auth,
             connect_browser,

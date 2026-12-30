@@ -30,7 +30,7 @@ The logo at the left of the toolbar opens a menu with **Home**, **Open file**,
 **Open from SSH** and **Settings**. **File** holds saving, printing and exporting,
 and **View** holds display choices. Click the zoom percentage for the fit options.
 
-The bar at the bottom has an on/off switch for the open file: **Dark background**
+The bar at the bottom has an on/off switch for the open file: **Night mode**
 for PDFs, **Wide** for Markdown and **Crosshair** for images. The crosshair stays
 off until you turn it on.
 
@@ -57,8 +57,10 @@ reconnecting. Click it for details.
 - Hover over a linked numeric citation to read the reference without leaving the
   page. For a group such as `[1–8]`, the preview steps through each entry.
 - After following an internal link, **Back** returns you to where you were.
-- Choose **Document colors**, **Dark background** or **Inverted colors** under
-  **View**. Inverting also changes the colors in figures.
+- Choose **Document colors**, **Night mode** or **High contrast** under **View**.
+  Night mode is light gray text on dark gray; High contrast is white on black.
+  Both change the colors in figures. The choice applies to every PDF until you
+  change it.
 
 ## Images
 

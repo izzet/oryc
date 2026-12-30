@@ -119,7 +119,6 @@ pub struct View {
     pub fraction: f64,
     pub zoom: String,
     pub rotation: u16,
-    pub color: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageView>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,7 +131,6 @@ impl Default for View {
             fraction: 0.,
             zoom: "page-width".into(),
             rotation: 0,
-            color: "original".into(),
             image: None,
             markdown: None,
         }
@@ -154,9 +152,6 @@ impl View {
                 .is_ok_and(|s| s.is_finite() && (0.25..=5.).contains(&s))
         {
             self.zoom = "page-width".into();
-        }
-        if !["original", "dark", "invert"].contains(&self.color.as_str()) {
-            self.color = "original".into();
         }
         self.image = self.image.filter(|image| {
             (0.01..=64.).contains(&image.scale)
@@ -196,6 +191,8 @@ pub struct Settings {
     pub verify_ms: u64,
     pub max_mb: u64,
     pub theme: String,
+    /// How PDF pages are colored, in every document: original, night or contrast.
+    pub page_colors: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -204,6 +201,7 @@ impl Default for Settings {
             verify_ms: 15000,
             max_mb: 250,
             theme: "dark".into(),
+            page_colors: "original".into(),
         }
     }
 }

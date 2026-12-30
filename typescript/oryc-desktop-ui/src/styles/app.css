@@ -694,7 +694,11 @@ button {
   outline-offset: 4px;
   background: var(--mark-fill);
 }
-.inverted .page {
+.pdf-host.night .page {
+  /* The contrast step lifts black to #222 and lowers white to #dcdcdc. */
+  filter: invert(1) hue-rotate(180deg) contrast(0.73);
+}
+.pdf-host.contrast .page {
   filter: invert(1) hue-rotate(180deg);
 }
 .pdf-host
@@ -734,7 +738,7 @@ button {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.inverted
+.pdf-host:is(.night, .contrast)
   .annotationLayer
   .linkAnnotation:is([data-internal-link], [data-citation-highlight]) {
   filter: hue-rotate(-180deg) invert(1);

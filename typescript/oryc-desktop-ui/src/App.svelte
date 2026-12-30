@@ -12,6 +12,7 @@
   import AppMenu, { provideAppActions } from './features/shell/AppMenu.svelte';
   import DocumentViewer from './features/document/DocumentViewer.svelte';
   import StatusBar from './features/reader/StatusBar.svelte';
+  import { provideFooter } from './features/shell/footer.svelte';
   import Connection from './features/connection/Connection.svelte';
   import Authentication from './features/connection/Authentication.svelte';
   import type { State, Target, Settings } from './lib/types';
@@ -192,6 +193,7 @@
     draft = { ...workspace.settings };
     settingsOpen = true;
   }
+  const footer = provideFooter();
   provideAppActions({
     home: () => void home(),
     openFile: () => void local(),
@@ -318,6 +320,7 @@
     />
     {#if !imageFullscreen}{#key document.id}<StatusBar
           doc={document}
+          tools={footer.content}
           challenges={workspace.challenges}
           rendering={readerFeedback.id === document.id &&
             readerFeedback.rendering}

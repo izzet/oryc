@@ -30,6 +30,10 @@ The logo at the left of the toolbar opens a menu with **Home**, **Open file**,
 **Open from SSH** and **Settings**. **File** holds saving, printing and exporting,
 and **View** holds display choices. Click the zoom percentage for the fit options.
 
+The bar at the bottom has an on/off switch for the open file: **Dark background**
+for PDFs, **Wide** for Markdown and **Crosshair** for images. The crosshair stays
+off until you turn it on.
+
 Side panels (the outline, comments and the image inspector) resize when you drag
 their inner edge. Double-click the edge to reset the width.
 

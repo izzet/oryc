@@ -1720,6 +1720,11 @@ export async function verify(plan: Plan) {
         }),
       );
     }
+    const crosshairToggle = document.querySelector<HTMLButtonElement>(
+      '.status-bar .footer-toggle',
+    )!;
+    if (crosshairToggle.getAttribute('aria-pressed') === 'false')
+      crosshairToggle.click();
     pointer('pointermove', 2, 3);
     await until(
       () => readout().includes('2, 3') && readout().includes('#FF0000'),

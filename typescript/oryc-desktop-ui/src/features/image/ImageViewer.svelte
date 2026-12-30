@@ -1,6 +1,8 @@
 <script lang="ts">
   import AppMenu from '../shell/AppMenu.svelte';
   import Menu from '../shell/Menu.svelte';
+  import FooterToggle from '../shell/FooterToggle.svelte';
+  import { useFooter } from '../shell/footer.svelte';
   import type { Snippet } from 'svelte';
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
@@ -71,7 +73,13 @@
   let selection = $state<Rectangle>();
   let inspector = $state(false);
   let colorFormat = $state<'hex' | 'rgb'>('hex');
-  let crosshair = $state(true);
+  // Off until asked for, and then remembered.
+  const crosshairKey = 'oryc.crosshair';
+  let crosshair = $state(localStorage.getItem(crosshairKey) === 'on');
+  function toggleCrosshair() {
+    crosshair = !crosshair;
+    localStorage.setItem(crosshairKey, crosshair ? 'on' : 'off');
+  }
   let space = $state(false);
   let panning = $state(false);
   let copied = $state(false);
@@ -635,7 +643,37 @@
       savingCopy = false;
     }
   }
+  useFooter(footer);
 </script>
+
+{#snippet readout()}
+  {#if bitmap}
+    <div class="image-readout" aria-label="Image coordinates">
+      <span>{bitmap.width} × {bitmap.height} px</span>
+      {#if hover}<span>{hover.x}, {hover.y}</span><span
+          class="image-readout-color"
+        >
+          <span class="image-swatch" style:background={colorText(hover, 'rgb')}
+          ></span>{colorText(hover, colorFormat)}
+        </span>{/if}
+      {#if selection}<span>Selection {selectionText(selection)}</span>{/if}
+      {#if copied}<span role="status">Copied</span>{/if}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet footer()}
+  {#if bitmap}
+    {@render readout()}
+    <span class="separator"></span>
+  {/if}
+  <FooterToggle
+    icon="crosshair"
+    label="Crosshair"
+    pressed={crosshair}
+    onclick={toggleCrosshair}
+  />
+{/snippet}
 
 <svelte:window
   onkeydown={keyboard}
@@ -692,10 +730,8 @@
       </Menu>
       <Menu>
         {#snippet trigger()}View{/snippet}
-        <button
-          type="button"
-          aria-pressed={crosshair}
-          onclick={() => (crosshair = !crosshair)}>Crosshair</button
+        <button type="button" aria-pressed={crosshair} onclick={toggleCrosshair}
+          >Crosshair</button
         >
         <button
           type="button"
@@ -899,18 +935,8 @@
     {/if}
     {@render commentsPanel?.()}
   </div>
-  {#if bitmap && (!fullscreen || hover || selection || copied)}
-    <div class="image-readout" aria-label="Image coordinates">
-      <span>{bitmap.width} × {bitmap.height} px</span>
-      {#if hover}<span>{hover.x}, {hover.y}</span><span
-          class="image-readout-color"
-        >
-          <span class="image-swatch" style:background={colorText(hover, 'rgb')}
-          ></span>{colorText(hover, colorFormat)}
-        </span>{/if}
-      {#if selection}<span>Selection {selectionText(selection)}</span>{/if}
-      {#if copied}<span role="status">Copied</span>{/if}
-    </div>
+  {#if fullscreen && bitmap && (hover || selection || copied)}
+    {@render readout()}
   {/if}
   {#if printUrl}
     <div class="image-print-page" aria-hidden="true">

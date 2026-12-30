@@ -1,4 +1,8 @@
 <script lang="ts">
+  import AppMenu from '../shell/AppMenu.svelte';
+  import Menu from '../shell/Menu.svelte';
+  import SidePanel from '../shell/SidePanel.svelte';
+  import type { Snippet } from 'svelte';
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { invoke } from '@tauri-apps/api/core';
@@ -40,6 +44,7 @@
     doc,
     fullscreen = false,
     commentsOpen = false,
+    commentsPanel,
     selectedCommentId = null,
     ontogglecomments = () => {},
     onstartcomment = () => {},
@@ -51,6 +56,7 @@
     doc: DocumentInfo;
     fullscreen?: boolean;
     commentsOpen?: boolean;
+    commentsPanel?: Snippet;
     selectedCommentId?: string | null;
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
@@ -1219,6 +1225,8 @@
 <svelte:window onkeydown={keyboard} />
 <section class="markdown-viewer">
   <div class="toolbar" aria-label="Markdown view">
+    <AppMenu />
+    <div class="separator"></div>
     <button
       class:pressed={showOutline}
       aria-pressed={showOutline}
@@ -1244,31 +1252,20 @@
     >
     <div class="separator"></div>
     <button
-      class:pressed={!wide}
-      aria-pressed={!wide}
-      title="Standard reading width"
-      onclick={() => void changeWidth(false)}>Standard</button
-    >
-    <button
-      class:pressed={wide}
-      aria-pressed={wide}
-      title="Wide reading width"
-      onclick={() => void changeWidth(true)}>Wide</button
-    >
-    <div class="separator"></div>
-    <button
       disabled={!display || zoom <= minZoom}
       title="Zoom out (Ctrl+-)"
       aria-label="Zoom out"
       onclick={() => void changeZoom(zoom - zoomStep)}>−</button
     >
-    <button
-      class="markdown-zoom"
-      disabled={!display}
-      title="Reset zoom (Ctrl+0)"
-      aria-label="Reset zoom"
-      onclick={() => void changeZoom(1)}>{Math.round(zoom * 100)}%</button
-    >
+    <Menu triggerClass="markdown-zoom" title="Zoom options">
+      {#snippet trigger()}{Math.round(zoom * 100)}%{/snippet}
+      <button
+        type="button"
+        disabled={!display}
+        data-key="Ctrl 0"
+        onclick={() => void changeZoom(1)}>Actual size</button
+      >
+    </Menu>
     <button
       disabled={!display || zoom >= maxZoom}
       title="Zoom in (Ctrl++)"
@@ -1278,28 +1275,53 @@
     <div class="toolbar-spacer"></div>
     {#if copied}<span class="muted" role="status">Copied</span>{/if}
     {#if exportedPdf}<span class="muted" role="status">Exported PDF</span>{/if}
-    <button
-      disabled={!display}
-      onclick={() => {
-        if (display) void copy(display.text);
-      }}>Copy source</button
-    >
-    {#if doc.target.kind === 'remote'}
-      <button disabled={!display || savingCopy} onclick={saveCopy}
-        >Save a copy</button
+    <Menu>
+      {#snippet trigger()}File{/snippet}
+      <button
+        type="button"
+        disabled={!display}
+        onclick={() => {
+          if (display) void copy(display.text);
+        }}>Copy source</button
       >
-    {/if}
-    <button
-      disabled={!display || exportingPdf}
-      title="Export rendered document to PDF (Ctrl+Shift+P)"
-      onclick={() => void exportPdf()}
-      >{exportingPdf ? 'Exporting…' : 'Export PDF'}</button
-    >
-    <button
-      disabled={!display}
-      title="Print document (Ctrl+P)"
-      onclick={() => void printDocument()}>Print</button
-    >
+      {#if doc.target.kind === 'remote'}
+        <button
+          type="button"
+          disabled={!display || savingCopy}
+          onclick={saveCopy}>Save a copy</button
+        >
+      {/if}
+      <button
+        type="button"
+        disabled={!display || exportingPdf}
+        title="Export rendered document to PDF (Ctrl+Shift+P)"
+        data-key="Ctrl Shift P"
+        onclick={() => void exportPdf()}
+        >{exportingPdf ? 'Exporting…' : 'Export PDF'}</button
+      >
+      <button
+        type="button"
+        disabled={!display}
+        title="Print document (Ctrl+P)"
+        data-key="Ctrl P"
+        onclick={() => void printDocument()}>Print</button
+      >
+    </Menu>
+    <Menu>
+      {#snippet trigger()}View{/snippet}
+      <button
+        type="button"
+        aria-pressed={!wide}
+        title="Standard reading width"
+        onclick={() => void changeWidth(false)}>Standard</button
+      >
+      <button
+        type="button"
+        aria-pressed={wide}
+        title="Wide reading width"
+        onclick={() => void changeWidth(true)}>Wide</button
+      >
+    </Menu>
     <button
       class:pressed={commentsOpen}
       aria-pressed={commentsOpen}
@@ -1347,19 +1369,27 @@
   {/if}
   <div class="reader-body">
     {#if showOutline}
-      <aside class="outline" aria-label="Document outline">
-        <h3>Document outline</h3>
-        {#if !outline.length}
-          <p class="muted">No headings in this document.</p>
-        {/if}
-        {#each outline as item (`${item.index}:${item.id}`)}
-          <button
-            type="button"
-            style:padding-left={`${12 + (item.level - minOutlineLevel) * 12}px`}
-            onclick={() => void jumpToHeading(item)}>{item.title}</button
-          >
-        {/each}
-      </aside>
+      <SidePanel
+        name="outline"
+        side="left"
+        label="Document outline"
+        title="Outline"
+        closeLabel="Close outline"
+        onclose={() => (showOutline = false)}
+      >
+        <div class="outline-items">
+          {#if !outline.length}
+            <p class="muted">No headings in this document.</p>
+          {/if}
+          {#each outline as item (`${item.index}:${item.id}`)}
+            <button
+              type="button"
+              style:padding-left={`${12 + (item.level - minOutlineLevel) * 12}px`}
+              onclick={() => void jumpToHeading(item)}>{item.title}</button
+            >
+          {/each}
+        </div>
+      </SidePanel>
     {/if}
     <div
       class="markdown-scroll"
@@ -1411,6 +1441,7 @@
         </div>
       {/if}
     </div>
+    {@render commentsPanel?.()}
   </div>
   {#if expanded}
     <MarkdownImageLightbox

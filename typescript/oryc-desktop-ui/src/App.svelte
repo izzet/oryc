@@ -9,6 +9,7 @@
   import imageIcon from '../../../rust/oryc-desktop/icons/image.ico?url';
   import Mark from './features/brand/Mark.svelte';
   import Wordmark from './features/brand/Wordmark.svelte';
+  import AppMenu, { provideAppActions } from './features/shell/AppMenu.svelte';
   import DocumentViewer from './features/document/DocumentViewer.svelte';
   import StatusBar from './features/reader/StatusBar.svelte';
   import Connection from './features/connection/Connection.svelte';
@@ -187,6 +188,19 @@
     connectionOwner = crypto.randomUUID();
     connection = true;
   }
+  function openSettings() {
+    draft = { ...workspace.settings };
+    settingsOpen = true;
+  }
+  provideAppActions({
+    home: () => void home(),
+    openFile: () => void local(),
+    openRemote: showConnection,
+    openSettings,
+    get updated() {
+      return updated;
+    },
+  });
   function label(target: Target) {
     return target.kind === 'local' ? 'Local' : target.host;
   }
@@ -281,44 +295,9 @@
   class:light={workspace.settings.theme === 'light'}
   class:follow-system={workspace.settings.theme === 'system'}
 >
-  <nav class="window-header" aria-label="Window actions">
-    <button
-      class="brand"
-      onclick={() => void home()}
-      title="Close document and return Home"
-      ><Mark lit={updated} /><Wordmark /></button
-    >
-    <div class="window-document">
-      {document?.name ?? 'Home'}
-    </div>
-    <button onclick={() => void local()} title="Open a local file (Ctrl+O)"
-      >Open file</button
-    >
-    <button onclick={showConnection}>Open from SSH</button>
-    <button
-      class="settings-button"
-      onclick={() => {
-        draft = { ...workspace.settings };
-        settingsOpen = true;
-      }}
-      title="Settings"
-      aria-label="Settings"
-      ><svg
-        viewBox="0 0 24 24"
-        width="16"
-        height="16"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        aria-hidden="true"
-        ><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle
-          cx="16"
-          cy="7"
-          r="3"
-        /><circle cx="8" cy="17" r="3" /></svg
-      ></button
-    >
-  </nav>
+  {#if !document}<nav class="toolbar home-bar" aria-label="Window actions">
+      <AppMenu /><Wordmark />
+    </nav>{/if}
   {#if workspace.warning}<div class="warning-banner">
       {workspace.warning}
     </div>{/if}

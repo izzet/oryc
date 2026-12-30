@@ -1,4 +1,7 @@
 <script lang="ts">
+  import AppMenu from '../shell/AppMenu.svelte';
+  import Menu from '../shell/Menu.svelte';
+  import type { Snippet } from 'svelte';
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type {
@@ -34,6 +37,7 @@
     doc,
     fullscreen,
     commentsOpen = false,
+    commentsPanel,
     selectedCommentId = null,
     ontogglecomments = () => {},
     onstartcomment = () => {},
@@ -45,6 +49,7 @@
     doc: DocumentInfo;
     fullscreen: boolean;
     commentsOpen?: boolean;
+    commentsPanel?: Snippet;
     selectedCommentId?: string | null;
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
@@ -643,42 +648,62 @@
 <section class="image-viewer" class:fullscreen>
   {#if !fullscreen}
     <div class="toolbar image-toolbar" aria-label="Image tools">
+      <AppMenu />
+      <div class="separator"></div>
       <button
         onclick={() => zoom(1 / 1.15)}
         disabled={!bitmap}
         aria-label="Zoom out">−</button
       >
-      <span class="image-zoom"
-        >{transform ? `${Math.round(transform.scale * dpr * 100)}%` : '—'}</span
-      >
+      <Menu triggerClass="image-zoom" title="Zoom options">
+        {#snippet trigger()}{transform
+            ? `${Math.round(transform.scale * dpr * 100)}%`
+            : '—'}{/snippet}
+        {#each modes as [mode, label] (mode)}
+          <button
+            type="button"
+            aria-pressed={view?.mode === mode}
+            disabled={!bitmap}
+            onclick={() => moveView(initialView(mode))}>{label}</button
+          >
+        {/each}
+      </Menu>
       <button onclick={() => zoom(1.15)} disabled={!bitmap} aria-label="Zoom in"
         >+</button
       >
-      <div class="separator"></div>
-      {#each modes as [mode, label] (mode)}
-        <button
-          class:pressed={view?.mode === mode}
-          aria-pressed={view?.mode === mode}
-          disabled={!bitmap}
-          onclick={() => moveView(initialView(mode))}>{label}</button
-        >
-      {/each}
       <div class="toolbar-spacer"></div>
-      {#if doc.target.kind === 'remote'}<button
-          onclick={saveCopy}
-          disabled={!displayedSnapshot || savingCopy}>Save a copy</button
-        >{/if}
-      <button
-        disabled={!bitmap || printing}
-        title="Print image (Ctrl+P)"
-        onclick={() => void printImage()}
-        >{printing ? 'Preparing…' : 'Print'}</button
-      >
-      <button
-        class:pressed={crosshair}
-        aria-pressed={crosshair}
-        onclick={() => (crosshair = !crosshair)}>Crosshair</button
-      >
+      <Menu>
+        {#snippet trigger()}File{/snippet}
+        {#if doc.target.kind === 'remote'}
+          <button
+            type="button"
+            onclick={saveCopy}
+            disabled={!displayedSnapshot || savingCopy}>Save a copy</button
+          >
+        {/if}
+        <button
+          type="button"
+          disabled={!bitmap || printing}
+          title="Print image (Ctrl+P)"
+          data-key="Ctrl P"
+          onclick={() => void printImage()}
+          >{printing ? 'Preparing…' : 'Print'}</button
+        >
+      </Menu>
+      <Menu>
+        {#snippet trigger()}View{/snippet}
+        <button
+          type="button"
+          aria-pressed={crosshair}
+          onclick={() => (crosshair = !crosshair)}>Crosshair</button
+        >
+        <button
+          type="button"
+          title="Fullscreen (F11)"
+          data-key="F11"
+          onclick={() => void onfullscreen(true)}>Fullscreen</button
+        >
+      </Menu>
       <button
         class:pressed={inspector}
         aria-pressed={inspector}
@@ -692,9 +717,6 @@
         >{openCommentsCount
           ? `Comments (${openCommentsCount})`
           : 'Comments'}</button
-      >
-      <button title="Fullscreen (F11)" onclick={() => void onfullscreen(true)}
-        >Fullscreen</button
       >
     </div>
   {/if}
@@ -872,8 +894,10 @@
         bind:format={colorFormat}
         oncopy={copy}
         onclear={() => (samples = [])}
+        onclose={() => (inspector = false)}
       />
     {/if}
+    {@render commentsPanel?.()}
   </div>
   {#if bitmap && (!fullscreen || hover || selection || copied)}
     <div class="image-readout" aria-label="Image coordinates">

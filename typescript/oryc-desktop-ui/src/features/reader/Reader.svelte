@@ -1,4 +1,8 @@
 <script lang="ts">
+  import AppMenu from '../shell/AppMenu.svelte';
+  import Menu from '../shell/Menu.svelte';
+  import SidePanel from '../shell/SidePanel.svelte';
+  import type { Snippet } from 'svelte';
   import { onMount, onDestroy, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { CommentDraft } from '../../lib/comments';
@@ -22,6 +26,7 @@
   let {
     doc,
     commentsOpen = false,
+    commentsPanel,
     selectedCommentId = null,
     ontogglecomments = () => {},
     onstartcomment = () => {},
@@ -31,6 +36,7 @@
   }: {
     doc: DocumentInfo;
     commentsOpen?: boolean;
+    commentsPanel?: Snippet;
     selectedCommentId?: string | null;
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
@@ -484,6 +490,8 @@
 <svelte:window onkeydown={keyboard} />
 <section class="reader">
   <div class="toolbar">
+    <AppMenu />
+    <div class="separator"></div>
     <button
       class:pressed={showOutline}
       onclick={() => (showOutline = !showOutline)}
@@ -526,25 +534,78 @@
       onclick={() => engine?.zoom(String(Math.max(0.25, scale / 1.1)))}
       aria-label="Zoom out">−</button
     >
-    <input
-      class="zoom-field"
-      aria-label="Zoom percent"
-      type="number"
-      min="25"
-      max="500"
-      value={Math.round(scale * 100)}
-      onchange={(e) =>
-        engine?.zoom(String(Number(e.currentTarget.value) / 100))}
-    /><span class="muted">%</span>
+    <Menu triggerClass="zoom-menu" title="Zoom options">
+      {#snippet trigger()}{Math.round(scale * 100)}%{/snippet}
+      <label class="menu-field"
+        >Zoom <input
+          class="zoom-field"
+          aria-label="Zoom percent"
+          type="number"
+          min="25"
+          max="500"
+          value={Math.round(scale * 100)}
+          onchange={(e) =>
+            engine?.zoom(String(Number(e.currentTarget.value) / 100))}
+        /> %</label
+      >
+      <button type="button" onclick={() => engine?.zoom('page-width')}
+        >Fit width</button
+      >
+      <button type="button" onclick={() => engine?.zoom('page-fit')}
+        >Fit page</button
+      >
+      <button type="button" onclick={() => engine?.zoom('1')}
+        >Actual size</button
+      >
+    </Menu>
     <button
       onclick={() => engine?.zoom(String(Math.min(5, scale * 1.1)))}
       aria-label="Zoom in">+</button
     >
-    <button onclick={() => engine?.zoom('page-width')}>Fit width</button><button
-      onclick={() => engine?.zoom('page-fit')}>Fit page</button
-    >
-    <button onclick={() => engine?.rotate()} title="Rotate clockwise">↻</button>
     <div class="toolbar-spacer"></div>
+    <Menu>
+      {#snippet trigger()}File{/snippet}
+      {#if doc.target.kind === 'remote'}
+        <button
+          type="button"
+          onclick={saveCopy}
+          disabled={!displayedSnapshot || savingCopy}>Save a copy</button
+        >
+      {/if}
+      <button
+        type="button"
+        disabled={!count || !!printProgress}
+        title="Print document (Ctrl+P)"
+        data-key="Ctrl P"
+        onclick={() => void printDocument()}
+        >{printProgress ? 'Preparing…' : 'Print'}</button
+      >
+    </Menu>
+    <Menu>
+      {#snippet trigger()}View{/snippet}
+      <button
+        type="button"
+        aria-pressed={color === 'original'}
+        title="Preserve the document's original colors"
+        onclick={() => pageColor('original')}>Document colors</button
+      >
+      <button
+        type="button"
+        aria-pressed={color === 'dark'}
+        title="Use a dark background and light text"
+        onclick={() => pageColor('dark')}>Dark background</button
+      >
+      <button
+        type="button"
+        aria-pressed={color === 'invert'}
+        title="Invert page colors; plot and image colors may be distorted"
+        onclick={() => pageColor('invert')}>Inverted colors</button
+      >
+      <div class="menu-divider" role="separator"></div>
+      <button type="button" onclick={() => engine?.rotate()}
+        >Rotate clockwise</button
+      >
+    </Menu>
     <button
       class:pressed={boxMode}
       aria-pressed={boxMode}
@@ -563,30 +624,6 @@
       >{openCommentsCount
         ? `Comments (${openCommentsCount})`
         : 'Comments'}</button
-    >
-    {#if doc.target.kind === 'remote'}
-      <button onclick={saveCopy} disabled={!displayedSnapshot || savingCopy}
-        >Save a copy</button
-      >
-    {/if}
-    <button
-      disabled={!count || !!printProgress}
-      title="Print document (Ctrl+P)"
-      onclick={() => void printDocument()}
-      >{printProgress ? 'Preparing…' : 'Print'}</button
-    >
-    <select
-      aria-label="PDF appearance"
-      value={color}
-      onchange={(e) => pageColor(e.currentTarget.value)}
-      title={color === 'original'
-        ? "Preserve the document's original colors"
-        : color === 'dark'
-          ? 'Use a dark background and light text'
-          : 'Invert page colors; plot and image colors may be distorted'}
-      ><option value="original">Document colors</option><option value="dark"
-        >Dark background</option
-      ><option value="invert">Inverted colors</option></select
     >
   </div>
   {#if showFind}<form
@@ -619,19 +656,27 @@
     </div>
   {/if}
   <div class="reader-body">
-    {#if showOutline}<aside class="outline">
-        <h3>Document outline</h3>
-        {#if !outline.length}<p class="muted">No outline in this PDF.</p>{/if}
-        {#snippet branches(
-          items: Outline[],
-          depth: number,
-        )}{#each items as item (item)}<button
-              style:padding-left={`${12 + depth * 12}px`}
-              onclick={() => engine?.destination(item.dest)}
-              >{item.title}</button
-            >{@render branches(item.items ?? [], depth + 1)}{/each}{/snippet}
-        {@render branches(outline, 0)}
-      </aside>{/if}
+    {#if showOutline}<SidePanel
+        name="outline"
+        side="left"
+        label="Document outline"
+        title="Outline"
+        closeLabel="Close outline"
+        onclose={() => (showOutline = false)}
+      >
+        <div class="outline-items">
+          {#if !outline.length}<p class="muted">No outline in this PDF.</p>{/if}
+          {#snippet branches(
+            items: Outline[],
+            depth: number,
+          )}{#each items as item (item)}<button
+                style:padding-left={`${12 + depth * 12}px`}
+                onclick={() => engine?.destination(item.dest)}
+                >{item.title}</button
+              >{@render branches(item.items ?? [], depth + 1)}{/each}{/snippet}
+          {@render branches(outline, 0)}
+        </div>
+      </SidePanel>{/if}
     <div
       class="pdf-host"
       class:pdf-comment-box-mode={boxMode}
@@ -688,6 +733,7 @@
           <p>{doc.detail || doc.name}</p>
         </div>{/if}
     </div>
+    {@render commentsPanel?.()}
   </div>
   <div class="pdf-print-pages" aria-hidden="true" bind:this={printPages}></div>
 </section>

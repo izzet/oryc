@@ -24,6 +24,15 @@ absolute. Oryc does not expand `~`.
 Each file gets its own window. Opening the same file again brings its window
 forward. Add `--id NAME` to give a window a name you can use in other commands.
 
+## The window
+
+The logo at the left of the toolbar opens a menu with **Home**, **Open file**,
+**Open from SSH** and **Settings**. **File** holds saving, printing and exporting,
+and **View** holds display choices. Click the zoom percentage for the fit options.
+
+Side panels (the outline, comments and the image inspector) resize when you drag
+their inner edge. Double-click the edge to reset the width.
+
 ## Live reload
 
 Oryc watches the original file. When it changes, Oryc loads the new version in
@@ -44,8 +53,8 @@ reconnecting. Click it for details.
 - Hover over a linked numeric citation to read the reference without leaving the
   page. For a group such as `[1–8]`, the preview steps through each entry.
 - After following an internal link, **Back** returns you to where you were.
-- Choose **Document colors**, **Dark background** or **Inverted colors**. Inverting
-  also changes the colors in figures.
+- Choose **Document colors**, **Dark background** or **Inverted colors** under
+  **View**. Inverting also changes the colors in figures.
 
 ## Images
 
@@ -65,7 +74,8 @@ and recent colors.
 
 ## Markdown
 
-Switch between **Preview** and **Source**, and between **Standard** and **Wide**.
+Switch between **Preview** and **Source** in the toolbar, and between **Standard**
+and **Wide** under **View**.
 Code blocks are highlighted, and Mermaid diagrams are drawn without a network
 connection. **Select** on a code block highlights every match of the text you
 select in it.
@@ -77,7 +87,7 @@ its folder, such as `../assets`, pass the project folder:
 oryc devbox:/project/docs/report.md --root /project
 ```
 
-**Export PDF** saves the preview as a PDF. The same works from a terminal, without
+**File** > **Export PDF** saves the preview as a PDF. The same works from a terminal, without
 opening a window:
 
 ```sh

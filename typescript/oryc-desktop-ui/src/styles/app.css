@@ -71,6 +71,17 @@ p {
 button {
   transition: background 0.12s;
 }
+:root {
+  /* Every bar and panel header shares one height, so their edges line up. */
+  --bar-height: 46px;
+  --status-height: 30px;
+  /* Side panels, on either side. Dragging stops at the limits, and earlier if
+     the document would get narrower than its own minimum. */
+  --panel-width: 280px;
+  --panel-min: 240px;
+  --panel-max: 480px;
+  --document-min: 280px;
+}
 .app {
   display: flex;
   flex-direction: column;
@@ -91,12 +102,6 @@ button {
   letter-spacing: 2px;
   margin-bottom: 13px;
 }
-.brand {
-  color: var(--text);
-  border: 0;
-  background: none;
-  padding: 1px 13px;
-}
 .status-indicator {
   display: inline-block;
   flex-shrink: 0;
@@ -105,14 +110,76 @@ button {
   border-radius: 50%;
   background: var(--accent);
 }
-.settings-button {
-  margin-left: auto;
-  background: none;
-  border: 0;
-  font-size: 18px;
+.menu {
+  display: flex;
 }
-.image-fullscreen > .window-header {
-  display: none;
+.menu-trigger::after {
+  content: '▾';
+  margin-left: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.toolbar button.app-menu-trigger {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 3px 7px;
+}
+.menu-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 190px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 40px var(--shadow);
+}
+.menu-list:popover-open {
+  display: grid;
+}
+.toolbar .menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+.toolbar .menu-list button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.menu-list button[aria-pressed]::before {
+  content: '✓';
+  width: 10px;
+  visibility: hidden;
+}
+.menu-list button[aria-pressed='true']::before {
+  visibility: visible;
+}
+.menu-list button[data-key]::after {
+  content: attr(data-key);
+  margin-left: auto;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.menu-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.menu-divider {
+  height: 1px;
+  margin: 4px 5px;
+  background: var(--line);
+}
+.home-bar svg[role='img'] {
+  margin-left: 4px;
 }
 .image-viewer {
   position: relative;
@@ -137,7 +204,7 @@ button {
 .image-surface {
   position: relative;
   flex: 1;
-  min-width: 0;
+  min-width: var(--document-min);
   overflow: hidden;
   background: var(--bg);
   cursor: crosshair;
@@ -248,13 +315,11 @@ button {
   border: 1px solid var(--muted);
   border-radius: 3px;
 }
-.image-inspector {
-  width: min(280px, 38%);
-  flex: 0 0 auto;
+.image-inspector-body {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 14px;
-  border-left: 1px solid var(--line);
-  background: var(--panel);
 }
 .image-inspector-heading,
 .image-inspector-group {
@@ -515,9 +580,9 @@ button {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
-  min-height: 51px;
+  min-height: var(--bar-height);
   background: var(--panel);
   flex-wrap: wrap;
 }
@@ -538,6 +603,7 @@ button {
   flex: 1;
 }
 .separator {
+  flex-shrink: 0;
   height: 20px;
   width: 1px;
   background: var(--line);
@@ -576,7 +642,7 @@ button {
 .pdf-host {
   position: relative;
   flex: 1;
-  min-width: 0;
+  min-width: var(--document-min);
   background: var(--bg);
   overflow: hidden;
 }
@@ -796,23 +862,17 @@ button {
     transform: rotate(360deg);
   }
 }
-.outline {
-  width: 230px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--line);
-  background: var(--panel);
+.outline-items {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 15px 0;
-}
-.outline h3 {
-  font-size: 12px;
-  padding: 0 14px 17px;
+  padding: 8px 0 15px;
 }
 .outline p {
   font-size: 12px;
   padding: 10px 14px;
 }
-.outline button {
+.outline-items button {
   display: block;
   width: 100%;
   text-align: left;
@@ -842,8 +902,8 @@ button {
   gap: 9px;
   background: var(--panel);
   border-top: 1px solid var(--line);
-  padding: 4px 13px;
-  height: 31px;
+  padding: 3px 13px;
+  height: var(--status-height);
   flex-shrink: 0;
   font-size: 10px;
   color: var(--muted);
@@ -1146,6 +1206,14 @@ button {
   .toolbar button span {
     display: none;
   }
+  /* Tighter, so the fullest toolbar stays on one row in the narrowest window. */
+  .toolbar {
+    column-gap: 3px;
+  }
+  .toolbar > button,
+  .toolbar > .menu > button {
+    padding-inline: 5px;
+  }
   .recent-date {
     display: none;
   }
@@ -1158,40 +1226,6 @@ button {
     max-width: 115px;
   }
 }
-.window-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 49px;
-  padding: 0 14px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-.window-header .brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 12px 0 0;
-}
-.window-document {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 12px;
-}
-.window-header > button:not(.brand) {
-  font-size: 11px;
-  background: none;
-  border: 0;
-}
-.window-header .settings-button {
-  margin: 0;
-  font-size: 18px !important;
-}
-
 .document-stage {
   position: relative;
   display: flex;
@@ -1207,22 +1241,54 @@ button {
   min-height: 0;
 }
 
-.comments-panel {
-  width: min(330px, 38%);
-  flex: 0 0 auto;
+.side-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
+  flex: 0 1 var(--panel-width);
+  min-width: var(--panel-min);
+  max-width: var(--panel-max);
   min-height: 0;
-  border-left: 1px solid var(--line);
   background: var(--panel);
 }
-.comments-panel-header {
+.side-panel.left {
+  border-right: 1px solid var(--line);
+}
+.side-panel.right {
+  border-left: 1px solid var(--line);
+}
+.panel-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.left > .panel-resize {
+  right: 0;
+}
+.right > .panel-resize {
+  left: 0;
+}
+.panel-resize:hover,
+.panel-resize:active,
+.panel-resize:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+.panel-header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  height: var(--bar-height);
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
+}
+.panel-header h3 {
+  font-size: 12px;
 }
 .comments-tabs {
   display: flex;
@@ -1625,7 +1691,6 @@ button {
     color-scheme: light !important;
   }
 
-  .window-header,
   .warning-banner,
   .error-banner,
   .status-bar,

@@ -8,7 +8,7 @@
 .markdown-scroll {
   flex: 1;
   overflow: auto;
-  min-width: 0;
+  min-width: var(--document-min);
   min-height: 0;
   position: relative;
 }

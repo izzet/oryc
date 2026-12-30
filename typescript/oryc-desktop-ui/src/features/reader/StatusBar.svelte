@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Challenge, DocumentInfo } from '../../lib/types';
   import { documentStatus, type Presentation } from './status';
 
@@ -9,6 +10,7 @@
     renderError,
     onretry,
     onbrowse,
+    tools,
   }: {
     doc: DocumentInfo;
     challenges: Challenge[];
@@ -16,6 +18,8 @@
     renderError: string;
     onretry: () => void;
     onbrowse: () => void;
+    /** The open viewer's readout and tool toggles. */
+    tools?: Snippet;
   } = $props();
   let presentation = $derived(
     documentStatus(doc, challenges, rendering, renderError),
@@ -53,6 +57,10 @@
     >{doc.target.kind === 'remote' ? doc.target.host : 'Local'} · {doc.target
       .path}</span
   >
+  {#if tools}
+    {@render tools()}
+    <span class="separator"></span>
+  {/if}
   <button
     class="document-status"
     class:status-busy={visible.tone === 'busy'}

@@ -281,19 +281,19 @@ button {
 }
 .image-readout {
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 7px 18px;
-  min-height: 28px;
-  padding: 4px 12px;
-  background: var(--panel);
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--text);
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .fullscreen .image-readout {
   position: absolute;
+  padding: 4px 12px;
+  background: var(--panel);
   bottom: 12px;
   left: 12px;
   border: 1px solid var(--line);
@@ -908,11 +908,21 @@ button {
   font-size: 10px;
   color: var(--muted);
 }
+/* One shape for every button in the status bar, so they hover alike. */
 .status-bar button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 22px;
+  min-width: 26px;
+  padding: 0 8px;
   border: 0;
+  border-radius: 5px;
   background: none;
-  padding: 2px 7px;
-  font-size: 16px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .document-path {
   overflow: hidden;
@@ -929,16 +939,6 @@ button {
   padding: 3px 6px;
   border-radius: 3px;
 }
-.status-bar .document-status {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 7px;
-  padding: 2px 5px;
-  font: inherit;
-  white-space: nowrap;
-  color: var(--text);
-}
 .document-status.status-busy .status-indicator,
 .document-status.status-warning .status-indicator {
   background: var(--warning);
@@ -946,8 +946,40 @@ button {
 .document-status.status-error .status-indicator {
   background: var(--error);
 }
-.status-refresh {
-  flex-shrink: 0;
+.status-bar button.status-refresh {
+  font-size: 15px;
+  color: var(--muted);
+}
+.status-bar button.status-refresh:hover {
+  color: var(--text);
+}
+.status-bar .separator {
+  height: 16px;
+}
+.status-bar .image-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.status-bar .image-readout-color {
+  gap: 5px;
+}
+.status-bar button.footer-toggle {
+  color: var(--muted);
+}
+.status-bar button.footer-toggle:hover {
+  color: var(--text);
+}
+.status-bar button.footer-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+.footer-toggle svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .status-details {
   position: fixed;

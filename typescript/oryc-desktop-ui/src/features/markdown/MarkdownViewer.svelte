@@ -1,6 +1,8 @@
 <script lang="ts">
   import AppMenu from '../shell/AppMenu.svelte';
   import Menu from '../shell/Menu.svelte';
+  import FooterToggle from '../shell/FooterToggle.svelte';
+  import { useFooter } from '../shell/footer.svelte';
   import SidePanel from '../shell/SidePanel.svelte';
   import type { Snippet } from 'svelte';
   import { onDestroy, tick, untrack } from 'svelte';
@@ -1220,7 +1222,17 @@
     clearTimeout(exportTimer);
     void save();
   });
+  useFooter(footer);
 </script>
+
+{#snippet footer()}
+  <FooterToggle
+    icon="wide"
+    label="Wide"
+    pressed={wide}
+    onclick={() => void changeWidth(!wide)}
+  />
+{/snippet}
 
 <svelte:window onkeydown={keyboard} />
 <section class="markdown-viewer">

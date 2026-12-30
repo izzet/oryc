@@ -1,8 +1,8 @@
 //! Direct connections to an SSH server inside the test: host keys, the ways to
 //! sign in, and browsing. The resolved settings go into the cache first, so
 //! neither `ssh` nor the user's own files are read.
-use super::*;
 use crate::Challenge;
+use crate::ssh::*;
 use russh::{Channel, ChannelId, MethodSet, server};
 use russh_sftp::protocol::{Attrs, File, Handle, Name, Status, StatusCode};
 

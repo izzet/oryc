@@ -1,5 +1,5 @@
 //! Hermetic SSH/SFTP fixture for remote rebuild and reconnect regressions.
-use super::*;
+use crate::ssh::*;
 use russh::{Channel, ChannelId, server};
 use russh_sftp::protocol::{Attrs, Data, Handle, OpenFlags, Status, StatusCode};
 use std::sync::Mutex;
@@ -202,7 +202,7 @@ pub(crate) async fn connect() -> (Session, Arc<Mutex<FileState>>, tokio::task::J
     (
         Session {
             sftp,
-            transport: super::SessionTransport::Direct(handle),
+            transport: SessionTransport::Direct(handle),
             config,
         },
         state,

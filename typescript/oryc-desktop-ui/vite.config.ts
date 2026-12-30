@@ -22,5 +22,6 @@ export default defineConfig({
   ],
   clearScreen: false,
   server: { host: '127.0.0.1' },
-  build: { target: 'es2022' },
+  build: { target: ['es2020', 'safari15'] },
+  worker: { format: 'es' },
 });

@@ -1,0 +1,149 @@
+use crate::bridge::{
+    ControlMasterState, SshControlOptions, decode_wsl_output, parse_ssh_control_options,
+    parse_stale_control_socket_path, wsl_exec_prefix,
+};
+use anyhow::{Context, Result, bail};
+use std::{
+    collections::HashMap,
+    os::windows::process::CommandExt,
+    process::{Command, Stdio},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+type WslReadyCacheKey = (Option<String>, Option<String>);
+type WslReadyCacheMap = HashMap<WslReadyCacheKey, (Instant, SshControlOptions)>;
+
+const WSL_READY_CACHE_TTL: Duration = Duration::from_secs(30);
+
+fn wsl_ready_cache() -> &'static Mutex<WslReadyCacheMap> {
+    static CACHE: OnceLock<Mutex<WslReadyCacheMap>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(feature = "backend")]
+pub fn configure_hidden_tokio_command(command: &mut tokio::process::Command) {
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+fn ensure_wsl_ssh_ready_internal(
+    distro: Option<&str>,
+    host: Option<&str>,
+) -> Result<SshControlOptions> {
+    let cache_key = (distro.map(str::to_owned), host.map(str::to_owned));
+    if let Some((cached_at, options)) = wsl_ready_cache().lock().unwrap().get(&cache_key)
+        && cached_at.elapsed() < WSL_READY_CACHE_TTL
+    {
+        return Ok(options.clone());
+    }
+
+    let mut command = Command::new("wsl.exe");
+    command.env("WSL_UTF8", "1");
+    command.args(wsl_exec_prefix(distro));
+    command.args([
+        "sh",
+        "-c",
+        "set -e; umask 077; mkdir -p ~/.oryc; if [ ! -d ~/.ssh ]; then mkdir -m 700 ~/.ssh; fi; if ! command -v ssh >/dev/null 2>&1; then echo 'OpenSSH client (ssh) is not installed inside WSL' >&2; exit 1; fi; if [ -n \"$1\" ]; then exec ssh -G \"$1\"; fi",
+        "oryc",
+        host.unwrap_or(""),
+    ]);
+    let output = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("WSL (wsl.exe) is not installed or available on PATH")
+            } else {
+                anyhow::anyhow!("Failed to launch wsl.exe: {error}")
+            }
+        })?;
+    if !output.status.success() {
+        let stderr = decode_wsl_output(&output.stderr);
+        if stderr.is_empty() {
+            bail!(
+                "WSL exited with status {} while preparing ~/.oryc",
+                output.status.code().unwrap_or(1)
+            );
+        }
+        bail!("{stderr}");
+    }
+    let stdout = decode_wsl_output(&output.stdout);
+    let options = parse_ssh_control_options(&stdout);
+    let mut cache = wsl_ready_cache().lock().unwrap();
+    if cache.len() >= 32 {
+        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < WSL_READY_CACHE_TTL);
+        if cache.len() >= 32 {
+            cache.clear();
+        }
+    }
+    cache.insert(cache_key, (Instant::now(), options.clone()));
+    Ok(options)
+}
+
+fn cleanup_wsl_stale_control_socket(distro: Option<&str>, socket_path: &str) -> Result<bool> {
+    let status = Command::new("wsl.exe")
+        .env("WSL_UTF8", "1")
+        .args(wsl_exec_prefix(distro))
+        .args([
+            "sh",
+            "-c",
+            "if [ -S \"$1\" ]; then rm -f -- \"$1\"; exit 0; fi; exit 1",
+            "oryc",
+            socket_path,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .context("Failed to remove stale WSL SSH control socket")?;
+    Ok(status.success())
+}
+
+pub fn check_wsl_control_master(
+    distro: Option<&str>,
+    control: &SshControlOptions,
+    host: &str,
+    cleanup_stale: bool,
+) -> Result<ControlMasterState> {
+    let output = Command::new("wsl.exe")
+        .env("WSL_UTF8", "1")
+        .args(wsl_exec_prefix(distro))
+        .args(["env", "LC_ALL=C", "ssh", "-O", "check"])
+        .args(control.check_args())
+        .arg(host)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .context("Failed to check WSL SSH ControlMaster status")?;
+    if output.status.success() {
+        return Ok(ControlMasterState::Active);
+    }
+    if cleanup_stale {
+        let stderr = decode_wsl_output(&output.stderr);
+        if let Some(socket_path) = parse_stale_control_socket_path(&stderr)
+            && cleanup_wsl_stale_control_socket(distro, &socket_path).unwrap_or(false)
+        {
+            return Ok(ControlMasterState::StaleSocketRemoved(socket_path));
+        }
+    }
+    Ok(ControlMasterState::Inactive)
+}
+
+pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
+    ensure_wsl_ssh_ready_internal(distro, None).map(|_| ())
+}
+
+pub fn ensure_wsl_ssh_ready_for_host(
+    distro: Option<&str>,
+    host: &str,
+) -> Result<SshControlOptions> {
+    ensure_wsl_ssh_ready_internal(distro, Some(host))
+}

@@ -1,38 +1,45 @@
-use anyhow::{Context, Result, bail, ensure};
+mod platform;
+
+use anyhow::Result;
+#[cfg(any(windows, target_os = "macos"))]
+use anyhow::{Context, bail, ensure};
+#[cfg(any(windows, target_os = "macos"))]
 use oryc_core::{DocumentFormat, Target, bridge, comments, control, launch, paths};
-use std::path::PathBuf;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::{
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-fn usage_text() -> &'static str {
-    "Oryc — live previews of PDFs, images, and Markdown\n\n\
-     Usage: oryc open [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
-     \x20      oryc open [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
-     \x20      oryc open\n\
-     \x20      oryc list [--json]  (alias: ls)\n\
-     \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
-     \x20      oryc annotate --id ID --clear\n\
-     \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
-     \x20      oryc focus --id ID\n\
-     \x20      oryc close --id ID\n\
-     \x20      oryc inspect --id ID [--wait [--timeout SECONDS]] [--json]\n\
-     \x20      oryc export (--id ID | LOCAL_FILE | HOST_ALIAS:/absolute/path) [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
-     \x20      oryc export --remote HOST_ALIAS /absolute/path [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
-     \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
-     \x20      oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | reconnect HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)\n\
-     \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
-     \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
-     \x20      oryc --version\n\n\
-     Every file opens in its own window identified by --id or a deterministic hash of its path.\n\
-     Reopening with the same --id or path focuses and updates that window; bare `oryc open` opens Home.\n\
-     --id names an open document. List open documents to see their IDs.\n\
-     --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
-     --root sets the Markdown asset root on the same host.\n\
-     Quote paths containing spaces. SSH credentials are requested in the app."
+fn usage_text() -> String {
+    format!(
+        "Oryc — live previews of PDFs, images, and Markdown\n\n\
+         Usage: oryc open [--id ID] (LOCAL_FILE | HOST_ALIAS:/absolute/path) [--root DIR]\n\
+         \x20      oryc open [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+         \x20      oryc open\n\
+         \x20      oryc list [--json]  (alias: ls)\n\
+         \x20      oryc annotate --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT) [--message TEXT]\n\
+         \x20      oryc annotate --id ID --clear\n\
+         \x20      oryc show --id ID (--rect X,Y,WIDTH,HEIGHT | --page N [--rect X,Y,WIDTH,HEIGHT] | --heading TEXT)\n\
+         \x20      oryc focus --id ID\n\
+         \x20      oryc close --id ID\n\
+         \x20      oryc inspect --id ID [--wait [--timeout SECONDS]] [--json]\n\
+         \x20      oryc export (--id ID | LOCAL_FILE | HOST_ALIAS:/absolute/path) [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
+         \x20      oryc export --remote HOST_ALIAS /absolute/path [-o FILE.pdf] [--root DIR] [--timeout SECONDS]\n\
+         \x20      oryc comment (list | add | reply | resolve | reopen | delete) (--id ID | TARGET) ...\n\
+         \x20      oryc bridge ({})\n\
+         \x20      oryc [--id ID] [LOCAL_FILE | HOST_ALIAS:/absolute/path] [--root DIR]\n\
+         \x20      oryc [--id ID] --remote HOST_ALIAS /absolute/path [--root DIR]\n\
+         \x20      oryc --version\n\n\
+         Every file opens in its own window identified by --id or a deterministic hash of its path.\n\
+         Reopening with the same --id or path focuses and updates that window; bare `oryc open` opens Home.\n\
+         --id names an open document. List open documents to see their IDs.\n\
+         --rect uses image source pixels, or percentages of a PDF page with --page, measured from the top-left.\n\
+         --root sets the Markdown asset root on the same host.\n\
+         Quote paths containing spaces. SSH credentials are requested in the app.",
+        platform::BRIDGE_SUBCOMMANDS_USAGE
+    )
 }
 
 fn is_help_request(args: &[String]) -> bool {
@@ -54,7 +61,7 @@ fn is_help_request(args: &[String]) -> bool {
             ))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if let [action, rest @ ..] = args.as_slice()
@@ -68,7 +75,7 @@ fn run() -> Result<()> {
     execute(&args, &cwd, &mut stdout)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if is_help_request(&args) {
@@ -79,94 +86,15 @@ fn run() -> Result<()> {
         println!("oryc {}", oryc_core::build_version());
         return Ok(());
     }
-    if matches!(args.first().map(String::as_str), Some("bridge")) {
-        bail!("oryc bridge must run on the Windows host displaying Oryc");
-    }
-    if matches!(args.first().map(String::as_str), Some("export")) {
-        bail!("oryc export must run on the Windows host displaying Oryc");
-    }
-    let config = load_bridge_config()?;
-    let cwd = std::env::current_dir()
-        .ok()
-        .map(|path| path.to_string_lossy().into_owned());
-    let response = bridge::send_request(
-        &config,
-        &bridge::BridgeRequest {
-            token: config.token.clone(),
-            args,
-            cwd,
-        },
-    )?;
-    if !response.stdout.is_empty() {
-        print!("{}", response.stdout);
-    }
-    if !response.stderr.is_empty() {
-        eprint!("{}", response.stderr);
-    }
-    if !response.ok {
-        std::process::exit(if response.exit_code == 0 {
-            1
-        } else {
-            response.exit_code
-        });
-    }
-    Ok(())
+    platform::run_remote_client(args)
 }
 
-#[cfg(not(windows))]
-fn load_bridge_config() -> Result<bridge::BridgeConfig> {
-    if let Ok(path) = std::env::var("ORYC_BRIDGE_CONFIG")
-        && !path.is_empty()
-    {
-        let raw = std::fs::read_to_string(&path)
-            .with_context(|| format!("Could not read Oryc bridge config at {path}"))?;
-        return Ok(serde_json::from_str(&raw)?);
-    }
-    if let (Ok(addr), Ok(token)) = (
-        std::env::var("ORYC_BRIDGE_ADDR"),
-        std::env::var("ORYC_BRIDGE_TOKEN"),
-    ) && !addr.is_empty()
-        && !token.is_empty()
-    {
-        return Ok(bridge::BridgeConfig { addr, token });
-    }
-
-    let mut candidates = Vec::new();
-    if let Ok(home_dir) = paths::home_dir() {
-        candidates.push(home_dir.join("bridge.json"));
-    }
-    if let Some(xdg_config_dir) = std::env::var_os("XDG_CONFIG_HOME") {
-        candidates.push(
-            PathBuf::from(xdg_config_dir)
-                .join("oryc")
-                .join("bridge.json"),
-        );
-    }
-    if let Some(home_dir) = dirs::home_dir() {
-        candidates.push(home_dir.join(".config").join("oryc").join("bridge.json"));
-    }
-    if let Some(config_dir) = dirs::config_dir() {
-        candidates.push(config_dir.join("oryc").join("bridge.json"));
-    }
-    for path in &candidates {
-        if path.is_file() {
-            let raw = std::fs::read_to_string(path).with_context(|| {
-                format!("Could not read Oryc bridge config at {}", path.display())
-            })?;
-            return Ok(serde_json::from_str(&raw)?);
-        }
-    }
-    bail!(
-        "No Oryc bridge configured. Start the Oryc Herdr bridge on Windows or set ORYC_BRIDGE_ADDR and ORYC_BRIDGE_TOKEN."
-    );
-}
-
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn bridge_dir() -> Result<PathBuf> {
     Ok(bridge::directory(&paths::runtime_dir()?))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn resolve_bridge_exe() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("ORYC_BRIDGE_PATH") {
         let path = PathBuf::from(path);
@@ -177,10 +105,7 @@ fn resolve_bridge_exe() -> Result<PathBuf> {
         );
         return Ok(path);
     }
-    let sibling = std::env::current_exe()?
-        .parent()
-        .context("Cannot find install directory")?
-        .join("oryc-bridge.exe");
+    let sibling = platform::resolve_sibling_exe(platform::BRIDGE_BINARY)?;
     ensure!(
         sibling.is_file(),
         "Bridge executable not found at {}. Install Oryc or build oryc-bridge.",
@@ -189,13 +114,9 @@ fn resolve_bridge_exe() -> Result<PathBuf> {
     Ok(sibling)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
-    use std::{
-        os::windows::process::CommandExt,
-        time::{Duration, Instant},
-    };
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    use std::time::{Duration, Instant};
 
     if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
         return Ok(endpoint);
@@ -206,8 +127,7 @@ fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    detach_launcher_handles();
-    command.creation_flags(CREATE_NO_WINDOW);
+    platform::configure_detached_command(&mut command);
     let mut child = command
         .spawn()
         .with_context(|| format!("Could not launch {}", exe.display()))?;
@@ -224,7 +144,7 @@ fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
     bail!("Timed out waiting for Oryc bridge daemon to start");
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> {
     if json {
         println!(
@@ -284,100 +204,12 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
     Ok(())
 }
 
-#[cfg(windows)]
-fn parse_bridge_host_args(args: &[String]) -> Result<(String, bridge::HostTransport, bool)> {
-    let mut host: Option<String> = None;
-    let mut use_wsl = false;
-    let mut distro: Option<String> = None;
-    let mut idx = 0;
-    while idx < args.len() {
-        let arg = &args[idx];
-        if arg == "--wsl" {
-            use_wsl = true;
-            if let Some(next) = args.get(idx + 1)
-                && !next.starts_with('-')
-                && host.is_some()
-            {
-                bridge::validate_wsl_distro(next)?;
-                distro = Some(next.clone());
-                idx += 2;
-                continue;
-            }
-        } else if let Some(value) = arg.strip_prefix("--wsl=") {
-            use_wsl = true;
-            if !value.is_empty() {
-                bridge::validate_wsl_distro(value)?;
-                distro = Some(value.to_owned());
-            }
-        } else if arg.starts_with('-') {
-            bail!("Unknown option '{arg}'");
-        } else if host.is_none() {
-            host = Some(arg.clone());
-        } else if use_wsl && distro.is_none() {
-            bridge::validate_wsl_distro(arg)?;
-            distro = Some(arg.clone());
-        } else {
-            bail!("Unexpected argument '{arg}'");
-        }
-        idx += 1;
-    }
-    let host = host.context("Usage: oryc bridge add HOST [--wsl [DISTRO]]")?;
-    oryc_core::launch::validate_host(&host)?;
-    let transport = if use_wsl {
-        bridge::HostTransport::Wsl { distro }
-    } else {
-        bridge::HostTransport::Ssh
-    };
-    Ok((host, transport, use_wsl))
-}
-
-#[cfg(windows)]
-fn authenticate_wsl_host(host: &str, distro: Option<&str>) -> Result<()> {
-    let control = bridge::ensure_wsl_ssh_ready_for_host(distro, host)?;
-
-    match bridge::check_wsl_control_master(distro, &control, host, true)? {
-        bridge::WslControlMasterState::Active => {
-            println!("WSL session for '{host}' is already active.");
-            return Ok(());
-        }
-        bridge::WslControlMasterState::StaleSocketRemoved(path) => {
-            println!("Removed stale WSL SSH control socket ({path}).");
-        }
-        bridge::WslControlMasterState::Inactive => {}
-    }
-
-    println!("Authenticating '{host}' via WSL (enter password/OTP below if prompted)...");
-    let _ = std::io::stdout().flush();
-
-    let mut command = Command::new("wsl.exe");
-    command.env("WSL_UTF8", "1");
-    command.args(bridge::wsl_exec_prefix(distro));
-    command.arg("ssh");
-    command.args(["-M", "-N", "-f", "-o", "ConnectTimeout=10"]);
-    command.args(control.ssh_mux_args(true));
-    command.arg(host);
-    let status = command
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .status()
-        .context("Failed to launch WSL interactive SSH authentication")?;
-    ensure!(
-        status.success(),
-        "SSH authentication for '{host}' failed inside WSL (exit {})",
-        status.code().unwrap_or(1)
-    );
-    ensure!(
-        bridge::check_wsl_control_master(distro, &control, host, false)?
-            == bridge::WslControlMasterState::Active,
-        "SSH authenticated for '{host}', but no active WSL ControlMaster socket is listening (multiplexing may have been disabled)"
-    );
-    Ok(())
-}
-
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn run_bridge(args: &[String]) -> Result<()> {
     let bridge_dir = bridge_dir()?;
+    if let Some(result) = platform::handle_bridge_extra(args, &bridge_dir) {
+        return result;
+    }
     let home_dir = paths::home_dir()?;
     match args {
         [sub] if sub == "start" => {
@@ -449,7 +281,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             } else {
                 println!("Explicit hosts:");
                 for entry in config.hosts {
-                    if entry.transport().is_wsl() {
+                    if entry.transport().is_mux() {
                         println!("  {} [{}]", entry.host(), entry.transport().label());
                     } else {
                         println!("  {}", entry.host());
@@ -458,7 +290,7 @@ fn run_bridge(args: &[String]) -> Result<()> {
             }
         }
         [sub, rest @ ..] if sub == "add" => {
-            let (host, transport, _) = parse_bridge_host_args(rest)?;
+            let (host, transport, _) = platform::parse_bridge_host_args(rest)?;
             let label = transport.label();
             bridge::update_hosts(&home_dir, |config| {
                 config.upsert_host(host.clone(), transport.clone());
@@ -470,33 +302,19 @@ fn run_bridge(args: &[String]) -> Result<()> {
             } else {
                 println!("Added '{host}' ({label}). Run `oryc bridge start` to connect.");
             }
-            if let bridge::HostTransport::Wsl { distro } = &transport
-                && let Err(error) = bridge::ensure_wsl_ssh_ready(distro.as_deref())
-            {
-                eprintln!(
-                    "Warning: {error:#}. Host saved; check WSL and run `oryc bridge reload` once available."
-                );
-            }
+            platform::warn_after_add(&transport);
         }
         [sub, rest @ ..] if sub == "reconnect" => {
-            let (host, parsed_transport, wsl_explicit) =
-                parse_bridge_host_args(rest).map_err(|_| {
-                    anyhow::anyhow!("Usage: oryc bridge reconnect HOST [--wsl [DISTRO]]")
-                })?;
+            let (host, parsed_transport, explicit_mux) = platform::parse_bridge_host_args(rest)?;
             let config = bridge::load_hosts(&home_dir)?;
-            let wsl_distro = if wsl_explicit {
-                Some(parsed_transport.distro().map(str::to_owned))
-            } else if let Some(configured) = config.wsl_distro(&host) {
-                Some(configured.map(str::to_owned))
-            } else if config.entry(&host).is_some() {
-                None
-            } else {
-                bail!(
-                    "Host '{host}' is not configured in Oryc bridge. Add it first with `oryc bridge add {host}` (or `oryc bridge add {host} --wsl`)."
-                );
-            };
-            if let Some(distro) = wsl_distro {
-                authenticate_wsl_host(&host, distro.as_deref())?;
+            let mux_transport = platform::resolve_reconnect_transport(
+                &config,
+                &host,
+                &parsed_transport,
+                explicit_mux,
+            )?;
+            if let Some(transport) = mux_transport {
+                platform::authenticate_mux_host(&host, &transport)?;
             }
             let endpoint = start_bridge_daemon(&bridge_dir)?;
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Reload)?;
@@ -556,13 +374,14 @@ fn run_bridge(args: &[String]) -> Result<()> {
             println!("Herdr machine sync: {mode}.");
         }
         _ => bail!(
-            "Usage: oryc bridge (start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | reconnect HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off)"
+            "Usage: oryc bridge ({})",
+            platform::BRIDGE_SUBCOMMANDS_USAGE
         ),
     }
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq, Eq)]
 enum OpenPlan {
     Blank,
@@ -573,7 +392,7 @@ enum OpenPlan {
     },
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn parse_optional_target(args: &[String], cwd: &Path) -> Result<Option<Target>> {
     match args {
         [] => Ok(None),
@@ -592,7 +411,7 @@ fn parse_optional_target(args: &[String], cwd: &Path) -> Result<Option<Target>> 
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
     if let [action, rest @ ..] = args
         && action == "open"
@@ -645,7 +464,15 @@ fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
+fn resolve_desktop_exe() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("ORYC_DESKTOP_PATH") {
+        return Ok(PathBuf::from(path));
+    }
+    platform::resolve_sibling_exe(platform::DESKTOP_BINARY)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     if is_help_request(args) {
         writeln!(out, "{}", usage_text())?;
@@ -676,26 +503,29 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         _ => {}
     }
     let plan = parse_open_plan(args, cwd)?;
-    let sibling = std::env::current_exe()?
-        .parent()
-        .context("Cannot find install directory")?
-        .join(if cfg!(windows) {
-            "oryc-desktop.exe"
-        } else {
-            "oryc-desktop"
-        });
-    let desktop: PathBuf = std::env::var_os("ORYC_DESKTOP_PATH")
-        .map(PathBuf::from)
-        .unwrap_or(sibling);
+    let directory = control_dir()?;
     let (mut command, pending) = match plan {
         OpenPlan::Document { id, target, root } => {
             let id = id.unwrap_or_else(|| launch::target_id(&target));
-            let directory = control_dir()?;
             if control::list(&directory)?.iter().any(|row| row.id == id) {
                 control::send(&directory, id, control::Action::Open { target, root })?;
                 let _ = out;
                 return Ok(());
             }
+            if platform::try_open_in_running_app(
+                &directory,
+                control::AppAction::OpenWindow {
+                    id: id.clone(),
+                    target: target.clone(),
+                    root: root.clone(),
+                    hidden: false,
+                    e2e_child: std::env::var("ORYC_E2E_CHILD").as_deref() == Ok("1"),
+                },
+            )? {
+                let _ = out;
+                return Ok(());
+            }
+            let desktop = resolve_desktop_exe()?;
             ensure!(
                 desktop.is_file(),
                 "Desktop application not found at {}. Install Oryc or build the desktop app.",
@@ -716,6 +546,11 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
             (command, Some(pending))
         }
         OpenPlan::Blank => {
+            if platform::try_open_in_running_app(&directory, control::AppAction::NewBlankWindow)? {
+                let _ = out;
+                return Ok(());
+            }
+            let desktop = resolve_desktop_exe()?;
             ensure!(
                 desktop.is_file(),
                 "Desktop application not found at {}. Install Oryc or build the desktop app.",
@@ -730,12 +565,7 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    {
-        use std::os::windows::process::CommandExt;
-        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-        detach_launcher_handles();
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    platform::configure_detached_command(&mut command);
     let desktop = command
         .spawn()
         .context("Could not launch the Oryc desktop application")?;
@@ -746,7 +576,7 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq, Eq)]
 enum ExportSource {
     Id(String),
@@ -756,7 +586,7 @@ enum ExportSource {
     },
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq, Eq)]
 struct ExportPlan {
     source: ExportSource,
@@ -764,7 +594,7 @@ struct ExportPlan {
     timeout_seconds: u64,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn default_export_pdf_name(path: &str) -> String {
     let file_name = path
         .rsplit(['/', '\\'])
@@ -783,7 +613,7 @@ fn default_export_pdf_name(path: &str) -> String {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn parse_export_plan(mut args: &[String], cwd: &Path) -> Result<ExportPlan> {
     let mut id: Option<String> = None;
     let mut output: Option<String> = None;
@@ -946,31 +776,20 @@ fn parse_export_plan(mut args: &[String], cwd: &Path) -> Result<ExportPlan> {
     })
 }
 
-#[cfg(windows)]
-fn resolve_desktop_exe() -> Result<PathBuf> {
-    let sibling = std::env::current_exe()?
-        .parent()
-        .context("Cannot find install directory")?
-        .join("oryc-desktop.exe");
-    Ok(std::env::var_os("ORYC_DESKTOP_PATH")
-        .map(PathBuf::from)
-        .unwrap_or(sibling))
-}
-
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 struct CloseWindowOnDrop {
     directory: PathBuf,
     id: String,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Drop for CloseWindowOnDrop {
     fn drop(&mut self) {
         let _ = control::send(&self.directory, self.id.clone(), control::Action::Close);
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     let plan = parse_export_plan(args, cwd)?;
     ensure!(
@@ -1001,38 +820,45 @@ fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
             )?;
         }
         ExportSource::Target { target, root } => {
-            let desktop = resolve_desktop_exe()?;
-            ensure!(
-                desktop.is_file(),
-                "Desktop application not found at {}. Install Oryc or build the desktop app.",
-                desktop.display()
-            );
             let id = control::ephemeral_id("export");
-            let pending = control::begin_open(&directory)?;
-            let request = control::OpenRequest {
-                id: id.clone(),
-                target,
-                root,
-                reply: pending.name()?,
-                hidden: true,
-            };
-            let mut command = Command::new(desktop);
-            command
-                .arg("--agent-open")
-                .arg(serde_json::to_string(&request)?)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            {
-                use std::os::windows::process::CommandExt;
-                use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-                detach_launcher_handles();
-                command.creation_flags(CREATE_NO_WINDOW);
+            let opened_in_running = platform::try_open_in_running_app(
+                &directory,
+                control::AppAction::OpenWindow {
+                    id: id.clone(),
+                    target: target.clone(),
+                    root: root.clone(),
+                    hidden: true,
+                    e2e_child: false,
+                },
+            )?;
+            if !opened_in_running {
+                let desktop = resolve_desktop_exe()?;
+                ensure!(
+                    desktop.is_file(),
+                    "Desktop application not found at {}. Install Oryc or build the desktop app.",
+                    desktop.display()
+                );
+                let pending = control::begin_open(&directory)?;
+                let request = control::OpenRequest {
+                    id: id.clone(),
+                    target,
+                    root,
+                    reply: pending.name()?,
+                    hidden: true,
+                };
+                let mut command = Command::new(desktop);
+                command
+                    .arg("--agent-open")
+                    .arg(serde_json::to_string(&request)?)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                platform::configure_detached_command(&mut command);
+                let child = command
+                    .spawn()
+                    .context("Could not launch the Oryc desktop application")?;
+                pending.wait_for_open(child)?;
             }
-            let child = command
-                .spawn()
-                .context("Could not launch the Oryc desktop application")?;
-            pending.wait_for_open(child)?;
             let _cleanup = CloseWindowOnDrop {
                 directory: directory.clone(),
                 id: id.clone(),
@@ -1051,29 +877,12 @@ fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-fn detach_launcher_handles() {
-    use windows_sys::Win32::{
-        Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation},
-        System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
-    };
-    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // The desktop must not hold the caller's capture pipes open after the CLI exits.
-        unsafe {
-            let handle = GetStdHandle(stream);
-            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
-                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn control_dir() -> Result<PathBuf> {
     Ok(control::directory(&paths::runtime_dir()?))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn list(args: &[String], out: &mut impl Write) -> Result<()> {
     let json = match args {
         [] => false,
@@ -1100,7 +909,7 @@ fn list(args: &[String], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn source(target: &Target) -> String {
     match target {
         Target::Local { path } => path.clone(),
@@ -1108,7 +917,7 @@ fn source(target: &Target) -> String {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn inspect(mut args: &[String], out: &mut impl Write) -> Result<()> {
     let mut id = None;
     let mut json = false;
@@ -1177,7 +986,7 @@ fn inspect(mut args: &[String], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     let mut id = None;
     let mut rect = None;
@@ -1228,7 +1037,7 @@ fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     control::send(&control_dir()?, id, action).map(|_| ())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn anchor(
     page: Option<u32>,
     heading: Option<String>,
@@ -1242,7 +1051,7 @@ fn anchor(
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn rectangle(value: &str) -> Result<control::Rectangle> {
     let coordinates = value
         .split(',')
@@ -1260,7 +1069,7 @@ fn rectangle(value: &str) -> Result<control::Rectangle> {
     })
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn percent_rectangle(value: &str) -> Result<comments::PercentRect> {
     let coordinates = value
         .split(',')
@@ -1280,7 +1089,7 @@ fn percent_rectangle(value: &str) -> Result<comments::PercentRect> {
     Ok(rect)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq)]
 enum CommentSource {
     Id(String),
@@ -1289,7 +1098,7 @@ enum CommentSource {
 
 /// The anchor options given to `comment move`, read once the comment's kind
 /// is known.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default, PartialEq)]
 struct Place {
     rect: Option<String>,
@@ -1299,7 +1108,7 @@ struct Place {
     occurrence: Option<u32>,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq)]
 enum CommentAction {
     List {
@@ -1346,7 +1155,7 @@ enum CommentAction {
     },
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn comment_usage() -> &'static str {
     "Usage: oryc comment list (--id ID | TARGET) [--status open|resolved|all] [--wait [--timeout SECONDS]] [--json]\n\
      \x20      oryc comment add (--id ID | TARGET) (--rect X,Y,W,H | --page N [--rect X,Y,W,H] [--quote TEXT] | --heading TEXT [--quote TEXT] [--occurrence N] | --quote TEXT [--occurrence N]) --message TEXT [--author agent|user] [--json]\n\
@@ -1355,7 +1164,7 @@ fn comment_usage() -> &'static str {
      \x20      oryc comment (resolve | reopen | delete) (--id ID | TARGET) --comment COMMENT_ID [--json]"
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn parse_comment_author(value: &str) -> Result<comments::CommentAuthor> {
     match value {
         "agent" => Ok(comments::CommentAuthor::Agent),
@@ -1364,7 +1173,7 @@ fn parse_comment_author(value: &str) -> Result<comments::CommentAuthor> {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn parse_comment_status_filter(value: &str) -> Result<Option<comments::CommentStatus>> {
     match value {
         "open" => Ok(Some(comments::CommentStatus::Open)),
@@ -1374,7 +1183,7 @@ fn parse_comment_status_filter(value: &str) -> Result<Option<comments::CommentSt
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
     let Some((sub, mut rest)) = args.split_first() else {
         bail!("{}", comment_usage());
@@ -1605,7 +1414,7 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
 }
 
 /// Builds the anchor to move a comment to, of the same kind as the one it has.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn moved_anchor(
     current: &comments::CommentAnchor,
     place: Place,
@@ -1661,7 +1470,7 @@ fn moved_anchor(
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn resolve_comment_target(source: CommentSource) -> Result<Target> {
     match source {
         CommentSource::Target(mut target) => {
@@ -1679,7 +1488,7 @@ fn resolve_comment_target(source: CommentSource) -> Result<Target> {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn notify_comments_changed(target: &Target) {
     let Ok(directory) = control_dir() else {
         return;
@@ -1695,7 +1504,7 @@ fn notify_comments_changed(target: &Target) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn format_anchor(anchor: &comments::CommentAnchor) -> String {
     match anchor {
         comments::CommentAnchor::Image { rect } => {
@@ -1717,7 +1526,7 @@ fn format_anchor(anchor: &comments::CommentAnchor) -> String {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> Result<()> {
     let status = match comment.status {
         comments::CommentStatus::Open => "open",
@@ -1757,7 +1566,7 @@ fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> R
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn print_comments(rows: &[comments::Comment], json: bool, out: &mut impl Write) -> Result<()> {
     if json {
         writeln!(out, "{}", serde_json::to_string(&rows)?)?;
@@ -1771,7 +1580,7 @@ fn print_comments(rows: &[comments::Comment], json: bool, out: &mut impl Write) 
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     if args.is_empty()
         || matches!(args, [flag] if flag == "--help" || flag == "-h")
@@ -1896,7 +1705,7 @@ fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> 
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn window_action(args: &[String], action: control::Action) -> Result<()> {
     let [flag, id] = args else {
         bail!("Expected --id ID");
@@ -1913,7 +1722,7 @@ fn main() {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
 
@@ -1923,7 +1732,11 @@ mod tests {
 
     #[test]
     fn parses_open_routes_and_rejects_legacy_new_window() {
-        let cwd = Path::new("C:/work");
+        let cwd = if cfg!(windows) {
+            Path::new("C:/work")
+        } else {
+            Path::new("/work")
+        };
         assert_eq!(parse_open_plan(&[], cwd).unwrap(), OpenPlan::Blank);
         assert_eq!(
             parse_open_plan(&owned(&["open"]), cwd).unwrap(),
@@ -1934,7 +1747,7 @@ mod tests {
             OpenPlan::Document {
                 id: Some("fig".into()),
                 target: Target::Local {
-                    path: "C:/work\\chart.png".into(),
+                    path: cwd.join("chart.png").to_string_lossy().into_owned(),
                 },
                 root: None,
             }
@@ -2016,7 +1829,11 @@ mod tests {
 
     #[test]
     fn parses_comment_cli_actions() {
-        let cwd = Path::new("C:/work");
+        let cwd = if cfg!(windows) {
+            Path::new("C:/work")
+        } else {
+            Path::new("/work")
+        };
         assert_eq!(
             parse_comment_action(
                 &owned(&["list", "devbox:/out/plot.png", "--status", "open", "--json"]),
@@ -2097,11 +1914,11 @@ mod tests {
     #[test]
     fn parses_bridge_host_and_wsl_flags() {
         assert_eq!(
-            parse_bridge_host_args(&owned(&["devbox"])).unwrap(),
+            platform::parse_bridge_host_args(&owned(&["devbox"])).unwrap(),
             ("devbox".into(), bridge::HostTransport::Ssh, false)
         );
         assert_eq!(
-            parse_bridge_host_args(&owned(&["cluster", "--wsl"])).unwrap(),
+            platform::parse_bridge_host_args(&owned(&["cluster", "--wsl"])).unwrap(),
             (
                 "cluster".into(),
                 bridge::HostTransport::Wsl { distro: None },
@@ -2109,7 +1926,8 @@ mod tests {
             )
         );
         assert_eq!(
-            parse_bridge_host_args(&owned(&["cluster", "--wsl", "Ubuntu-24.04"])).unwrap(),
+            platform::parse_bridge_host_args(&owned(&["cluster", "--wsl", "Ubuntu-24.04"]))
+                .unwrap(),
             (
                 "cluster".into(),
                 bridge::HostTransport::Wsl {
@@ -2119,7 +1937,7 @@ mod tests {
             )
         );
         assert_eq!(
-            parse_bridge_host_args(&owned(&["--wsl=Ubuntu", "cluster"])).unwrap(),
+            platform::parse_bridge_host_args(&owned(&["--wsl=Ubuntu", "cluster"])).unwrap(),
             (
                 "cluster".into(),
                 bridge::HostTransport::Wsl {
@@ -2128,23 +1946,44 @@ mod tests {
                 true
             )
         );
-        assert!(parse_bridge_host_args(&owned(&["cluster", "--wsl", "-bad"])).is_err());
+        assert!(platform::parse_bridge_host_args(&owned(&["cluster", "--wsl", "-bad"])).is_err());
     }
 
-    #[cfg(windows)]
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn parses_bridge_host_and_openssh_flags() {
+        assert_eq!(
+            platform::parse_bridge_host_args(&owned(&["devbox"])).unwrap(),
+            ("devbox".into(), bridge::HostTransport::Ssh, false)
+        );
+        assert_eq!(
+            platform::parse_bridge_host_args(&owned(&["cluster", "--openssh"])).unwrap(),
+            ("cluster".into(), bridge::HostTransport::OpenSsh, true)
+        );
+        assert_eq!(
+            platform::parse_bridge_host_args(&owned(&["--openssh", "cluster"])).unwrap(),
+            ("cluster".into(), bridge::HostTransport::OpenSsh, true)
+        );
+        assert!(platform::parse_bridge_host_args(&owned(&["cluster", "--wsl"])).is_err());
+    }
+
     #[test]
     fn parses_export_plans() {
-        let cwd = Path::new(r"C:\work\docs");
+        let cwd = if cfg!(windows) {
+            Path::new(r"C:\work\docs")
+        } else {
+            Path::new("/work/docs")
+        };
         assert_eq!(
             parse_export_plan(&owned(&["notes.md"]), cwd).unwrap(),
             ExportPlan {
                 source: ExportSource::Target {
                     target: Target::Local {
-                        path: r"C:\work\docs\notes.md".into(),
+                        path: cwd.join("notes.md").to_string_lossy().into_owned(),
                     },
                     root: None,
                 },
-                output: PathBuf::from(r"C:\work\docs\notes.pdf"),
+                output: cwd.join("notes.pdf"),
                 timeout_seconds: 60,
             }
         );
@@ -2156,7 +1995,7 @@ mod tests {
             .unwrap(),
             ExportPlan {
                 source: ExportSource::Id("doc-1".into()),
-                output: PathBuf::from(r"C:\work\docs\out.pdf"),
+                output: cwd.join("out.pdf"),
                 timeout_seconds: 90,
             }
         );
@@ -2183,7 +2022,7 @@ mod tests {
                     },
                     root: Some("/tmp".into()),
                 },
-                output: PathBuf::from(r"C:\work\docs\readme-out.pdf"),
+                output: cwd.join("readme-out.pdf"),
                 timeout_seconds: 60,
             }
         );

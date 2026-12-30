@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { CommentDraft } from '../../lib/comments';
+  import { modShortcut } from '../../lib/platform';
 
   let {
     draft,
@@ -76,7 +77,7 @@
       <p class="comment-error" role="alert">{error}</p>
     {/if}
     <div class="comment-composer-actions">
-      <span class="muted small">Ctrl+Enter to post</span>
+      <span class="muted small">{modShortcut('Enter')} to post</span>
       <button type="button" onclick={oncancel} disabled={submitting}
         >Cancel</button
       >

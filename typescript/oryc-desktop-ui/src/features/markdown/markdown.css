@@ -116,12 +116,12 @@
 .markdown-code {
   border-radius: 6px;
   background: var(--raised);
-  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border: 1px solid var(--line-soft);
   overflow: hidden;
 }
 
 .markdown-code[data-oryc-select-mode='1'] {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  border-color: var(--code-select-line);
 }
 
 .markdown-code-bar {
@@ -130,8 +130,8 @@
   justify-content: space-between;
   gap: 10px;
   padding: 5px 8px 5px 12px;
-  background: color-mix(in srgb, var(--panel) 72%, var(--raised));
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: var(--code-bar);
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .markdown-code-actions {
@@ -162,7 +162,7 @@
 
 .markdown-code button[data-oryc-select][aria-pressed='true'] {
   background: var(--accent-bg);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-color: var(--accent-edge);
   color: var(--text);
 }
 
@@ -260,7 +260,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  background: var(--media-button);
   color: var(--text);
   border: 1px solid var(--line);
   backdrop-filter: blur(4px);

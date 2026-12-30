@@ -1,6 +1,6 @@
-//! Loopback RPC bridge so a remote SSH host can invoke local Windows Oryc
-//! commands over a forwarded port or socket without transferring document bytes
-//! over the control channel.
+//! Loopback RPC bridge so a remote SSH host can invoke local Oryc commands
+//! over a forwarded port or socket without transferring document bytes over
+//! the control channel.
 
 use crate::launch;
 use anyhow::{Context, Result, bail, ensure};
@@ -29,6 +29,7 @@ const CONTROL_PATH_OPT: &str = "ControlPath=~/.oryc/ssh-cm-%C";
 pub enum HostTransport {
     #[default]
     Ssh,
+    OpenSsh,
     Wsl {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         distro: Option<String>,
@@ -40,9 +41,17 @@ impl HostTransport {
         matches!(self, Self::Wsl { .. })
     }
 
+    pub fn is_openssh(&self) -> bool {
+        matches!(self, Self::OpenSsh)
+    }
+
+    pub fn is_mux(&self) -> bool {
+        self.is_wsl() || self.is_openssh()
+    }
+
     pub fn distro(&self) -> Option<&str> {
         match self {
-            Self::Ssh => None,
+            Self::Ssh | Self::OpenSsh => None,
             Self::Wsl { distro } => distro.as_deref(),
         }
     }
@@ -50,6 +59,7 @@ impl HostTransport {
     pub fn label(&self) -> String {
         match self {
             Self::Ssh => "ssh".into(),
+            Self::OpenSsh => "openssh".into(),
             Self::Wsl { distro: None } => "wsl".into(),
             Self::Wsl {
                 distro: Some(distro),
@@ -82,13 +92,13 @@ pub fn wsl_exec_prefix(distro: Option<&str>) -> Vec<String> {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WslControlOptions {
+pub struct SshControlOptions {
     pub has_control_path: bool,
     pub has_control_master: bool,
     pub has_control_persist: bool,
 }
 
-impl WslControlOptions {
+impl SshControlOptions {
     pub fn ssh_mux_args(&self, master_yes: bool) -> Vec<&'static str> {
         let mut args = Vec::new();
         if master_yes {
@@ -122,8 +132,8 @@ impl WslControlOptions {
     }
 }
 
-pub fn parse_wsl_ssh_control_options(ssh_g_stdout: &str) -> WslControlOptions {
-    let mut options = WslControlOptions::default();
+pub fn parse_ssh_control_options(ssh_g_stdout: &str) -> SshControlOptions {
+    let mut options = SshControlOptions::default();
     for line in ssh_g_stdout.lines() {
         let trimmed = line.trim();
         if let Some(value) = trimmed.strip_prefix("controlpath ") {
@@ -192,7 +202,7 @@ impl HostConfig {
     pub fn upsert_host(&mut self, host: String, transport: HostTransport) {
         let entry = match transport {
             HostTransport::Ssh => HostEntry::Name(host.clone()),
-            HostTransport::Wsl { .. } => HostEntry::Configured {
+            HostTransport::OpenSsh | HostTransport::Wsl { .. } => HostEntry::Configured {
                 host: host.clone(),
                 transport,
             },
@@ -217,8 +227,13 @@ impl HostConfig {
     pub fn wsl_distro(&self, host: &str) -> Option<Option<&str>> {
         match self.entry(host)?.transport() {
             HostTransport::Wsl { distro } => Some(distro.as_deref()),
-            HostTransport::Ssh => None,
+            HostTransport::Ssh | HostTransport::OpenSsh => None,
         }
+    }
+
+    pub fn uses_openssh(&self, host: &str) -> bool {
+        self.entry(host)
+            .is_some_and(|entry| entry.transport().is_openssh())
     }
 }
 
@@ -312,93 +327,16 @@ pub fn decode_wsl_output(bytes: &[u8]) -> String {
         .to_owned()
 }
 
-pub fn classify_wsl_unavailable(detail: &str) -> bool {
+pub fn classify_transport_unavailable(detail: &str) -> bool {
     let lower = detail.to_ascii_lowercase();
     lower.contains("wsl_e_")
         || lower.contains("no installed distributions")
         || lower.contains("no distribution with the supplied name")
         || lower.contains("wsl (wsl.exe) is not")
-        || lower.contains("openssh client (ssh) is not installed inside wsl")
+        || lower.contains("openssh client (ssh) is not installed")
         || lower.contains("failed to launch wsl.exe")
         || lower.contains("command not found")
         || lower.contains("ssh: not found")
-}
-
-#[cfg(windows)]
-type WslReadyCacheKey = (Option<String>, Option<String>);
-#[cfg(windows)]
-type WslReadyCacheMap =
-    std::collections::HashMap<WslReadyCacheKey, (std::time::Instant, WslControlOptions)>;
-
-#[cfg(windows)]
-fn wsl_ready_cache() -> &'static std::sync::Mutex<WslReadyCacheMap> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<WslReadyCacheMap>> =
-        std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
-}
-
-#[cfg(windows)]
-const WSL_READY_CACHE_TTL: Duration = Duration::from_secs(30);
-
-#[cfg(windows)]
-fn ensure_wsl_ssh_ready_internal(
-    distro: Option<&str>,
-    host: Option<&str>,
-) -> Result<WslControlOptions> {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    let cache_key = (distro.map(str::to_owned), host.map(str::to_owned));
-    if let Some((cached_at, options)) = wsl_ready_cache().lock().unwrap().get(&cache_key)
-        && cached_at.elapsed() < WSL_READY_CACHE_TTL
-    {
-        return Ok(options.clone());
-    }
-
-    let mut command = Command::new("wsl.exe");
-    command.env("WSL_UTF8", "1");
-    command.args(wsl_exec_prefix(distro));
-    command.args([
-        "sh",
-        "-c",
-        "set -e; umask 077; mkdir -p ~/.oryc; if [ ! -d ~/.ssh ]; then mkdir -m 700 ~/.ssh; fi; if ! command -v ssh >/dev/null 2>&1; then echo 'OpenSSH client (ssh) is not installed inside WSL' >&2; exit 1; fi; if [ -n \"$1\" ]; then exec ssh -G \"$1\"; fi",
-        "oryc",
-        host.unwrap_or(""),
-    ]);
-    let output = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(0x08000000)
-        .output()
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                anyhow::anyhow!("WSL (wsl.exe) is not installed or available on PATH")
-            } else {
-                anyhow::anyhow!("Failed to launch wsl.exe: {error}")
-            }
-        })?;
-    if !output.status.success() {
-        let stderr = decode_wsl_output(&output.stderr);
-        if stderr.is_empty() {
-            bail!(
-                "WSL exited with status {} while preparing ~/.oryc",
-                output.status.code().unwrap_or(1)
-            );
-        }
-        bail!("{stderr}");
-    }
-    let stdout = decode_wsl_output(&output.stdout);
-    let options = parse_wsl_ssh_control_options(&stdout);
-    let mut cache = wsl_ready_cache().lock().unwrap();
-    if cache.len() >= 32 {
-        cache.retain(|_, (cached_at, _)| cached_at.elapsed() < WSL_READY_CACHE_TTL);
-        if cache.len() >= 32 {
-            cache.clear();
-        }
-    }
-    cache.insert(cache_key, (std::time::Instant::now(), options.clone()));
-    Ok(options)
 }
 
 pub fn parse_stale_control_socket_path(stderr: &str) -> Option<String> {
@@ -420,87 +358,24 @@ pub fn parse_stale_control_socket_path(stderr: &str) -> Option<String> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WslControlMasterState {
+pub enum ControlMasterState {
     Active,
     Inactive,
     StaleSocketRemoved(String),
 }
 
 #[cfg(windows)]
-fn cleanup_wsl_stale_control_socket(distro: Option<&str>, socket_path: &str) -> Result<bool> {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
+pub use crate::platform::{
+    check_wsl_control_master, ensure_wsl_ssh_ready, ensure_wsl_ssh_ready_for_host,
+};
 
-    let status = Command::new("wsl.exe")
-        .env("WSL_UTF8", "1")
-        .args(wsl_exec_prefix(distro))
-        .args([
-            "sh",
-            "-c",
-            "if [ -S \"$1\" ]; then rm -f -- \"$1\"; exit 0; fi; exit 1",
-            "oryc",
-            socket_path,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(0x08000000)
-        .status()
-        .context("Failed to remove stale WSL SSH control socket")?;
-    Ok(status.success())
-}
-
-#[cfg(windows)]
-pub fn check_wsl_control_master(
-    distro: Option<&str>,
-    control: &WslControlOptions,
-    host: &str,
-    cleanup_stale: bool,
-) -> Result<WslControlMasterState> {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    let output = Command::new("wsl.exe")
-        .env("WSL_UTF8", "1")
-        .args(wsl_exec_prefix(distro))
-        .args(["env", "LC_ALL=C", "ssh", "-O", "check"])
-        .args(control.check_args())
-        .arg(host)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(0x08000000)
-        .output()
-        .context("Failed to check WSL SSH ControlMaster status")?;
-    if output.status.success() {
-        return Ok(WslControlMasterState::Active);
-    }
-    if cleanup_stale {
-        let stderr = decode_wsl_output(&output.stderr);
-        if let Some(socket_path) = parse_stale_control_socket_path(&stderr)
-            && cleanup_wsl_stale_control_socket(distro, &socket_path).unwrap_or(false)
-        {
-            return Ok(WslControlMasterState::StaleSocketRemoved(socket_path));
-        }
-    }
-    Ok(WslControlMasterState::Inactive)
-}
-
-#[cfg(windows)]
-pub fn ensure_wsl_ssh_ready(distro: Option<&str>) -> Result<()> {
-    ensure_wsl_ssh_ready_internal(distro, None).map(|_| ())
-}
-
-#[cfg(windows)]
-pub fn ensure_wsl_ssh_ready_for_host(
-    distro: Option<&str>,
-    host: &str,
-) -> Result<WslControlOptions> {
-    ensure_wsl_ssh_ready_internal(distro, Some(host))
-}
+#[cfg(target_os = "macos")]
+pub use crate::platform::{
+    check_openssh_control_master, ensure_openssh_ready, ensure_openssh_ready_for_host,
+};
 
 pub fn classify_ssh_failure(stderr: &str) -> SshFailureKind {
-    if classify_wsl_unavailable(stderr) {
+    if classify_transport_unavailable(stderr) {
         return SshFailureKind::Unavailable;
     }
     let lower = stderr.to_ascii_lowercase();
@@ -1125,6 +1000,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = update_hosts(dir.path(), |hosts| {
             hosts.upsert_host("devbox".into(), HostTransport::Ssh);
+            hosts.upsert_host("hpc".into(), HostTransport::OpenSsh);
             hosts.upsert_host(
                 "cluster".into(),
                 HostTransport::Wsl {
@@ -1135,9 +1011,13 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(cfg.hosts.len(), 2);
+        assert_eq!(cfg.hosts.len(), 3);
         assert_eq!(cfg.wsl_distro("devbox"), None);
+        assert!(!cfg.uses_openssh("devbox"));
+        assert!(cfg.uses_openssh("hpc"));
+        assert_eq!(cfg.wsl_distro("hpc"), None);
         assert_eq!(cfg.wsl_distro("cluster"), Some(Some("Ubuntu")));
+        assert!(!cfg.uses_openssh("cluster"));
         assert!(!cfg.include_herdr_machines);
         assert_eq!(load_hosts(dir.path()).unwrap(), cfg);
 
@@ -1185,12 +1065,12 @@ mod tests {
         assert!(validate_wsl_distro("-Ubuntu").is_err());
         assert!(validate_wsl_distro("").is_err());
 
-        let existing = parse_wsl_ssh_control_options(
+        let existing = parse_ssh_control_options(
             "hostname cluster.example.edu\ncontrolmaster auto\ncontrolpath /home/user/.ssh/cm-123\ncontrolpersist 28800\n",
         );
         assert_eq!(
             existing,
-            WslControlOptions {
+            SshControlOptions {
                 has_control_path: true,
                 has_control_master: true,
                 has_control_persist: true,
@@ -1222,10 +1102,9 @@ mod tests {
             ]
         );
 
-        let unconfigured = parse_wsl_ssh_control_options(
-            "controlmaster false\ncontrolpath none\ncontrolpersist no\n",
-        );
-        assert_eq!(unconfigured, WslControlOptions::default());
+        let unconfigured =
+            parse_ssh_control_options("controlmaster false\ncontrolpath none\ncontrolpersist no\n");
+        assert_eq!(unconfigured, SshControlOptions::default());
         assert_eq!(
             unconfigured.check_args(),
             vec!["-o", "ControlPath=~/.oryc/ssh-cm-%C"]

@@ -7,6 +7,8 @@ export interface Plan {
   remote_dir: string | null;
   child: boolean;
   process_id: number;
+  window_label: string;
+  single_process_windows: boolean;
   fixture_port: number | null;
   fingerprint: string | null;
 }
@@ -177,7 +179,7 @@ export async function verify(plan: Plan) {
       'Continuous pages fill the reading width with a small gap and no borders or shadows',
     );
     const outlineToggle = document.querySelector<HTMLButtonElement>(
-      'button[title="Document outline (Ctrl+B)"]',
+      'button[title^="Document outline ("]',
     )!;
     const fullWidth = firstPage.getBoundingClientRect().width;
     outlineToggle.click();
@@ -223,8 +225,55 @@ export async function verify(plan: Plan) {
       'Ctrl+B closed PDF outline',
     );
     check(true, 'Ctrl+B toggles the PDF outline sidebar');
+    await progress('Checking menus');
+    {
+      // Measured from layout: matches(':popover-open') can say closed while the
+      // element is still on screen when the web view has no popover support.
+      const shown = (element: Element) => element.getClientRects().length > 0;
+      const popovers = () =>
+        Array.from(document.querySelectorAll<HTMLElement>('[popover]'));
+      check(
+        popovers().length > 1 && !popovers().some(shown),
+        'Menus and status details stay hidden until opened',
+      );
+      const triggers = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.menu-trigger'),
+      );
+      for (const trigger of triggers) {
+        const list = document.getElementById(
+          trigger.getAttribute('popovertarget')!,
+        )!;
+        trigger.click();
+        await until(() => shown(list), 'menu opened');
+        const bounds = list.getBoundingClientRect();
+        const anchor = trigger.getBoundingClientRect();
+        check(
+          popovers().filter(shown).length === 1 &&
+            getComputedStyle(list).display === 'grid' &&
+            Math.abs(bounds.top - anchor.bottom - 4) < 1 &&
+            Math.min(
+              Math.abs(bounds.left - anchor.left),
+              Math.abs(bounds.right - anchor.right),
+            ) < 1 &&
+            list.contains(
+              document.elementFromPoint(
+                bounds.left + bounds.width / 2,
+                bounds.top + bounds.height / 2,
+              ),
+            ),
+          'A menu opens alone, under its button and above the document',
+        );
+      }
+      const last = triggers.at(-1)!;
+      last.click();
+      await until(
+        () => !popovers().some(shown),
+        'menu closed by its own button',
+      );
+      check(true, 'Clicking an open menu button closes the menu');
+    }
     const pdfPrintButton = document.querySelector<HTMLButtonElement>(
-      '.reader .toolbar button[title="Print document (Ctrl+P)"]',
+      '.reader .toolbar button[title^="Print document ("]',
     );
     check(
       Boolean(pdfPrintButton && !pdfPrintButton.disabled),
@@ -801,14 +850,24 @@ export async function verify(plan: Plan) {
     );
     await progress('Checking CLI New window launch');
     await invoke('test_step', { action: 'launch', report: null });
-    let child: { passed: boolean; process_id: number } | null = null;
+    let child: {
+      passed: boolean;
+      process_id: number;
+      window_label?: string;
+    } | null = null;
     await until(async () => {
       child = await invoke('test_child_report');
       return !!child;
     }, 'second process report');
     check(
-      !!child!.passed && child!.process_id !== plan.process_id,
-      'New window launch opened a separate desktop process and window',
+      !!child!.passed &&
+        (plan.single_process_windows
+          ? child!.process_id === plan.process_id &&
+            child!.window_label !== plan.window_label
+          : child!.process_id !== plan.process_id),
+      plan.single_process_windows
+        ? 'New window launch opened an isolated window in the running desktop process'
+        : 'New window launch opened a separate desktop process and window',
     );
     check(
       (await state()).document?.id === id,
@@ -928,6 +987,14 @@ export async function verify(plan: Plan) {
         document.querySelector('.pdf-comment-badge')?.textContent?.trim() ===
           'c1',
       'PDF box comment highlight created quietly',
+    );
+    check(
+      getComputedStyle(
+        document.querySelector(
+          '.pdf-scroller:not(.staged) .page[data-page-number="1"] .pdf-comment-highlight',
+        )!,
+      ).backgroundColor !== 'rgba(0, 0, 0, 0)',
+      'PDF comment highlight has a visible fill',
     );
     check(
       !document.querySelector('.comments-panel'),
@@ -1747,7 +1814,7 @@ export async function verify(plan: Plan) {
       'Fit width fills the viewport',
     );
     const imagePrintButton = document.querySelector<HTMLButtonElement>(
-      '.image-toolbar button[title="Print image (Ctrl+P)"]',
+      '.image-toolbar button[title^="Print image ("]',
     );
     check(
       Boolean(imagePrintButton && !imagePrintButton.disabled),
@@ -2329,10 +2396,15 @@ export async function verify(plan: Plan) {
       preview()!.dispatchEvent(
         new PointerEvent('pointerup', { bubbles: true }),
       );
+      const supportsHighlights =
+        typeof CSS !== 'undefined' &&
+        'highlights' in CSS &&
+        typeof Highlight !== 'undefined';
       await until(
         () =>
           selectButton.textContent?.trim() === 'Select (2)' &&
-          CSS.highlights.get('oryc-code-match')?.size === 1,
+          (!supportsHighlights ||
+            CSS.highlights.get('oryc-code-match')?.size === 1),
         'Code block Select mode highlighted whole-word repeat without matching resultCount',
       );
       await wait(80);
@@ -2348,7 +2420,7 @@ export async function verify(plan: Plan) {
         () =>
           selectButton.getAttribute('aria-pressed') === 'false' &&
           selectButton.textContent?.trim() === 'Select' &&
-          !CSS.highlights.has('oryc-code-match') &&
+          (!supportsHighlights || !CSS.highlights.has('oryc-code-match')) &&
           window.getSelection()?.isCollapsed !== false,
         'Toggling Select off cleared the selection and highlights',
       );
@@ -2366,7 +2438,10 @@ export async function verify(plan: Plan) {
       sel?.addRange(tokenRange);
       document.dispatchEvent(new Event('selectionchange'));
       await until(
-        () => CSS.highlights.get('oryc-code-match')?.size === 1,
+        () =>
+          selectButton.textContent?.trim() === 'Select (2)' &&
+          (!supportsHighlights ||
+            CSS.highlights.get('oryc-code-match')?.size === 1),
         'Highlighted repeat before Escape',
       );
       window.dispatchEvent(
@@ -2380,7 +2455,7 @@ export async function verify(plan: Plan) {
         () =>
           selectButton.getAttribute('aria-pressed') === 'false' &&
           selectButton.textContent?.trim() === 'Select' &&
-          !CSS.highlights.has('oryc-code-match') &&
+          (!supportsHighlights || !CSS.highlights.has('oryc-code-match')) &&
           window.getSelection()?.isCollapsed !== false,
         'Escape exited code block Select mode and cleared selection and highlights',
       );
@@ -2429,7 +2504,7 @@ export async function verify(plan: Plan) {
     );
     document
       .querySelector<HTMLButtonElement>(
-        '.markdown-lightbox button[title="Toggle fullscreen (F11)"]',
+        '.markdown-lightbox button[title^="Toggle fullscreen ("]',
       )!
       .click();
     await until(
@@ -2593,7 +2668,7 @@ export async function verify(plan: Plan) {
       'Markdown zoom works via toolbar buttons, Ctrl+/-, Ctrl+0, and Ctrl+wheel, and persists per document',
     );
     const mdOutlineButton = document.querySelector<HTMLButtonElement>(
-      '.markdown-viewer .toolbar button[title="Document outline (Ctrl+B)"]',
+      '.markdown-viewer .toolbar button[title^="Document outline ("]',
     )!;
     mdOutlineButton.click();
     await until(

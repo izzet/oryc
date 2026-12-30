@@ -1,4 +1,4 @@
-use crate::Service;
+use crate::WindowRegistry;
 use oryc_core::{Target, launch};
 use sha2::{Digest, Sha256};
 use std::{
@@ -115,8 +115,10 @@ pub fn refresh(app: &AppHandle) {
     };
     let Ok(hwnd) = window.hwnd() else { return };
     let next = match app
-        .state::<Service>()
-        .current_document()
+        .state::<WindowRegistry>()
+        .get(crate::MAIN_WINDOW)
+        .ok()
+        .and_then(|session| session.service.current_document())
         .map(|doc| doc.target)
     {
         Some(Target::Local { path }) => Some(key(&path)),

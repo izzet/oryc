@@ -15,6 +15,7 @@
   import { provideFooter } from './features/shell/footer.svelte';
   import Connection from './features/connection/Connection.svelte';
   import Authentication from './features/connection/Authentication.svelte';
+  import { modBadge } from './lib/platform';
   import type { State, Target, Settings } from './lib/types';
 
   function recentIcon(name: string) {
@@ -220,6 +221,31 @@
     try {
       unlisten.push(await listen('state-changed', () => void refresh()));
       unlisten.push(
+        await listen<string>('menu-action', ({ payload }) => {
+          switch (payload) {
+            case 'open-file':
+              void local();
+              break;
+            case 'open-remote':
+              showConnection();
+              break;
+            case 'preferences':
+              openSettings();
+              break;
+            case 'close-document':
+              if (document) void home();
+              else void getCurrentWindow().close();
+              break;
+            case 'print':
+              reader?.print();
+              break;
+            case 'export-pdf':
+              reader?.exportPdf();
+              break;
+          }
+        }),
+      );
+      unlisten.push(
         await getCurrentWindow().onCloseRequested(async (event) => {
           if (closing) return;
           event.preventDefault();
@@ -265,11 +291,22 @@
     unlisten.forEach((fn) => fn());
   });
   function keyboard(event: KeyboardEvent) {
-    if (event.ctrlKey && event.key === 'o') {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'o'
+    ) {
       event.preventDefault();
       void local();
     }
-    if (event.ctrlKey && event.key === 'w' && document) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'w' &&
+      document
+    ) {
       event.preventDefault();
       void home();
     }
@@ -355,7 +392,7 @@
             ><strong>Open file</strong><span
               >Choose a PDF, image, or Markdown file</span
             ></span
-          ><kbd>Ctrl O</kbd></button
+          ><kbd>{modBadge('O')}</kbd></button
         >
         <button class="open-card" onclick={showConnection}
           ><svg

@@ -3116,6 +3116,10 @@ name = "oryc-desktop"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "oryc-core",
  "serde",
  "serde_json",
@@ -3126,6 +3130,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tokio",
+ "uuid",
  "webview2-com",
  "windows",
 ]

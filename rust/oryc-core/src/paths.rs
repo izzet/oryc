@@ -48,7 +48,7 @@ pub fn home_dir() -> Result<PathBuf> {
     resolve_home_dir(dirs::home_dir().as_deref(), test_data_dir.as_deref())
 }
 
-/// Returns `%LOCALAPPDATA%\Oryc\runtime` (or local data equivalent) for caches, IPC locks, and daemon runtime state.
+/// Returns `%LOCALAPPDATA%\Oryc\runtime` on Windows, `~/Library/Application Support/Oryc/runtime` on macOS, or the local data equivalent for caches, IPC locks, and daemon runtime state.
 pub fn runtime_dir() -> Result<PathBuf> {
     let test_data_dir = test_data_dir();
     resolve_runtime_dir(dirs::data_local_dir().as_deref(), test_data_dir.as_deref())

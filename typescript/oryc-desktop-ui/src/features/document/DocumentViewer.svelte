@@ -80,6 +80,14 @@
     else if (doc.format === 'markdown') await markdown?.save();
     else await image?.save();
   }
+  export function print() {
+    if (doc.format === 'pdf') pdf?.print();
+    else if (doc.format === 'markdown') markdown?.print();
+    else image?.print();
+  }
+  export function exportPdf() {
+    if (doc.format === 'markdown') markdown?.exportPdf();
+  }
   async function dismissAnnotation(id: string, token: string) {
     try {
       await invoke('dismiss_annotation', { id, token });
@@ -120,7 +128,7 @@
       !event.ctrlKey &&
       !event.metaKey &&
       !event.shiftKey &&
-      event.key.toLowerCase() === 'c'
+      (event.code === 'KeyC' || event.key.toLowerCase() === 'c')
     ) {
       event.preventDefault();
       commentsOpen = !commentsOpen;

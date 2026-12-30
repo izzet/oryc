@@ -10,6 +10,13 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import {
+    altShortcut,
+    modBadge,
+    modShiftBadge,
+    modShiftShortcut,
+    modShortcut,
+  } from '../../lib/platform';
+  import {
     commentAnchorSummary,
     commentDraftPreview,
     type CommentDraft,
@@ -689,7 +696,6 @@
           }
           clearLoading.get(index)?.();
           clearLoading.delete(index);
-          image.loading = 'lazy';
           image.decoding = 'async';
           image.src = url;
           attachExpandControl(image, key, original, false);
@@ -1034,13 +1040,17 @@
   $effect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
+    let inFlightToken = '';
     void listen<string>('prepare-export-pdf', (event) => {
+      const token = event.payload;
+      if (inFlightToken === token) return;
+      inFlightToken = token;
       void (async () => {
         try {
           await prepareForPrint();
         } finally {
           await invoke('finish_prepare_export', {
-            token: event.payload,
+            token,
           }).catch(() => {});
         }
       })();
@@ -1061,7 +1071,11 @@
     window.print();
   }
 
-  async function exportPdf() {
+  export function print() {
+    if (display) void printDocument();
+  }
+
+  export async function exportPdf() {
     if (!display || exportingPdf) return;
     exportingPdf = true;
     try {
@@ -1254,13 +1268,14 @@
       class:pressed={showOutline}
       aria-pressed={showOutline}
       onclick={() => (showOutline = !showOutline)}
-      title="Document outline (Ctrl+B)">☷ <span>Outline</span></button
+      title={`Document outline (${modShortcut('B')})`}
+      >☷ <span>Outline</span></button
     >
     <button
       class:pressed={showFind}
       aria-pressed={showFind}
       onclick={() => (showFind ? closeFind() : void openFind())}
-      title="Find (Ctrl+F)">⌕ <span>Find</span></button
+      title={`Find (${modShortcut('F')})`}>⌕ <span>Find</span></button
     >
     <div class="separator"></div>
     <button
@@ -1276,7 +1291,7 @@
     <div class="separator"></div>
     <button
       disabled={!display || zoom <= minZoom}
-      title="Zoom out (Ctrl+-)"
+      title={`Zoom out (${modShortcut('-')})`}
       aria-label="Zoom out"
       onclick={() => void changeZoom(zoom - zoomStep)}>−</button
     >
@@ -1285,13 +1300,13 @@
       <button
         type="button"
         disabled={!display}
-        data-key="Ctrl 0"
+        data-key={modBadge('0')}
         onclick={() => void changeZoom(1)}>Actual size</button
       >
     </Menu>
     <button
       disabled={!display || zoom >= maxZoom}
-      title="Zoom in (Ctrl++)"
+      title={`Zoom in (${modShortcut('+')})`}
       aria-label="Zoom in"
       onclick={() => void changeZoom(zoom + zoomStep)}>+</button
     >
@@ -1317,16 +1332,16 @@
       <button
         type="button"
         disabled={!display || exportingPdf}
-        title="Export rendered document to PDF (Ctrl+Shift+P)"
-        data-key="Ctrl Shift P"
+        title={`Export rendered document to PDF (${modShiftShortcut('P')})`}
+        data-key={modShiftBadge('P')}
         onclick={() => void exportPdf()}
         >{exportingPdf ? 'Exporting…' : 'Export PDF'}</button
       >
       <button
         type="button"
         disabled={!display}
-        title="Print document (Ctrl+P)"
-        data-key="Ctrl P"
+        title={`Print document (${modShortcut('P')})`}
+        data-key={modBadge('P')}
         onclick={() => void printDocument()}>Print</button
       >
     </Menu>
@@ -1348,7 +1363,7 @@
     <button
       class:pressed={commentsOpen}
       aria-pressed={commentsOpen}
-      title="Comments (Alt+C)"
+      title={`Comments (${altShortcut('C')})`}
       onclick={ontogglecomments}
       >{openCommentsCount
         ? `Comments (${openCommentsCount})`

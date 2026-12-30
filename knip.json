@@ -8,7 +8,7 @@
     ".": {
       "entry": ["tools/*.mjs"],
       "ignoreDependencies": ["@tauri-apps/cli", "pdfjs-dist"],
-      "ignoreBinaries": ["rustc"]
+      "ignoreBinaries": ["hdiutil", "rustc"]
     }
   }
 }

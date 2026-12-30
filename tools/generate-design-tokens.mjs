@@ -29,8 +29,7 @@ function color(value, alpha) {
   }
   const literal = alias ? tokens.palette[alias].$value : value;
   if (alpha === undefined) return literal;
-  const channels = literal.match(/[0-9a-f]{2}/gi).map((h) => parseInt(h, 16));
-  return `rgb(${channels.join(' ')} / ${alpha})`;
+  return `rgb(${channels(literal).join(' ')} / ${alpha})`;
 }
 
 // A token may take another's color, with its own $alpha, as "{app.name}". It
@@ -40,7 +39,19 @@ function derive(token) {
   if (!name) return token;
   const base = tokens.app[name];
   if (!base) throw new Error(`design-tokens.jsonc has no app color "${name}"`);
-  return { ...base, $alpha: token.$alpha };
+  return { ...base, $alpha: token.$alpha, $over: token.$over };
+}
+
+const channels = (hex) =>
+  hex.match(/[0-9a-f]{2}/gi).map((channel) => parseInt(channel, 16));
+
+// The solid color that `value` at `alpha` makes when laid over `under`.
+function blend(value, alpha, under) {
+  const below = channels(color(under));
+  return `#${channels(color(value))
+    .map((channel, i) => Math.round(channel * alpha + below[i] * (1 - alpha)))
+    .map((channel) => channel.toString(16).padStart(2, '0'))
+    .join('')}`;
 }
 
 const entries = (group) =>
@@ -53,7 +64,12 @@ const entries = (group) =>
 function block(selector, group, pick, extra = []) {
   const declarations = entries(group).flatMap(([name, token]) => {
     const value = pick(token);
-    return value ? [`--${name}: ${color(value, token.$alpha)};`] : [];
+    if (!value) return [];
+    const under = token.$over && pick(derive({ $value: token.$over }));
+    const result = under
+      ? blend(value, token.$alpha, under)
+      : color(value, token.$alpha);
+    return [`--${name}: ${result};`];
   });
   const body = [...extra, ...declarations].map((line) => `  ${line}`);
   return [`${selector} {`, ...body, '}'].join('\n');
@@ -193,6 +209,12 @@ for (const found of globSync('typescript/*/src/**/*.{css,svelte,astro}')) {
   }
   css = css.replace(/\/\*[\s\S]*?\*\/|@page[^{]*\{[^}]*\}/g, '');
   for (const [, value] of css.matchAll(/[\w-]+\s*:([^;{}]*)(?=[;}])/g)) {
+    // Web views on macOS 12 lack color-mix(), and drop the whole declaration.
+    if (value.includes('color-mix(')) {
+      problems.push(
+        `${path}: "${value.trim()}" mixes colors; add a tint to design-tokens.jsonc`,
+      );
+    }
     if (ownColor.test(value)) {
       problems.push(
         `${path}: "${value.trim()}" types a color; add it to design-tokens.jsonc`,

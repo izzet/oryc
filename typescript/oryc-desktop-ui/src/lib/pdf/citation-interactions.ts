@@ -1,5 +1,8 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { EventBus, PDFLinkService } from 'pdfjs-dist/web/pdf_viewer.mjs';
+import type {
+  EventBus,
+  PDFLinkService,
+} from 'pdfjs-dist/legacy/web/pdf_viewer.mjs';
 import { CitationResolver } from './citations';
 import type { Citation, CitationPreview } from './citations';
 

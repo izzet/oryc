@@ -32,7 +32,8 @@ the prompts and keeps the session.
 The bridge lets a remote host open files in the Oryc on your desktop.
 
 **When it runs.** The installer adds the bridge to the programs that start when
-you sign in, and starts it. It connects only to hosts you add with
+you sign in, and starts it. The Microsoft Store version starts it at sign-in once you
+have opened Oryc, or when a command needs it. It connects only to hosts you add with
 `oryc bridge add HOST` and, if [Herdr](https://herdr.dev) is installed, to the
 machines enabled in Herdr. Turn the Herdr part off with
 `oryc bridge herdr-sync off`. `oryc bridge status` shows every host.

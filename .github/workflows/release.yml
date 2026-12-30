@@ -57,7 +57,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build Windows NSIS installer
         run: pnpm package
-      - name: Upload the installer, portable zip and checksums
+      # The Store signs this one itself; it is uploaded to Partner Center by hand.
+      - name: Build the Microsoft Store package
+        run: pnpm package:msix
+      - name: Upload the installer, portable zip, Store package and checksums
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,7 +83,8 @@ jobs:
             'target/release/oryc-bridge.exe'
             'LICENSE'
           )
-          $assets = foreach ($file in $installer, $portable) {
+          $store = 'target/release/Oryc-windows-x64.msix'
+          $assets = foreach ($file in $installer, $portable, $store) {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
             "$hash  $(Split-Path -Leaf $file)`n" | Set-Content -Path "$file.sha256" -Encoding ascii -NoNewline
             $file

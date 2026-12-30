@@ -102,6 +102,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build both production executables
         run: pnpm build
+      - name: Pack the Microsoft Store package
+        run: pnpm package:msix --debug
       - name: Clippy (including test hooks)
         run: pnpm rust:lint
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10

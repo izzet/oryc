@@ -1,0 +1,32 @@
+---
+import { getEntry } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import { repository, resolveLinks } from '../guides';
+
+// Its own address, not under docs: the Microsoft Store listing links here.
+const entry = await getEntry('docs', 'privacy');
+if (!entry?.rendered) throw new Error('Missing privacy policy');
+---
+
+<Base
+  title="Privacy policy | Oryc"
+  description="What Oryc reads, connects to and stores. The developer receives none of your data."
+>
+  <div class="sheet">
+    <div class="wrap">
+      <article class="policy">
+        <Fragment set:html={resolveLinks(entry.rendered.html)} />
+        <p class="edit">
+          <a href={`${repository}/edit/main/docs/privacy.md`}>Suggest a change to this page</a>
+        </p>
+      </article>
+    </div>
+  </div>
+</Base>
+
+<style>
+  .policy {
+    max-width: 46rem;
+    margin-inline: auto;
+  }
+</style>

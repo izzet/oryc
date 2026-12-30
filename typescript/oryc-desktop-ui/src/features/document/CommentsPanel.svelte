@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SidePanel from '../shell/SidePanel.svelte';
   import { untrack } from 'svelte';
   import type { Comment, CommentStatus } from '../../lib/types';
   import {
@@ -91,34 +92,35 @@
   }
 </script>
 
-<aside class="comments-panel" aria-label="Comments">
-  <div class="comments-panel-header">
-    <div class="comments-tabs" role="tablist" aria-label="Comment filter">
-      <button
-        role="tab"
-        aria-selected={tab === 'open'}
-        class:pressed={tab === 'open'}
-        onclick={() => (tab = 'open')}
-      >
-        Open ({openComments.length})
-      </button>
-      <button
-        role="tab"
-        aria-selected={tab === 'resolved'}
-        class:pressed={tab === 'resolved'}
-        onclick={() => (tab = 'resolved')}
-      >
-        Resolved ({resolvedComments.length})
-      </button>
-    </div>
+{#snippet tabs()}
+  <div class="comments-tabs" role="tablist" aria-label="Comment filter">
     <button
-      type="button"
-      class="comment-icon-btn"
-      onclick={onclose}
-      aria-label="Close comments panel">×</button
+      role="tab"
+      aria-selected={tab === 'open'}
+      class:pressed={tab === 'open'}
+      onclick={() => (tab = 'open')}
     >
+      Open ({openComments.length})
+    </button>
+    <button
+      role="tab"
+      aria-selected={tab === 'resolved'}
+      class:pressed={tab === 'resolved'}
+      onclick={() => (tab = 'resolved')}
+    >
+      Resolved ({resolvedComments.length})
+    </button>
   </div>
+{/snippet}
 
+<SidePanel
+  name="comments-panel"
+  side="right"
+  label="Comments"
+  heading={tabs}
+  closeLabel="Close comments panel"
+  {onclose}
+>
   {#if actionError}
     <p class="comment-error comments-panel-error" role="alert">
       {actionError}
@@ -265,4 +267,4 @@
       {/each}
     {/if}
   </div>
-</aside>
+</SidePanel>

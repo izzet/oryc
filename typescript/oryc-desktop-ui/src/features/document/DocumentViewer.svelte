@@ -138,12 +138,27 @@
 </script>
 
 <svelte:window onkeydown={keyboard} />
+{#snippet commentsPanel()}
+  {#if commentsOpen && !fullscreen}
+    <CommentsPanel
+      comments={doc.comments}
+      selectedId={selectedCommentId}
+      busyId={busyCommentId}
+      onclose={() => (commentsOpen = false)}
+      onselect={(comment) => void handleSelectFromPanel(comment)}
+      onreply={handleReply}
+      onsetstatus={handleSetStatus}
+      ondelete={handleDelete}
+    />
+  {/if}
+{/snippet}
 <div class="document-stage">
   <div class="document-main">
     {#if doc.format === 'pdf'}
       <Reader
         {doc}
         {commentsOpen}
+        {commentsPanel}
         {selectedCommentId}
         ontogglecomments={() => (commentsOpen = !commentsOpen)}
         onstartcomment={startComment}
@@ -158,6 +173,7 @@
           {doc}
           {fullscreen}
           {commentsOpen}
+          {commentsPanel}
           {selectedCommentId}
           ontogglecomments={() => (commentsOpen = !commentsOpen)}
           onstartcomment={startComment}
@@ -174,6 +190,7 @@
           {doc}
           {fullscreen}
           {commentsOpen}
+          {commentsPanel}
           {selectedCommentId}
           ontogglecomments={() => (commentsOpen = !commentsOpen)}
           onstartcomment={startComment}
@@ -198,18 +215,6 @@
       </div>
     {/if}
   </div>
-  {#if commentsOpen && !fullscreen}
-    <CommentsPanel
-      comments={doc.comments}
-      selectedId={selectedCommentId}
-      busyId={busyCommentId}
-      onclose={() => (commentsOpen = false)}
-      onselect={(comment) => void handleSelectFromPanel(comment)}
-      onreply={handleReply}
-      onsetstatus={handleSetStatus}
-      ondelete={handleDelete}
-    />
-  {/if}
   {#if draft}
     <CommentComposer
       {draft}

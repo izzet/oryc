@@ -573,13 +573,18 @@ export async function verify(plan: Plan) {
       () => !document.querySelector('.citation-preview'),
       'zoom dismisses stale anchor',
     );
-    for (const appearance of ['invert', 'dark', 'original']) {
+    for (const appearance of ['invert', 'dark', 'original'] as const) {
       const previous = document.querySelector('.pdf-scroller:not(.staged)');
-      const select = document.querySelector<HTMLSelectElement>(
-        'select[aria-label="PDF appearance"]',
-      )!;
-      select.value = appearance;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const choice = {
+        invert: 'Inverted colors',
+        dark: 'Dark background',
+        original: 'Document colors',
+      }[appearance];
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.reader .toolbar button'),
+      )
+        .find((button) => button.textContent?.trim() === choice)!
+        .click();
       await until(() => {
         const current = document.querySelector('.pdf-scroller:not(.staged)');
         if (!current || !citation('1')) return false;
@@ -2497,13 +2502,15 @@ export async function verify(plan: Plan) {
       () =>
         Array.from(
           document.querySelectorAll<HTMLButtonElement>(
-            '.markdown-viewer .outline button',
+            '.markdown-viewer .outline-items button',
           ),
         ).some((el) => el.textContent?.trim() === 'Local report'),
       'Markdown outline lists document headings',
     );
     document
-      .querySelector<HTMLButtonElement>('.markdown-viewer .outline button')!
+      .querySelector<HTMLButtonElement>(
+        '.markdown-viewer .outline-items button',
+      )!
       .click();
     window.dispatchEvent(
       new KeyboardEvent('keydown', {

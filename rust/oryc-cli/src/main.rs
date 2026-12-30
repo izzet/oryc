@@ -1720,11 +1720,14 @@ fn window_action(args: &[String], action: control::Action) -> Result<()> {
     control::send(&control_dir()?, id.clone(), action).map(|_| ())
 }
 
-fn main() {
+// Returning, rather than calling `process::exit`, lets coverage data be written
+// on Windows when a command fails.
+fn main() -> std::process::ExitCode {
     if let Err(error) = run() {
         eprintln!("oryc: {error:#}");
-        std::process::exit(1);
+        return std::process::ExitCode::FAILURE;
     }
+    std::process::ExitCode::SUCCESS
 }
 
 #[cfg(all(test, any(windows, target_os = "macos")))]

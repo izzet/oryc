@@ -19,6 +19,37 @@ fn cli(command: &mut std::process::Command) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|e| e.to_string())
 }
 
+/// The GUI test runner asks the app to quit by writing this file, because a killed
+/// process loses its coverage data.
+pub fn watch_for_quit(app: &tauri::AppHandle) {
+    #[cfg(feature = "e2e")]
+    if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+        let request = std::path::PathBuf::from(directory).join("quit");
+        let app = app.clone();
+        std::thread::spawn(move || {
+            while !request.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            app.exit(0);
+        });
+    }
+    #[cfg(not(feature = "e2e"))]
+    let _ = app;
+}
+
+/// Writes the coverage data of an instrumented build. Windows ends the app with
+/// `ExitProcess`, which skips the step that would otherwise write it.
+pub fn save_coverage() {
+    #[cfg(coverage)]
+    {
+        unsafe extern "C" {
+            fn __llvm_profile_write_file() -> std::ffi::c_int;
+        }
+        // SAFETY: the profile runtime linked into instrumented builds provides it.
+        unsafe { __llvm_profile_write_file() };
+    }
+}
+
 #[derive(Serialize)]
 pub struct Plan {
     pub directory: String,

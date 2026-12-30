@@ -100,7 +100,7 @@ writeFileSync(
   `${directory}/report.md`,
   '# SSH report\n\n![SSH image](./live.png)\n\n[Next report](./docs/next.md)\n',
 );
-for (const name of ['report.json', 'progress.log', 'child-report.json'])
+for (const name of ['report.json', 'progress.log', 'child-report.json', 'quit'])
   rmSync(`${directory}/${name}`, { force: true });
 rmSync(`${directory}/home/comments`, { recursive: true, force: true });
 const remoteHost = process.env.ORYC_E2E_REMOTE_HOST ?? '';
@@ -132,6 +132,43 @@ if (remote) {
     remotePath,
   ]);
   run('ssh', timestamp);
+}
+// Killing the app would lose its coverage data, so ask it to quit and kill only
+// what does not.
+async function quit() {
+  const running = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let child;
+  if (existsSync(`${directory}/child-report.json`))
+    child = JSON.parse(
+      readFileSync(`${directory}/child-report.json`, 'utf8'),
+    ).process_id;
+  const pids = [app.pid, child === app.pid ? undefined : child].filter(Boolean);
+  const alive = () =>
+    pids.filter((pid) =>
+      pid === app.pid
+        ? app.exitCode === null && app.signalCode === null
+        : running(pid),
+    );
+  writeFileSync(`${directory}/quit`, '');
+  for (let attempt = 0; attempt < 100 && alive().length; attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  for (const pid of alive()) {
+    console.warn(`Oryc process ${pid} did not quit; killing it.`);
+    try {
+      process.kill(pid);
+    } catch {
+      // It may have exited in the meantime.
+    }
+  }
+  // Windows the CLI opened quit too; give them time to exit.
+  await new Promise((resolve) => setTimeout(resolve, 500));
 }
 const app = spawn(
   resolve(process.env.CARGO_TARGET_DIR ?? 'target', `debug/oryc-desktop${exe}`),
@@ -501,17 +538,6 @@ try {
     );
   }
 } finally {
-  app.kill();
-  if (existsSync(`${directory}/child-report.json`)) {
-    const child = JSON.parse(
-      readFileSync(`${directory}/child-report.json`, 'utf8'),
-    );
-    if (child.process_id && child.process_id !== report.process_id)
-      try {
-        process.kill(child.process_id);
-      } catch {
-        // The child may have already exited.
-      }
-  }
+  await quit();
 }
 if (!report.passed) process.exit(1);

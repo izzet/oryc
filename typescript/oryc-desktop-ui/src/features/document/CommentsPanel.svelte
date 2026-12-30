@@ -3,13 +3,15 @@
   import { untrack } from 'svelte';
   import type { Comment, CommentStatus } from '../../lib/types';
   import {
-    commentAnchorSummary,
     commentDraftPreview,
     formatCommentTime,
+    placedSummary,
   } from '../../lib/comments';
+  import type { Placement } from '../../lib/pdf/anchor';
 
   let {
     comments,
+    placements,
     selectedId,
     busyId,
     onclose,
@@ -19,6 +21,7 @@
     ondelete,
   }: {
     comments: Comment[];
+    placements: Record<string, Placement>;
     selectedId: string | null;
     busyId: string | null;
     onclose: () => void;
@@ -140,6 +143,7 @@
     {:else}
       {#each visibleComments as comment (comment.id)}
         {@const quotePreview = commentDraftPreview(comment.anchor)}
+        {@const placed = placedSummary(comment.anchor, placements[comment.id])}
         <article
           class="comment-card"
           class:selected={selectedId === comment.id}
@@ -162,9 +166,12 @@
               <span class="muted small"
                 >{formatCommentTime(comment.created_at)}</span
               >
+              {#if placed.warning}
+                <span class="comment-warning-tag">{placed.warning}</span>
+              {/if}
             </div>
             <div class="comment-anchor-chip">
-              {commentAnchorSummary(comment.anchor)}
+              {placed.summary}
             </div>
             {#if quotePreview}
               <blockquote class="comment-quote-preview">

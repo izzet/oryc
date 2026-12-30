@@ -19,6 +19,8 @@ import {
   primaryCommentBox,
   type PdfComment,
 } from './comments';
+import { locateQuote, type Placement, type PdfTextIndex } from './anchor';
+import { readPdfText } from './page-text';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
 import { pdfDarkInk, pdfDarkPage, white } from '../../styles/tokens';
@@ -45,6 +47,8 @@ interface Scene {
   pdf: PDFDocumentProxy;
   abort: AbortController;
   citations?: CitationInteractions;
+  /** Read once, when a comment first needs its quote found. */
+  text?: Promise<PdfTextIndex | null>;
 }
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 type PdfAnchor = Extract<Anchor, { kind: 'pdf' }>;
@@ -60,6 +64,16 @@ export class Reader {
   private ticket = 0;
   private color = 'original';
   private viewListener = () => {};
+  private source: {
+    comments: PdfComment[];
+    selectedId: string | null;
+    onselect: (id: string) => void;
+  } = { comments: [], selectedId: null, onselect: () => {} };
+  /** Where each quoted comment's words are in the file now on screen. */
+  private placements = new Map<string, Placement>();
+  private placing = Promise.resolve();
+  private placedKey = '';
+  private unreadable = false;
   private commentState: {
     comments: PdfComment[];
     byPage: Map<number, PdfComment[]>;
@@ -381,7 +395,16 @@ export class Reader {
       }
       this.host.dataset.stage = 'ready';
       this.changed();
-      this.renderCommentLayers();
+      // Positions found in the previous file do not hold for this one.
+      this.placements = new Map();
+      this.placedKey = '';
+      this.unreadable = false;
+      this.commentState = {
+        ...this.commentState,
+        comments: [],
+        byPage: new Map(),
+        structureKey: '',
+      };
       return true;
     } finally {
       if (!committed) {
@@ -448,11 +471,68 @@ export class Reader {
     comments: Comment[],
     selectedId: string | null,
     onselect: (id: string) => void,
+    onplaced: (placements: Record<string, Placement>) => void,
   ) {
-    const visible = comments.filter(
-      (c): c is PdfComment =>
-        c.anchor.kind === 'pdf' && (c.status === 'open' || c.id === selectedId),
+    const all = comments.filter(
+      (c): c is PdfComment => c.anchor.kind === 'pdf',
     );
+    this.source = { comments: all, selectedId, onselect };
+    const key = JSON.stringify(all.map((c) => [c.id, c.anchor]));
+    if (key !== this.placedKey && this.scene) {
+      this.placedKey = key;
+      this.placing = this.place(all, key, onplaced);
+    }
+    this.drawComments();
+  }
+  /** Scrolls to where a comment is now, or to the page it was on. */
+  async revealComment(id: string) {
+    await this.placing;
+    const comment = this.source.comments.find((c) => c.id === id);
+    if (!comment) return;
+    const [shown] = this.shown(comment);
+    this.showPage({
+      kind: 'pdf',
+      page: shown?.anchor.page ?? Math.min(comment.anchor.page, this.count),
+      rect: shown ? primaryCommentBox(shown.anchor) : null,
+    });
+  }
+  private async place(
+    comments: PdfComment[],
+    key: string,
+    onplaced: (placements: Record<string, Placement>) => void,
+  ) {
+    const scene = this.scene;
+    if (!scene) return;
+    const quoted = comments.filter((c) => c.anchor.quote);
+    const placements = new Map<string, Placement>();
+    if (quoted.length) {
+      scene.text ??= readPdfText(scene.pdf).catch(() => null);
+      const text = await scene.text;
+      // A newer file or newer comments have taken over.
+      if (this.scene !== scene || this.placedKey !== key) return;
+      this.unreadable = !text;
+      if (text)
+        for (const comment of quoted)
+          placements.set(comment.id, locateQuote(text, comment.anchor));
+    }
+    this.placements = placements;
+    onplaced(Object.fromEntries(placements));
+    this.drawComments();
+  }
+  /** The comment at its current position, or nothing to highlight. */
+  private shown(comment: PdfComment): PdfComment[] {
+    // A box without words cannot be followed, and stays where it was drawn.
+    if (!comment.anchor.quote || this.unreadable) return [comment];
+    const placement = this.placements.get(comment.id);
+    if (placement?.state !== 'found') return [];
+    const { page, rect, rects } = placement;
+    return [{ ...comment, anchor: { ...comment.anchor, page, rect, rects } }];
+  }
+  private drawComments() {
+    const { comments, selectedId, onselect } = this.source;
+    const visible = comments
+      .filter((c) => c.status === 'open' || c.id === selectedId)
+      .flatMap((c) => this.shown(c));
     const structureKey = JSON.stringify(
       visible.map((c) => [c.id, c.status, c.anchor]),
     );
@@ -535,7 +615,8 @@ export class Reader {
           mark.style.height = `${height}%`;
           layer.append(mark);
         }
-        const badgeBox = primaryCommentBox(comment.anchor) ?? {
+        // The badge marks where the quote starts, not the corner around it.
+        const badgeBox = commentBoxes(comment.anchor)[0] ?? {
           x: 2,
           y: 2,
           width: 4,

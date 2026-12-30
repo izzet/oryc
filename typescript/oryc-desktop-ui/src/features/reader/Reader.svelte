@@ -22,6 +22,7 @@
     type Outline,
     type PrintJob,
   } from '../../lib/pdf/reader';
+  import type { Placement } from '../../lib/pdf/anchor';
   import type { DocumentInfo, View } from '../../lib/types';
   import CitationPreview from './CitationPreview.svelte';
   import type { CitationPreview as Preview } from '../../lib/pdf/citations';
@@ -33,6 +34,7 @@
     ontogglecomments = () => {},
     onstartcomment = () => {},
     onselectcomment = () => {},
+    onplaced = () => {},
     onerror,
     onbusy,
   }: {
@@ -43,6 +45,7 @@
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
     onselectcomment?: (commentId: string) => void;
+    onplaced?: (placements: Record<string, Placement>) => void;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
@@ -118,6 +121,9 @@
         () => {},
       );
     }
+  }
+  export async function revealComment(commentId: string) {
+    await engine?.revealComment(commentId);
   }
   async function load(t: DocumentInfo, force = false) {
     if (!engine) return;
@@ -237,7 +243,12 @@
     const key = pdfCommentsKey;
     if (!rev || !key) return;
     untrack(() =>
-      engine?.setComments(doc.comments, selectedCommentId, onselectcomment),
+      engine?.setComments(
+        doc.comments,
+        selectedCommentId,
+        onselectcomment,
+        onplaced,
+      ),
     );
   });
   function updateSelectionPill() {

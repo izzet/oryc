@@ -105,6 +105,13 @@ Markdown. Comments stay on your computer in `~/.oryc/comments`; the document
 itself is not changed. Coding agents can read and answer them. See
 [Oryc with coding agents](agents.md).
 
+A comment on PDF text stays with its words. When the file is rebuilt, Oryc finds
+them again, even on another page. If they were changed, the comment says **Text
+not found**. If they appear more than once and the surrounding text does not
+settle which is meant, it says how many places were found. Neither case highlights
+anything, and your comment is kept as you wrote it. A box comment has no words to
+follow, so it stays where you drew it.
+
 ## Keyboard shortcuts
 
 | Shortcut                       | Action                                      |

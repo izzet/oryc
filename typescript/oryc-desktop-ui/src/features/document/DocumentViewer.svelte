@@ -15,6 +15,7 @@
   import MarkdownViewer from '../markdown/MarkdownViewer.svelte';
   import CommentsPanel from './CommentsPanel.svelte';
   import CommentComposer from './CommentComposer.svelte';
+  import type { Placement } from '../../lib/pdf/anchor';
 
   let {
     doc,
@@ -38,6 +39,7 @@
   let submitting = $state(false);
   let composerError = $state('');
   let busyCommentId = $state<string | null>(null);
+  let placements = $state<Record<string, Placement>>({});
   let activeDocId = untrack(() => doc.id);
 
   $effect(() => {
@@ -48,6 +50,7 @@
       composerError = '';
       selectedCommentId = null;
       busyCommentId = null;
+      placements = {};
     }
   });
 
@@ -70,7 +73,8 @@
   function selectCommentFromOverlay(commentId: string) {
     selectedCommentId = commentId;
     commentsOpen = true;
-    void focusComment(doc.id, commentId).catch(() => {});
+    if (doc.format === 'pdf') void pdf?.revealComment(commentId);
+    else void focusComment(doc.id, commentId).catch(() => {});
   }
   async function submitDraft(body: string) {
     if (!draft || submitting) return;
@@ -102,7 +106,10 @@
   async function handleSelectFromPanel(comment: Comment) {
     selectedCommentId = comment.id;
     try {
-      await focusComment(doc.id, comment.id);
+      // A PDF comment may have moved from its saved page, which only the
+      // viewer knows.
+      if (doc.format === 'pdf') await pdf?.revealComment(comment.id);
+      else await focusComment(doc.id, comment.id);
       if (doc.format === 'markdown') {
         await markdown?.revealComment(comment);
       }
@@ -142,6 +149,7 @@
   {#if commentsOpen && !fullscreen}
     <CommentsPanel
       comments={doc.comments}
+      {placements}
       selectedId={selectedCommentId}
       busyId={busyCommentId}
       onclose={() => (commentsOpen = false)}
@@ -163,6 +171,7 @@
         ontogglecomments={() => (commentsOpen = !commentsOpen)}
         onstartcomment={startComment}
         onselectcomment={selectCommentFromOverlay}
+        onplaced={(next) => (placements = next)}
         {onerror}
         {onbusy}
         bind:this={pdf}

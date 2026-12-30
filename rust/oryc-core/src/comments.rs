@@ -19,6 +19,7 @@ use tempfile::NamedTempFile;
 pub const SCHEMA_VERSION: u32 = 1;
 const MAX_BODY_BYTES: usize = 4000;
 const MAX_QUOTE_BYTES: usize = 2000;
+const MAX_CONTEXT_BYTES: usize = 400;
 const PERCENT_EPSILON: f64 = 0.01;
 const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -95,6 +96,11 @@ pub enum CommentAnchor {
         rects: Vec<PercentRect>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quote: Option<String>,
+        /// Text just before and after the quote, to tell repeats apart.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prefix: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suffix: Option<String>,
     },
     Markdown {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,8 +124,16 @@ impl CommentAnchor {
                 rect,
                 rects,
                 quote,
+                prefix,
+                suffix,
             } => {
                 ensure!(*page > 0, "PDF pages start at 1");
+                for context in [prefix, suffix].into_iter().flatten() {
+                    ensure!(
+                        context.len() <= MAX_CONTEXT_BYTES,
+                        "Quote context must be at most {MAX_CONTEXT_BYTES} bytes"
+                    );
+                }
                 if let Some(rect) = rect {
                     rect.validate()?;
                 }
@@ -561,6 +575,8 @@ mod tests {
             }),
             rects: vec![],
             quote: Some("important sentence".into()),
+            prefix: None,
+            suffix: None,
         };
         add(
             &comments_dir,
@@ -618,6 +634,8 @@ mod tests {
                 }),
                 rects: vec![],
                 quote: None,
+                prefix: None,
+                suffix: None,
             }
             .validate()
             .is_err()

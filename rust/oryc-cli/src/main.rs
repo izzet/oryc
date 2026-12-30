@@ -1504,6 +1504,8 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
                     rect,
                     rects: Vec::new(),
                     quote,
+                    prefix: None,
+                    suffix: None,
                 }
             } else if heading.is_some() || quote.is_some() {
                 ensure!(
@@ -1880,6 +1882,8 @@ mod tests {
                     }),
                     rects: Vec::new(),
                     quote: Some("loss drops sharply".into()),
+                    prefix: None,
+                    suffix: None,
                 },
                 message: "Explain this dip".into(),
                 json: false,

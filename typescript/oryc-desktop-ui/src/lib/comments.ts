@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Comment, CommentAnchor, CommentStatus } from './types';
+import type { Placement } from './pdf/anchor';
 
 export interface CommentDraft {
   anchor: CommentAnchor;
@@ -30,6 +31,27 @@ export function commentAnchorSummary(anchor: CommentAnchor): string {
       if (anchor.quote) return `“${truncateText(anchor.quote, 48)}”`;
       return 'Document';
   }
+}
+
+/** How a card describes a comment, given where its words are now. */
+export function placedSummary(
+  anchor: CommentAnchor,
+  placement: Placement | undefined,
+): { summary: string; warning: string | null } {
+  if (anchor.kind !== 'pdf' || !anchor.quote || !placement) {
+    return { summary: commentAnchorSummary(anchor), warning: null };
+  }
+  if (placement.state === 'found') {
+    const moved = { ...anchor, page: placement.page };
+    return { summary: commentAnchorSummary(moved), warning: null };
+  }
+  return {
+    summary: `Was on page ${anchor.page}`,
+    warning:
+      placement.state === 'missing'
+        ? 'Text not found'
+        : `Found in ${placement.count} places`,
+  };
 }
 
 export function commentDraftPreview(anchor: CommentAnchor): string | null {

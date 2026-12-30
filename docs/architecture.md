@@ -2,7 +2,8 @@
 
 Oryc is a Rust and [Tauri 2](https://v2.tauri.app) desktop app with a Svelte
 interface. PDFs are drawn by [PDF.js](https://mozilla.github.io/pdf.js/), which ships
-with the app.
+with the app. The macOS app also carries PDF.js's legacy build and loads it only in
+web views too old for the modern one, such as macOS 12's. Windows does not ship it.
 
 ## Parts
 

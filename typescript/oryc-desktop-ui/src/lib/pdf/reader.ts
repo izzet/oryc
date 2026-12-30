@@ -1,17 +1,14 @@
+import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
 import {
   getDocument,
   GlobalWorkerOptions,
-  type PDFDocumentProxy,
-  type PDFDocumentLoadingTask,
-} from 'pdfjs-dist/legacy/build/pdf.mjs';
-import {
   PDFViewer,
   EventBus,
   PDFLinkService,
   PDFFindController,
-} from 'pdfjs-dist/legacy/web/pdf_viewer.mjs';
-import workerUrl from './worker?worker&url';
-import 'pdfjs-dist/legacy/web/pdf_viewer.css';
+  workerUrl,
+} from './pdf-engine';
+import 'pdfjs-dist/web/pdf_viewer.css';
 import type { Anchor, Comment, View } from '../types';
 import {
   commentBoxes,

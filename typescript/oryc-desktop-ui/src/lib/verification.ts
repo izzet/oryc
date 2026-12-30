@@ -2692,6 +2692,14 @@ export async function verify(plan: Plan) {
         )?.textContent === 'PNG',
       'Markdown quote highlight mark',
     );
+    await commentCommand('add', '--quote', 'Ready', '--message', 'Since when');
+    await until(
+      () =>
+        preview()?.querySelector(
+          'mark.oryc-comment-quote[data-comment-id="c4"]',
+        )?.textContent === 'Ready',
+      'Markdown CLI quote comment below a heading, given no heading',
+    );
     check(
       !document.querySelector('.comments-panel'),
       'Markdown quote comment posting also keeps Comments sidebar closed',
@@ -2713,7 +2721,7 @@ export async function verify(plan: Plan) {
       true,
       'Markdown heading selection, CLI heading comments, and quote comments highlight cleanly without altering heading text',
     );
-    for (const commentId of ['c1', 'c2', 'c3']) {
+    for (const commentId of ['c1', 'c2', 'c3', 'c4']) {
       await commentCommand('delete', '--comment', commentId);
     }
     await until(

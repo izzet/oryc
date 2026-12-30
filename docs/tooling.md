@@ -35,8 +35,9 @@ and test data stay out of commits.
 ## Website
 
 `typescript/website/` is an [Astro](https://astro.build) site. It publishes `usage.md`,
-`agents.md`, `ssh-support-matrix.md` and `security.md` from this folder, so edit those
-files here. The website workflow deploys to GitHub Pages when `typescript/website/`,
+`agents.md`, `ssh-support-matrix.md`, `security.md` and `privacy.md` from this folder, so
+edit those files here. The privacy policy is at `/privacy/`, the address the Store
+listing gives, so keep it there. The website workflow deploys to GitHub Pages when `typescript/website/`,
 `docs/`, `brand/` or `design-tokens.jsonc` changes on `main`. It is skipped while the
 repository is private.
 
@@ -110,8 +111,9 @@ package managers record its address.
 
 ## Package managers
 
-Each release carries the Windows installer and portable zip, macOS Apple Silicon and
-Intel disk images, and their checksums. The release workflow then publishes to these:
+Each release carries the Windows installer, portable zip and Store package, the macOS
+Apple Silicon and Intel disk images, and their checksums. The release workflow then
+publishes to these:
 
 | Manager    | Uses      | Needs                                                                                  |
 | ---------- | --------- | -------------------------------------------------------------------------------------- |
@@ -126,6 +128,42 @@ that job from the release's workflow run.
 The winget job only updates a listed package. Submit the first version by hand with
 `komac new Izzet.Oryc` and the installer's URL. New packages on winget and
 Chocolatey are reviewed before they can be installed.
+
+## Microsoft Store
+
+`pnpm package:msix` packs the programs that `pnpm package` built into
+`Oryc-windows-x64.msix`, using `packaging/msix/AppxManifest.xml.tmpl`, the icons in
+`brand/` and the Windows SDK. Releases carry the package, and CI builds one from the
+debug programs so a broken manifest fails a pull request.
+
+Submitting it is manual: download the package from the release and upload it in
+Partner Center. The Store signs it, so it cannot be installed straight from GitHub.
+The manifest's identity must match what Partner Center shows for the app, whose
+Store ID is `9P8J3G1J5K0W`. The package version is the release version plus `.0`, and each submission needs a
+higher one.
+
+To try a build, turn on Developer Mode in Windows and register the unpacked
+package:
+
+```powershell
+oryc bridge stop
+pnpm package
+pnpm package:msix
+Add-AppxPackage -Register target\msix\package\AppxManifest.xml
+# afterwards
+Get-AppxPackage IzzetYildirim.Oryc | Remove-AppxPackage
+```
+
+The package and the installer's copy share `.oryc`, so run only one of their bridges
+at a time.
+
+The manifest does the installer's work, so change them together:
+
+| Installer (`installer/hooks.nsh`) | Store package                                 |
+| --------------------------------- | --------------------------------------------- |
+| Adds `oryc` to `PATH`             | An app execution alias for `oryc.exe`         |
+| Adds Oryc to **Open with**        | File type associations                        |
+| Starts the bridge at sign-in      | A startup task, from the first launch of Oryc |
 
 ## GitHub Actions
 

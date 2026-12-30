@@ -18,6 +18,7 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",
     "package": "node tools/desktop.mjs package",
+    "package:msix": "node tools/msix.mjs",
     "prepare": "node tools/install-hooks.mjs",
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:lint": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",

@@ -7,7 +7,7 @@ export const collections = {
   docs: defineCollection({
     loader: glob({
       base: '../../docs',
-      pattern: guides.map((guide) => `${guide.file}.md`),
+      pattern: [...guides.map((guide) => `${guide.file}.md`), 'privacy.md'],
       generateId: ({ entry }) => entry.replace(/\.md$/, ''),
     }),
   }),

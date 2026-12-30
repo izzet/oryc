@@ -922,6 +922,7 @@ fn main() {
             app.manage(RuntimeDirectory(runtime_dir.clone()));
             app.manage(ControlDirectory(control_dir.clone()));
             app.manage(WindowRegistry::default());
+            verification::watch_for_quit(app.handle());
 
             platform::setup_menu(app.handle())?;
             if !platform::setup_app(app, &runtime_dir, &control_dir, hidden_window, &startup)? {
@@ -987,6 +988,10 @@ fn main() {
         .build(context)
         .expect("Could not start Oryc")
         .run(|app, event| {
+            let exiting = matches!(event, tauri::RunEvent::Exit);
             platform::handle_run_event(app, event);
+            if exiting {
+                verification::save_coverage();
+            }
         });
 }

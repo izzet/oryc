@@ -176,15 +176,19 @@ build time without turning pull-request caches into trusted main-branch caches.
    Svelte/TypeScript, Rustfmt, frontend build, portable core tests, and Clippy on
    the CLI and bridge as built for Linux.
 2. **Windows build and GUI tests:** build the normal executables, run Clippy with
-   all targets/features and warnings denied, run every Rust test in the workspace
-   with coverage, upload it to [Codecov](https://codecov.io/gh/izzet/oryc), then execute
-   local-only WebView2 scenarios. Test reports are retained for seven days, even
-   on failure when reports were produced.
+   all targets/features and warnings denied, run every Rust test in the workspace,
+   then execute local-only WebView2 scenarios. Test reports are retained for seven
+   days, even on failure when reports were produced.
 3. **macOS build and GUI tests:** build the macOS executables, run Clippy with all
    targets/features and warnings denied, run workspace Rust tests, then execute
    local-only WKWebView scenarios.
 4. **CI gate:** always evaluate all prerequisite results and succeed only when
    every check succeeded. Configure this stable name as the required main-branch check.
+
+Both GUI test jobs build with coverage instrumentation and upload one report to
+[Codecov](https://codecov.io/gh/izzet/oryc) that counts the Rust tests and the GUI
+tests together. A process that is killed writes no coverage, so the GUI test runner
+asks the app to quit instead. The interface's TypeScript and Svelte are not measured.
 
 No private hosts or VPN access, personal SSH credentials, signing keys, release publication,
 or installer execution is part of PR CI. The explicit `--remote` experiment option

@@ -111,17 +111,28 @@ jobs:
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-llvm-cov@0.9.4
-      - name: Native Windows Rust tests with coverage
-        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+      # Both runs are instrumented, so code the GUI tests reach counts too.
+      - name: Native Windows Rust tests and WebView2 tests, with coverage
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-Expression (cargo llvm-cov show-env --pwsh | Out-String)
+          cargo llvm-cov clean --workspace
+          try {
+            cargo test --workspace --locked
+            pnpm e2e
+          } finally {
+            cargo llvm-cov report --lcov --output-path lcov.info
+          }
       - name: Upload coverage to Codecov
+        if: ${{ !cancelled() }}
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov.info
+          flags: windows
           disable_search: true
           fail_ci_if_error: false
-      - name: Local-only WebView2 tests
-        run: pnpm e2e
       - name: Upload GUI test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -154,7 +165,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: 1.101.0
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -163,10 +174,25 @@ jobs:
         run: pnpm build
       - name: Clippy (including test hooks)
         run: pnpm rust:lint
-      - name: Native macOS Rust tests
-        run: cargo test --workspace --locked
-      - name: Local-only WKWebView tests
-        run: pnpm e2e
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - name: Native macOS Rust tests and WKWebView tests, with coverage
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo llvm-cov clean --workspace
+          trap 'cargo llvm-cov report --lcov --output-path lcov.info' EXIT
+          cargo test --workspace --locked
+          pnpm e2e
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov.info
+          flags: macos
+          disable_search: true
+          fail_ci_if_error: false
       - name: Upload GUI test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -23,19 +23,21 @@ rules that Oryc cannot evaluate are refused rather than ignored; the
 [SSH support page](ssh-support-matrix.md) lists them.
 
 Password, passphrase and one-time-code prompts belong to a single connection
-attempt and are cancelled when you close or replace the document. On Windows, hosts set
-up with `--wsl` authenticate through OpenSSH inside WSL instead, so OpenSSH handles
-the prompts and keeps the session.
+attempt and are cancelled when you close or replace the document. Hosts set up with
+`--openssh` (macOS) or `--wsl` (Windows) authenticate through OpenSSH instead, so
+OpenSSH handles the prompts and keeps the session.
 
 ## The bridge
 
 The bridge lets a remote host open files in the Oryc on your desktop.
 
-**When it runs.** The installer adds the bridge to the programs that start when
-you sign in, and starts it. It connects only to hosts you add with
-`oryc bridge add HOST` and, if [Herdr](https://herdr.dev) is installed, to the
-machines enabled in Herdr. Turn the Herdr part off with
-`oryc bridge herdr-sync off`. `oryc bridge status` shows every host.
+**When it runs.** On Windows, the installer adds the bridge to the programs that start
+when you sign in, and starts it. On macOS, run `oryc bridge autostart on` to install a
+LaunchAgent at `~/Library/LaunchAgents/app.oryc.bridge.plist`, or start it on demand
+with `oryc bridge start`. It connects only to hosts you add with `oryc bridge add HOST`
+and, if [Herdr](https://herdr.dev) is installed, to the machines enabled in Herdr. Turn
+the Herdr part off with `oryc bridge herdr-sync off`. `oryc bridge status` shows every
+host.
 
 **What it changes on the remote host.** For each connected host, the bridge uses
 your OpenSSH client to open a reverse tunnel and run two short commands. They
@@ -80,6 +82,7 @@ click them. External images in Markdown are not loaded.
 | Oryc's folder in your local app data | Temporary copies of open documents, locks and the bridge log      |
 
 On Windows, these are `%USERPROFILE%\.oryc` and `%LOCALAPPDATA%\Oryc\runtime`.
+On macOS, these are `~/.oryc` and `~/Library/Application Support/Oryc/runtime`.
 
 Temporary copies are removed when a document closes. Copies left by a crash are
 removed on a later start. Uninstalling removes the runtime folder and keeps

@@ -110,14 +110,15 @@ package managers record its address.
 
 ## Package managers
 
-Each release carries the installer, a portable zip and their checksums. The release
-workflow then publishes to these:
+Each release carries the Windows installer and portable zip, macOS Apple Silicon and
+Intel disk images, and their checksums. The release workflow then publishes to these:
 
 | Manager    | Uses      | Needs                                                                                  |
 | ---------- | --------- | -------------------------------------------------------------------------------------- |
 | winget     | Installer | `WINGET_TOKEN` secret: a classic token with `public_repo`                              |
 | Chocolatey | Installer | `CHOCOLATEY_API_KEY` secret                                                            |
 | Scoop      | Zip       | Nothing here. [izzet/scoop-bucket](https://github.com/izzet/scoop-bucket) polls GitHub |
+| Homebrew   | DMGs      | `HOMEBREW_TAP_TOKEN` secret with push access to `izzet/homebrew-tap`                   |
 
 A job whose secret is missing passes with a warning. After adding the secret, re-run
 that job from the release's workflow run.
@@ -140,8 +141,11 @@ build time without turning pull-request caches into trusted main-branch caches.
    with coverage, upload it to [Codecov](https://codecov.io/gh/izzet/oryc), then execute
    local-only WebView2 scenarios. Test reports are retained for seven days, even
    on failure when reports were produced.
-3. **CI gate:** always evaluate both prerequisite results and succeed only when
-   both succeeded. Configure this stable name as the required main-branch check.
+3. **macOS build and GUI tests:** build the macOS executables, run Clippy with all
+   targets/features and warnings denied, run workspace Rust tests, then execute
+   local-only WKWebView scenarios.
+4. **CI gate:** always evaluate all prerequisite results and succeed only when
+   every check succeeded. Configure this stable name as the required main-branch check.
 
 No private hosts or VPN access, personal SSH credentials, signing keys, release publication,
 or installer execution is part of PR CI. The explicit `--remote` experiment option

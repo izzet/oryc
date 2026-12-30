@@ -44,8 +44,34 @@ what Oryc connects to and what the bridge changes on a remote host.
 | Platform         | Status    |
 | ---------------- | --------- |
 | Windows (64-bit) | Available |
-| macOS            | Planned   |
+| macOS (12+)      | Available |
 | Linux            | Planned   |
+
+### macOS
+
+Install with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask izzet/tap/oryc
+```
+
+Or download `Oryc-macos-arm64.dmg` (Apple Silicon) or `Oryc-macos-x64.dmg` (Intel) from
+the [latest release](https://github.com/izzet/oryc/releases/latest), drag `Oryc.app`
+into `/Applications`, and optionally link the command-line tool into your `PATH`:
+
+```sh
+ln -sf /Applications/Oryc.app/Contents/MacOS/oryc /usr/local/bin/oryc
+```
+
+The app is not notarized yet, so macOS may block opening it, however you installed it.
+If you downloaded the disk image, compare it with the `.sha256` file in the release.
+Then run `xattr -cr /Applications/Oryc.app`.
+
+To start the [bridge](docs/security.md#the-bridge) automatically when you sign in, run:
+
+```sh
+oryc bridge autostart on
+```
 
 ### Windows
 

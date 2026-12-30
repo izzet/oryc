@@ -120,15 +120,17 @@ beside the new one; what you wrote does not change.
 
 ## Keyboard shortcuts
 
+On macOS, use `⌘` in place of `Ctrl`, `⌥` in place of `Alt`, and `⌃⌘F` in place of `F11`.
+
 | Shortcut                       | Action                                      |
 | ------------------------------ | ------------------------------------------- |
-| `Ctrl+O`                       | Open a local file                           |
-| `Ctrl+W`                       | Close the document and return Home          |
-| `Ctrl+F`                       | Find (PDF and Markdown)                     |
-| `Ctrl+B`                       | Show or hide the outline (PDF and Markdown) |
-| `Alt+C`                        | Show or hide comments                       |
-| `Ctrl+P`                       | Print                                       |
-| `Ctrl+Shift+P`                 | Export Markdown to PDF                      |
+| `Ctrl+O` (`⌘O`)                | Open a local file                           |
+| `Ctrl+W` (`⌘W`)                | Close the document and return Home          |
+| `Ctrl+F` (`⌘F`)                | Find (PDF and Markdown)                     |
+| `Ctrl+B` (`⌘B`)                | Show or hide the outline (PDF and Markdown) |
+| `Alt+C` (`⌥C`)                 | Show or hide comments                       |
+| `Ctrl+P` (`⌘P`)                | Print                                       |
+| `Ctrl+Shift+P` (`⇧⌘P`)         | Export Markdown to PDF                      |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in, out or reset                       |
-| `Alt+Left`                     | Go back after following a link in a PDF     |
-| `F11`                          | Fullscreen (images)                         |
+| `Alt+Left` (`⌥←`)              | Go back after following a link in a PDF     |
+| `F11` (`⌃⌘F`)                  | Fullscreen (images)                         |

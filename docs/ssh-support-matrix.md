@@ -1,25 +1,27 @@
 # SSH support
 
-Oryc has a built-in connection. On Windows, it can also use WSL.
+Oryc has a built-in connection. It can also delegate to OpenSSH `ControlMaster`
+sessions — natively on macOS (`--openssh`) or inside WSL on Windows (`--wsl`).
 
 - **Built-in** is the default. Oryc reads your SSH config through `ssh -G` and
   makes the connection itself.
-- **WSL** uses OpenSSH inside WSL. Choose it for a host with
-  `oryc bridge add HOST --wsl`. Anything your WSL SSH setup supports works, once
-  you have signed in with `oryc bridge reconnect HOST`.
+- **OpenSSH (`--openssh` on macOS, `--wsl` on Windows)** uses your OpenSSH client
+  with `ControlMaster`. Choose it for a host with `oryc bridge add HOST --openssh`
+  (macOS) or `oryc bridge add HOST --wsl` (Windows). Anything your OpenSSH setup
+  supports works, once you have signed in with `oryc bridge reconnect HOST`.
 
 ## What works
 
-| Feature                                       | Built-in     | WSL (Windows only)       |
-| --------------------------------------------- | ------------ | ------------------------ |
-| Host aliases, `Include`, custom user and port | Yes          | Yes, from the WSL config |
-| Key files, with or without a passphrase       | Yes          | Yes                      |
-| SSH agent                                     | Yes          | Agent inside WSL         |
-| Password and one-time codes                   | Yes, in Oryc | Yes, in the terminal     |
-| `ProxyJump` and `ProxyCommand`                | No           | Yes                      |
-| `HostKeyAlias`, client and host certificates  | No           | Yes                      |
-| GSSAPI                                        | No           | If OpenSSH in WSL has it |
-| FIDO and security keys                        | Not tested   | Not tested               |
+| Feature                                       | Built-in     | OpenSSH (`--openssh` / `--wsl`) |
+| --------------------------------------------- | ------------ | ------------------------------- |
+| Host aliases, `Include`, custom user and port | Yes          | Yes                             |
+| Key files, with or without a passphrase       | Yes          | Yes                             |
+| SSH agent (`SSH_AUTH_SOCK` / `IdentityAgent`) | Yes          | Yes                             |
+| Password and one-time codes                   | Yes, in Oryc | Yes, in the terminal            |
+| `ProxyJump` and `ProxyCommand`                | No           | Yes                             |
+| `HostKeyAlias`, client and host certificates  | No           | Yes                             |
+| GSSAPI                                        | No           | If OpenSSH has it               |
+| FIDO and security keys                        | Not tested   | Not tested                      |
 
 A built-in connection stops with an explanation when your config needs something it
 does not support. It does not connect with that setting ignored.

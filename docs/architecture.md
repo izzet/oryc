@@ -51,9 +51,11 @@ flowchart LR
 beside it, and exits. Sign-in questions always appear in the window, not in the
 terminal.
 
-Each window is its own process and shows one document. Replacing or closing the
-document cancels its watcher, its connection and any open question. Every document
-and version has an ID, so a late result for an old one is ignored.
+Each window shows one document with its own watcher, SSH connection and cache session.
+On Windows each window runs in its own process; on macOS one process hosts all open
+windows so Oryc keeps a single Dock icon. Replacing or closing the document cancels
+its watcher, its connection and any open question. Every document and version has an
+ID, so a late result for an old one is ignored.
 
 ## Updating a file
 

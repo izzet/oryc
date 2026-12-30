@@ -535,6 +535,22 @@ impl App {
             )
         })
     }
+    pub fn move_comment(
+        &self,
+        document_id: &str,
+        comment_id: &str,
+        anchor: crate::comments::CommentAnchor,
+    ) -> Result<crate::comments::Comment> {
+        self.update_comments(document_id, |target| {
+            crate::comments::relocate(
+                &self.comments_dir,
+                target,
+                comment_id,
+                crate::comments::CommentAuthor::User,
+                anchor,
+            )
+        })
+    }
     pub fn set_comment_status(
         &self,
         document_id: &str,

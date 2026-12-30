@@ -61,6 +61,16 @@ export function commentDraftPreview(anchor: CommentAnchor): string | null {
   return null;
 }
 
+/** What a moved comment quoted first and quotes now, when they differ. */
+export function movedQuotes(
+  comment: Comment,
+): { was: string; now: string | null } | null {
+  if (!comment.moved) return null;
+  const was = commentDraftPreview(comment.moved.from);
+  const now = commentDraftPreview(comment.anchor);
+  return was && was !== now ? { was, now } : null;
+}
+
 export function formatCommentTime(timestamp: number): string {
   const timestampMs = timestamp > 1e12 ? timestamp : timestamp * 1000;
   const deltaSeconds = Math.max(
@@ -79,6 +89,14 @@ export function addComment(
   body: string,
 ): Promise<Comment> {
   return invoke<Comment>('add_comment', { id, anchor, body });
+}
+
+export function moveComment(
+  id: string,
+  commentId: string,
+  anchor: CommentAnchor,
+): Promise<Comment> {
+  return invoke<Comment>('move_comment', { id, commentId, anchor });
 }
 
 export function replyComment(

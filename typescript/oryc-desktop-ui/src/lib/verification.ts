@@ -1017,6 +1017,40 @@ export async function verify(plan: Plan) {
       'PDF comment highlighted on the page holding its words',
     );
     check(true, 'PDF comments follow their quoted words');
+    // Picking a comment lets the next selection take it somewhere else.
+    card('These words are gone')!
+      .querySelector<HTMLButtonElement>('.comment-card-jump')!
+      .click();
+    const firstWords = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.pdf-scroller:not(.staged) .page[data-page-number="1"] .textLayer span',
+        ),
+      ).find((span) => span.textContent?.trim());
+    await until(() => !!firstWords(), 'PDF text to move a comment to');
+    const chosen = document.createRange();
+    chosen.selectNodeContents(firstWords()!);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(chosen);
+    document
+      .querySelector('.pdf-host')!
+      .dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await until(
+      () => !!document.querySelector('.comment-selection-move'),
+      'pill to move the picked PDF comment',
+    );
+    document
+      .querySelector<HTMLButtonElement>('.comment-selection-move')!
+      .click();
+    await until(
+      () =>
+        card('These words are gone')
+          ?.querySelector('.comment-moved-tag')
+          ?.textContent?.trim() === 'Moved by you' &&
+        !card('These words are gone')?.querySelector('.comment-warning-tag'),
+      'moved PDF comment found at the selected words',
+    );
+    check(true, 'A picked PDF comment moves to the selected words');
     for (const commentId of Array.from(
       document.querySelectorAll<HTMLElement>('[data-comment-card]'),
       (element) => element.dataset.commentCard!,

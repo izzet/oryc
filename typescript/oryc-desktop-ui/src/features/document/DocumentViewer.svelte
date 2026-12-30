@@ -1,11 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Comment, CommentStatus, DocumentInfo } from '../../lib/types';
+  import type {
+    Comment,
+    CommentAnchor,
+    CommentStatus,
+    DocumentInfo,
+  } from '../../lib/types';
   import { invoke } from '@tauri-apps/api/core';
   import {
     addComment,
     deleteComment,
     focusComment,
+    moveComment,
     replyComment,
     setCommentStatus,
     type CommentDraft,
@@ -35,6 +41,20 @@
   let markdown = $state<MarkdownViewer>();
   let commentsOpen = $state(false);
   let selectedCommentId = $state<string | null>(null);
+  // The comment the user clicked, which the next selection can move. Writing a
+  // new comment also selects it, but is not a request to move it.
+  let pickedId = $state<string | null>(null);
+  let movableId = $derived.by(() => {
+    if (!commentsOpen || fullscreen || pickedId !== selectedCommentId) return;
+    const kind =
+      doc.format === 'pdf' || doc.format === 'markdown' ? doc.format : 'image';
+    return doc.comments.find(
+      (comment) =>
+        comment.id === pickedId &&
+        comment.status === 'open' &&
+        comment.anchor.kind === kind,
+    )?.id;
+  });
   let draft = $state<CommentDraft | undefined>();
   let submitting = $state(false);
   let composerError = $state('');
@@ -49,6 +69,7 @@
       draft = undefined;
       composerError = '';
       selectedCommentId = null;
+      pickedId = null;
       busyCommentId = null;
       placements = {};
     }
@@ -72,6 +93,7 @@
   }
   function selectCommentFromOverlay(commentId: string) {
     selectedCommentId = commentId;
+    pickedId = commentId;
     commentsOpen = true;
     if (doc.format === 'pdf') void pdf?.revealComment(commentId);
     else void focusComment(doc.id, commentId).catch(() => {});
@@ -84,6 +106,7 @@
       const created = await addComment(doc.id, draft.anchor, body);
       draft = undefined;
       selectedCommentId = created.id;
+      pickedId = null;
     } catch (error) {
       composerError = String(error);
     } finally {
@@ -103,8 +126,20 @@
       commentsOpen = !commentsOpen;
     }
   }
+  async function handleMove(anchor: CommentAnchor) {
+    const commentId = movableId;
+    if (!commentId) return;
+    // One click, one move: moving again takes picking the comment again.
+    pickedId = null;
+    try {
+      await moveComment(doc.id, commentId, anchor);
+    } catch (error) {
+      onerror(doc.id, String(error));
+    }
+  }
   async function handleSelectFromPanel(comment: Comment) {
     selectedCommentId = comment.id;
+    pickedId = comment.id;
     try {
       // A PDF comment may have moved from its saved page, which only the
       // viewer knows.
@@ -171,6 +206,8 @@
         ontogglecomments={() => (commentsOpen = !commentsOpen)}
         onstartcomment={startComment}
         onselectcomment={selectCommentFromOverlay}
+        {movableId}
+        onmovecomment={handleMove}
         onplaced={(next) => (placements = next)}
         {onerror}
         {onbusy}
@@ -187,6 +224,8 @@
           ontogglecomments={() => (commentsOpen = !commentsOpen)}
           onstartcomment={startComment}
           onselectcomment={selectCommentFromOverlay}
+          {movableId}
+          onmovecomment={handleMove}
           {onfullscreen}
           {onerror}
           {onbusy}
@@ -204,6 +243,8 @@
           ontogglecomments={() => (commentsOpen = !commentsOpen)}
           onstartcomment={startComment}
           onselectcomment={selectCommentFromOverlay}
+          {movableId}
+          onmovecomment={handleMove}
           {onfullscreen}
           {onerror}
           {onbusy}

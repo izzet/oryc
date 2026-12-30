@@ -1287,6 +1287,18 @@ enum CommentSource {
     Target(Target),
 }
 
+/// The anchor options given to `comment move`, read once the comment's kind
+/// is known.
+#[cfg(windows)]
+#[derive(Debug, Default, PartialEq)]
+struct Place {
+    rect: Option<String>,
+    page: Option<u32>,
+    heading: Option<String>,
+    quote: Option<String>,
+    occurrence: Option<u32>,
+}
+
 #[cfg(windows)]
 #[derive(Debug, PartialEq)]
 enum CommentAction {
@@ -1314,6 +1326,13 @@ enum CommentAction {
         message: String,
         json: bool,
     },
+    Move {
+        source: CommentSource,
+        comment_id: String,
+        author: comments::CommentAuthor,
+        place: Place,
+        json: bool,
+    },
     SetStatus {
         source: CommentSource,
         comment_id: String,
@@ -1332,6 +1351,7 @@ fn comment_usage() -> &'static str {
     "Usage: oryc comment list (--id ID | TARGET) [--status open|resolved|all] [--wait [--timeout SECONDS]] [--json]\n\
      \x20      oryc comment add (--id ID | TARGET) (--rect X,Y,W,H | --page N [--rect X,Y,W,H] [--quote TEXT] | --heading TEXT [--quote TEXT] [--occurrence N] | --quote TEXT [--occurrence N]) --message TEXT [--author agent|user] [--json]\n\
      \x20      oryc comment reply (--id ID | TARGET) --comment COMMENT_ID --message TEXT [--author agent|user] [--json]\n\
+     \x20      oryc comment move (--id ID | TARGET) --comment COMMENT_ID (--rect X,Y,W,H | [--page N] [--rect X,Y,W,H] [--quote TEXT] | [--heading TEXT] [--quote TEXT] [--occurrence N]) [--author agent|user] [--json]\n\
      \x20      oryc comment (resolve | reopen | delete) (--id ID | TARGET) --comment COMMENT_ID [--json]"
 }
 
@@ -1398,24 +1418,28 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
                         status_filter = Some(parse_comment_status_filter(value)?);
                     }
                     "--comment"
-                        if matches!(sub.as_str(), "reply" | "resolve" | "reopen" | "delete")
-                            && comment_id.is_none() =>
+                        if matches!(
+                            sub.as_str(),
+                            "reply" | "move" | "resolve" | "reopen" | "delete"
+                        ) && comment_id.is_none() =>
                     {
                         comment_id = Some(value.clone());
                     }
-                    "--rect" if sub == "add" && rect_raw.is_none() => {
+                    "--rect" if matches!(sub.as_str(), "add" | "move") && rect_raw.is_none() => {
                         rect_raw = Some(value.clone());
                     }
-                    "--page" if sub == "add" && page.is_none() => {
+                    "--page" if matches!(sub.as_str(), "add" | "move") && page.is_none() => {
                         page = Some(value.parse::<u32>().context("Use a positive page number")?);
                     }
-                    "--heading" if sub == "add" && heading.is_none() => {
+                    "--heading" if matches!(sub.as_str(), "add" | "move") && heading.is_none() => {
                         heading = Some(value.clone());
                     }
-                    "--quote" if sub == "add" && quote.is_none() => {
+                    "--quote" if matches!(sub.as_str(), "add" | "move") && quote.is_none() => {
                         quote = Some(value.clone());
                     }
-                    "--occurrence" if sub == "add" && occurrence.is_none() => {
+                    "--occurrence"
+                        if matches!(sub.as_str(), "add" | "move") && occurrence.is_none() =>
+                    {
                         occurrence = Some(
                             value
                                 .parse::<u32>()
@@ -1425,7 +1449,9 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
                     "--message" if matches!(sub.as_str(), "add" | "reply") && message.is_none() => {
                         message = Some(value.clone());
                     }
-                    "--author" if matches!(sub.as_str(), "add" | "reply") && author.is_none() => {
+                    "--author"
+                        if matches!(sub.as_str(), "add" | "reply" | "move") && author.is_none() =>
+                    {
                         author = Some(parse_comment_author(value)?);
                     }
                     "--timeout" if sub == "list" && timeout.is_none() => {
@@ -1544,6 +1570,19 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
             message: message.context("--message is required")?,
             json,
         }),
+        "move" => Ok(CommentAction::Move {
+            source,
+            comment_id: comment_id.context("--comment is required")?,
+            author: author.unwrap_or(comments::CommentAuthor::Agent),
+            place: Place {
+                rect: rect_raw,
+                page,
+                heading,
+                quote,
+                occurrence,
+            },
+            json,
+        }),
         "resolve" => Ok(CommentAction::SetStatus {
             source,
             comment_id: comment_id.context("--comment is required")?,
@@ -1562,6 +1601,63 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
             json,
         }),
         _ => bail!("{}", comment_usage()),
+    }
+}
+
+/// Builds the anchor to move a comment to, of the same kind as the one it has.
+#[cfg(windows)]
+fn moved_anchor(
+    current: &comments::CommentAnchor,
+    place: Place,
+) -> Result<comments::CommentAnchor> {
+    let Place {
+        rect,
+        page,
+        heading,
+        quote,
+        occurrence,
+    } = place;
+    match current {
+        comments::CommentAnchor::Image { .. } => {
+            ensure!(
+                page.is_none() && heading.is_none() && quote.is_none() && occurrence.is_none(),
+                "An image comment moves with --rect alone"
+            );
+            Ok(comments::CommentAnchor::Image {
+                rect: rectangle(&rect.context("Specify --rect for an image comment")?)?,
+            })
+        }
+        comments::CommentAnchor::Pdf { page: before, .. } => {
+            ensure!(
+                heading.is_none() && occurrence.is_none(),
+                "A PDF comment moves with --quote, or --page with --rect"
+            );
+            ensure!(
+                quote.is_some() || rect.is_some(),
+                "Specify --quote, or --page with --rect, for a PDF comment"
+            );
+            ensure!(rect.is_none() || page.is_some(), "--rect requires --page");
+            Ok(comments::CommentAnchor::Pdf {
+                // Without a page, the old one settles between repeats.
+                page: page.unwrap_or(*before),
+                rect: rect.as_deref().map(percent_rectangle).transpose()?,
+                rects: Vec::new(),
+                quote,
+                prefix: None,
+                suffix: None,
+            })
+        }
+        comments::CommentAnchor::Markdown { .. } => {
+            ensure!(
+                page.is_none() && rect.is_none(),
+                "A Markdown comment moves with --quote or --heading"
+            );
+            Ok(comments::CommentAnchor::Markdown {
+                heading,
+                quote,
+                occurrence,
+            })
+        }
     }
 }
 
@@ -1640,6 +1736,17 @@ fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> R
         format_anchor(&comment.anchor),
         comment.body
     )?;
+    if let Some(moved) = &comment.moved {
+        let mover = match moved.by {
+            comments::CommentAuthor::User => "user",
+            comments::CommentAuthor::Agent => "agent",
+        };
+        writeln!(
+            out,
+            "  └─ moved by {mover} from {}",
+            format_anchor(&moved.from)
+        )?;
+    }
     for reply in &comment.replies {
         let reply_author = match reply.author {
             comments::CommentAuthor::User => "user",
@@ -1723,6 +1830,28 @@ fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> 
             let target = resolve_comment_target(source)?;
             let (comment, _) =
                 comments::reply(&comments_dir, &target, &comment_id, author, message)?;
+            notify_comments_changed(&target);
+            if json {
+                writeln!(out, "{}", serde_json::to_string(&comment)?)?;
+            } else {
+                print_comment_summary(&comment, out)?;
+            }
+        }
+        CommentAction::Move {
+            source,
+            comment_id,
+            author,
+            place,
+            json,
+        } => {
+            let target = resolve_comment_target(source)?;
+            let current = comments::load(&comments_dir, &target)?
+                .into_iter()
+                .find(|row| row.id == comment_id)
+                .with_context(|| format!("No comment with ID '{comment_id}'"))?;
+            let anchor = moved_anchor(&current.anchor, place)?;
+            let (comment, _) =
+                comments::relocate(&comments_dir, &target, &comment_id, author, anchor)?;
             notify_comments_changed(&target);
             if json {
                 writeln!(out, "{}", serde_json::to_string(&comment)?)?;
@@ -1829,6 +1958,60 @@ mod tests {
         );
         assert!(parse_open_plan(&owned(&["open", "--id", "fig"]), cwd).is_err());
         assert!(parse_open_plan(&owned(&["open", "--new-window", "chart.png"]), cwd).is_err());
+    }
+
+    #[test]
+    fn moves_a_comment_within_its_own_kind() {
+        let cwd = Path::new("C:/work");
+        let CommentAction::Move { place, author, .. } = parse_comment_action(
+            &owned(&[
+                "move",
+                "--id",
+                "a",
+                "--comment",
+                "c1",
+                "--quote",
+                "new words",
+            ]),
+            cwd,
+        )
+        .unwrap() else {
+            panic!("expected a move");
+        };
+        assert_eq!(author, comments::CommentAuthor::Agent);
+
+        let old = comments::CommentAnchor::Pdf {
+            page: 3,
+            rect: None,
+            rects: Vec::new(),
+            quote: Some("old words".into()),
+            prefix: Some("before".into()),
+            suffix: None,
+        };
+        assert_eq!(
+            moved_anchor(&old, place).unwrap(),
+            comments::CommentAnchor::Pdf {
+                page: 3,
+                rect: None,
+                rects: Vec::new(),
+                quote: Some("new words".into()),
+                prefix: None,
+                suffix: None,
+            }
+        );
+        for invalid in [
+            Place::default(),
+            Place {
+                rect: Some("1,2,3,4".into()),
+                ..Place::default()
+            },
+            Place {
+                heading: Some("Setup".into()),
+                ..Place::default()
+            },
+        ] {
+            assert!(moved_anchor(&old, invalid).is_err());
+        }
     }
 
     #[test]

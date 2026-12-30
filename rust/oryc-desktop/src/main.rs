@@ -244,6 +244,21 @@ async fn reply_comment(
     blocking(move || service.reply_comment(&id, &comment_id, body).map_err(error)).await?
 }
 #[tauri::command]
+async fn move_comment(
+    id: String,
+    comment_id: String,
+    anchor: comments::CommentAnchor,
+    service: tauri::State<'_, Service>,
+) -> Result<comments::Comment, String> {
+    let service = service.inner().clone();
+    blocking(move || {
+        service
+            .move_comment(&id, &comment_id, anchor)
+            .map_err(error)
+    })
+    .await?
+}
+#[tauri::command]
 async fn set_comment_status(
     id: String,
     comment_id: String,
@@ -992,6 +1007,7 @@ fn main() {
             dismiss_annotation,
             add_comment,
             reply_comment,
+            move_comment,
             set_comment_status,
             delete_comment,
             focus_comment,

@@ -5,6 +5,7 @@
   import {
     commentDraftPreview,
     formatCommentTime,
+    movedQuotes,
     placedSummary,
   } from '../../lib/comments';
   import type { Placement } from '../../lib/pdf/anchor';
@@ -144,6 +145,7 @@
       {#each visibleComments as comment (comment.id)}
         {@const quotePreview = commentDraftPreview(comment.anchor)}
         {@const placed = placedSummary(comment.anchor, placements[comment.id])}
+        {@const quotes = movedQuotes(comment)}
         <article
           class="comment-card"
           class:selected={selectedId === comment.id}
@@ -166,6 +168,13 @@
               <span class="muted small"
                 >{formatCommentTime(comment.created_at)}</span
               >
+              {#if comment.moved}
+                <span class="comment-moved-tag"
+                  >Moved by {comment.moved.by === 'agent'
+                    ? 'agent'
+                    : 'you'}</span
+                >
+              {/if}
               {#if placed.warning}
                 <span class="comment-warning-tag">{placed.warning}</span>
               {/if}
@@ -173,7 +182,12 @@
             <div class="comment-anchor-chip">
               {placed.summary}
             </div>
-            {#if quotePreview}
+            {#if quotes}
+              <blockquote class="comment-quote-preview">
+                <div><b>was</b> <s>{quotes.was}</s></div>
+                {#if quotes.now}<div><b>now</b> {quotes.now}</div>{/if}
+              </blockquote>
+            {:else if quotePreview}
               <blockquote class="comment-quote-preview">
                 {quotePreview}
               </blockquote>

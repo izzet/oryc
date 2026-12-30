@@ -87,11 +87,18 @@ export interface CommentReply {
   body: string;
   created_at: number;
 }
+export interface CommentMove {
+  by: CommentAuthor;
+  at: number;
+  /** Where the comment was first put. */
+  from: CommentAnchor;
+}
 export interface Comment {
   id: string;
   status: CommentStatus;
   author: CommentAuthor;
   anchor: CommentAnchor;
+  moved?: CommentMove | null;
   body: string;
   created_at: number;
   updated_at: number;

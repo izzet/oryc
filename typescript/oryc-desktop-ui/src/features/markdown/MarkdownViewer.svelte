@@ -38,7 +38,8 @@
     type FindTextIndex,
     type MarkdownOutlineItem,
   } from '../../lib/markdown/find';
-  import type { Comment, DocumentInfo } from '../../lib/types';
+  import type { Comment, CommentAnchor, DocumentInfo } from '../../lib/types';
+  import SelectionActions from '../document/SelectionActions.svelte';
   import MarkdownImageLightbox from './MarkdownImageLightbox.svelte';
   import './markdown.css';
 
@@ -51,6 +52,8 @@
     ontogglecomments = () => {},
     onstartcomment = () => {},
     onselectcomment = () => {},
+    movableId,
+    onmovecomment = () => {},
     onfullscreen = async () => {},
     onerror,
     onbusy,
@@ -63,6 +66,8 @@
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
     onselectcomment?: (commentId: string) => void;
+    movableId?: string;
+    onmovecomment?: (anchor: CommentAnchor) => void;
     onfullscreen?: (value: boolean) => Promise<void>;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
@@ -382,6 +387,12 @@
       summary: commentAnchorSummary(anchor),
       preview: commentDraftPreview(anchor),
     });
+    selectionDraft = undefined;
+    window.getSelection()?.removeAllRanges();
+  }
+  function moveToSelection() {
+    if (!selectionDraft) return;
+    onmovecomment(selectionDraft.anchor);
     selectionDraft = undefined;
     window.getSelection()?.removeAllRanges();
   }
@@ -1432,14 +1443,13 @@
             </article>
           {/key}
           {#if selectionDraft}
-            <button
-              type="button"
-              class="comment-selection-pill"
-              style:left={`${selectionDraft.pillX}px`}
-              style:top={`${selectionDraft.pillY}px`}
-              onpointerdown={(event) => event.stopPropagation()}
-              onclick={triggerSelectionComment}>Add comment</button
-            >
+            <SelectionActions
+              x={selectionDraft.pillX}
+              y={selectionDraft.pillY}
+              moveId={movableId}
+              onadd={triggerSelectionComment}
+              onmove={moveToSelection}
+            />
           {/if}
         {/if}
       {:else}

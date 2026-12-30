@@ -240,12 +240,23 @@ pub struct CommentReply {
     pub created_at: u64,
 }
 
+/// Where a comment was first put, kept once it has been pointed elsewhere.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommentMove {
+    /// Who moved it last.
+    pub by: CommentAuthor,
+    pub at: u64,
+    pub from: CommentAnchor,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Comment {
     pub id: String,
     pub status: CommentStatus,
     pub author: CommentAuthor,
     pub anchor: CommentAnchor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<CommentMove>,
     pub body: String,
     pub created_at: u64,
     pub updated_at: u64,
@@ -406,6 +417,7 @@ pub fn add(
             status: CommentStatus::Open,
             author,
             anchor,
+            moved: None,
             body: body.trim().to_owned(),
             created_at: now,
             updated_at: now,
@@ -436,6 +448,40 @@ pub fn reply(
             created_at: now,
         };
         comment.replies.push(reply);
+        comment.updated_at = now;
+        Ok(comment.clone())
+    })
+}
+
+/// Points a comment at another place in the same kind of document. What it
+/// says and where it was first put are kept.
+pub fn relocate(
+    comments_dir: &Path,
+    target: &Target,
+    comment_id: &str,
+    author: CommentAuthor,
+    anchor: CommentAnchor,
+) -> Result<(Comment, Vec<Comment>)> {
+    anchor.validate()?;
+    mutate(comments_dir, target, |store| {
+        let Some(comment) = store.comments.iter_mut().find(|row| row.id == comment_id) else {
+            bail!("No comment with ID '{comment_id}'");
+        };
+        ensure!(
+            std::mem::discriminant(&comment.anchor) == std::mem::discriminant(&anchor),
+            "A comment can only move within the kind of document it was made on"
+        );
+        let now = now_millis();
+        let from = match comment.moved.take() {
+            Some(moved) => moved.from,
+            None => comment.anchor.clone(),
+        };
+        comment.moved = (anchor != from).then_some(CommentMove {
+            by: author,
+            at: now,
+            from,
+        });
+        comment.anchor = anchor;
         comment.updated_at = now;
         Ok(comment.clone())
     })
@@ -546,6 +592,53 @@ mod tests {
         assert_eq!(c3.id, "c3");
         assert_eq!(final_list.len(), 2);
         assert_eq!(load(dir.path(), &target).unwrap(), final_list);
+    }
+
+    #[test]
+    fn moving_keeps_the_words_and_where_the_comment_was_first_put() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = Target::Local {
+            path: "C:/docs/report.md".into(),
+        };
+        let quoting = |text: &str| CommentAnchor::Markdown {
+            heading: None,
+            quote: Some(text.into()),
+            occurrence: None,
+        };
+        let (added, _) = add(
+            dir.path(),
+            &target,
+            CommentAuthor::User,
+            quoting("grows linearly"),
+            "Is this linear?".into(),
+        )
+        .unwrap();
+        let shift = |anchor, author| relocate(dir.path(), &target, "c1", author, anchor);
+
+        let (first, _) = shift(quoting("stays flat"), CommentAuthor::Agent).unwrap();
+        assert_eq!(first.anchor, quoting("stays flat"));
+        assert_eq!(first.body, added.body);
+        assert_eq!(first.author, CommentAuthor::User);
+        assert_eq!(first.moved.unwrap().from, quoting("grows linearly"));
+
+        let (second, list) = shift(quoting("rises sharply"), CommentAuthor::User).unwrap();
+        let moved = second.moved.unwrap();
+        assert_eq!(moved.from, quoting("grows linearly"));
+        assert_eq!(moved.by, CommentAuthor::User);
+        assert_eq!(load(dir.path(), &target).unwrap(), list);
+
+        let (back, _) = shift(quoting("grows linearly"), CommentAuthor::User).unwrap();
+        assert_eq!(back.moved, None);
+
+        let image = CommentAnchor::Image {
+            rect: Rectangle {
+                x: 0,
+                y: 0,
+                width: 5,
+                height: 5,
+            },
+        };
+        assert!(shift(image, CommentAuthor::Agent).is_err());
     }
 
     #[test]

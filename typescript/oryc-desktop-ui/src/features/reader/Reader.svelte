@@ -23,7 +23,8 @@
     type PrintJob,
   } from '../../lib/pdf/reader';
   import type { Placement } from '../../lib/pdf/anchor';
-  import type { DocumentInfo, View } from '../../lib/types';
+  import type { CommentAnchor, DocumentInfo, View } from '../../lib/types';
+  import SelectionActions from '../document/SelectionActions.svelte';
   import CitationPreview from './CitationPreview.svelte';
   import type { CitationPreview as Preview } from '../../lib/pdf/citations';
   let {
@@ -34,6 +35,8 @@
     ontogglecomments = () => {},
     onstartcomment = () => {},
     onselectcomment = () => {},
+    movableId,
+    onmovecomment = () => {},
     onplaced = () => {},
     onerror,
     onbusy,
@@ -45,6 +48,8 @@
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
     onselectcomment?: (commentId: string) => void;
+    movableId?: string;
+    onmovecomment?: (anchor: CommentAnchor) => void;
     onplaced?: (placements: Record<string, Placement>) => void;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
@@ -268,6 +273,12 @@
       summary: commentAnchorSummary(anchor),
       preview: commentDraftPreview(anchor),
     });
+    selectionDraft = undefined;
+    window.getSelection()?.removeAllRanges();
+  }
+  function moveToSelection() {
+    if (!selectionDraft) return;
+    onmovecomment(selectionDraft.anchor);
     selectionDraft = undefined;
     window.getSelection()?.removeAllRanges();
   }
@@ -730,14 +741,13 @@
         ></div>
       {/if}
       {#if selectionDraft && !boxMode}
-        <button
-          type="button"
-          class="comment-selection-pill"
-          style:left={`${selectionDraft.pillX}px`}
-          style:top={`${selectionDraft.pillY}px`}
-          onpointerdown={(event) => event.stopPropagation()}
-          onclick={triggerSelectionComment}>Add comment</button
-        >
+        <SelectionActions
+          x={selectionDraft.pillX}
+          y={selectionDraft.pillY}
+          moveId={movableId}
+          onadd={triggerSelectionComment}
+          onmove={moveToSelection}
+        />
       {/if}
       {#if !count}<div class="reader-empty">
           {#if ['opening', 'connecting', 'reading', 'downloading', 'ready'].includes(doc.status)}<div

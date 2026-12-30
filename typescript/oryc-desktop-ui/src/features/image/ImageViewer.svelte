@@ -7,6 +7,7 @@
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type {
+    CommentAnchor,
     Comment,
     DocumentInfo,
     ImageView,
@@ -34,6 +35,7 @@
     type Size,
   } from '../../lib/image/viewport';
   import ImageInspector from './ImageInspector.svelte';
+  import SelectionActions from '../document/SelectionActions.svelte';
 
   let {
     doc,
@@ -44,6 +46,8 @@
     ontogglecomments = () => {},
     onstartcomment = () => {},
     onselectcomment = () => {},
+    movableId,
+    onmovecomment = () => {},
     onfullscreen,
     onerror,
     onbusy,
@@ -56,6 +60,8 @@
     ontogglecomments?: () => void;
     onstartcomment?: (draft: CommentDraft) => void;
     onselectcomment?: (commentId: string) => void;
+    movableId?: string;
+    onmovecomment?: (anchor: CommentAnchor) => void;
     onfullscreen: (value: boolean) => Promise<void>;
     onerror: (id: string, message: string) => void;
     onbusy: (id: string, busy: boolean) => void;
@@ -142,6 +148,11 @@
       anchor,
       summary: commentAnchorSummary(anchor),
     });
+    selection = undefined;
+    menu = undefined;
+  }
+  function moveToRegion(region: Rectangle) {
+    onmovecomment({ kind: 'image', rect: region });
     selection = undefined;
     menu = undefined;
   }
@@ -836,15 +847,25 @@
         </div>
         {#if selection && !menu && !fullscreen}
           {@const currentSelection = selection}
-          <button
-            type="button"
-            class="comment-selection-pill"
-            style:left={`${Math.max(8, Math.min(viewport.width - 130, transform.x + currentSelection.x * transform.scale))}px`}
-            style:top={`${Math.max(8, Math.min(viewport.height - 36, transform.y + currentSelection.y * transform.scale - 34))}px`}
-            onpointerdown={(event) => event.stopPropagation()}
-            onclick={() => startSelectionComment(currentSelection)}
-            >Add comment</button
-          >
+          <SelectionActions
+            x={Math.max(
+              8,
+              Math.min(
+                viewport.width - 130,
+                transform.x + currentSelection.x * transform.scale,
+              ),
+            )}
+            y={Math.max(
+              8,
+              Math.min(
+                viewport.height - 36,
+                transform.y + currentSelection.y * transform.scale - 34,
+              ),
+            )}
+            moveId={movableId}
+            onadd={() => startSelectionComment(currentSelection)}
+            onmove={() => moveToRegion(currentSelection)}
+          />
         {/if}
       {:else}
         <div class="reader-empty image-empty">

@@ -51,6 +51,15 @@ oryc comment resolve --id chart --comment c1
 
 You can pass a file path instead of `--id` when no window is open.
 
+When a change rewrites what a comment quotes, the agent can point the comment at
+the new text, or at a new region of an image:
+
+```sh
+oryc comment move --id paper --comment c1 --quote "Latency stays flat until 80% load."
+```
+
+Your words stay as you wrote them, and the comment shows that it moved.
+
 ```sh
 oryc comment list --id chart --wait --json
 ```

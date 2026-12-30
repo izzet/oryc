@@ -112,6 +112,12 @@ settle which is meant, it says how many places were found. Neither case highligh
 anything, and your comment is kept as you wrote it. A box comment has no words to
 follow, so it stays where you drew it.
 
+You can point a comment somewhere else. With the Comments panel open, click the
+comment, select the new text (or drag a region on an image), and choose **Move c1
+here**. Agents do the same with `oryc comment move` after rewriting what you
+commented on. A moved comment says who moved it and shows the original quote
+beside the new one; what you wrote does not change.
+
 ## Keyboard shortcuts
 
 | Shortcut                       | Action                                      |

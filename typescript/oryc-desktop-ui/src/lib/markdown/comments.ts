@@ -149,7 +149,13 @@ function collectSectionSegments(
   let current: Node | null;
   while ((current = walker.nextNode())) {
     if (current instanceof Element) {
-      if (HEADING_TAGS.has(current.tagName) && current !== targetHeading) {
+      // The next heading ends a section. A quote given without a heading has
+      // no section, so the whole article is searched.
+      if (
+        targetHeading &&
+        current !== targetHeading &&
+        HEADING_TAGS.has(current.tagName)
+      ) {
         break;
       }
       continue;

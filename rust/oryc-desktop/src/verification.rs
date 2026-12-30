@@ -92,6 +92,25 @@ pub fn test_plan(window: tauri::WebviewWindow) -> Option<Plan> {
     None
 }
 
+/// The interface's counters from a build instrumented for the GUI tests.
+#[tauri::command]
+pub async fn test_save_coverage(window: tauri::WebviewWindow, data: String) -> Result<(), String> {
+    #[cfg(feature = "e2e")]
+    if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+        let directory = std::path::PathBuf::from(directory).join("coverage");
+        let file = directory.join(format!("{}-{}.json", std::process::id(), window.label()));
+        // Replaced by renaming, so a window that closes mid-write keeps its last copy.
+        let partial = file.with_extension("part");
+        std::fs::create_dir_all(&directory)
+            .and_then(|()| std::fs::write(&partial, data))
+            .and_then(|()| std::fs::rename(&partial, &file))
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(feature = "e2e"))]
+    let _ = (window, data);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn test_step(
     window: tauri::WebviewWindow,

@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
+import { writeInterfaceCoverage } from './ui-coverage.mjs';
 const isWindows = process.platform === 'win32';
 const exe = isWindows ? '.exe' : '';
 const python = isWindows ? 'python' : 'python3';
@@ -103,6 +104,7 @@ writeFileSync(
 for (const name of ['report.json', 'progress.log', 'child-report.json', 'quit'])
   rmSync(`${directory}/${name}`, { force: true });
 rmSync(`${directory}/home/comments`, { recursive: true, force: true });
+rmSync(`${directory}/coverage`, { recursive: true, force: true });
 const remoteHost = process.env.ORYC_E2E_REMOTE_HOST ?? '';
 const remoteDir = (process.env.ORYC_E2E_REMOTE_DIR ?? '').replace(/\/+$/, '');
 if (remote && (!remoteHost || !remoteDir)) {
@@ -540,5 +542,10 @@ try {
   }
 } finally {
   await quit();
+  // Only a build instrumented with ORYC_UI_COVERAGE leaves anything here.
+  writeInterfaceCoverage(
+    `${directory}/coverage`,
+    `${directory}/interface.lcov`,
+  );
 }
 if (!report.passed) process.exit(1);

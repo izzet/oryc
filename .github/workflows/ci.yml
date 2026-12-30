@@ -114,6 +114,8 @@ jobs:
       # Both runs are instrumented, so code the GUI tests reach counts too.
       - name: Native Windows Rust tests and WebView2 tests, with coverage
         shell: pwsh
+        env:
+          ORYC_UI_COVERAGE: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           Invoke-Expression (cargo llvm-cov show-env --pwsh | Out-String)
@@ -131,6 +133,15 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov.info
           flags: windows
+          disable_search: true
+          fail_ci_if_error: false
+      - name: Upload interface coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: .verification/e2e/interface.lcov
+          flags: interface
           disable_search: true
           fail_ci_if_error: false
       - name: Upload GUI test reports
@@ -178,6 +189,8 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.4
       - name: Native macOS Rust tests and WKWebView tests, with coverage
+        env:
+          ORYC_UI_COVERAGE: '1'
         run: |
           eval "$(cargo llvm-cov show-env --sh)"
           cargo llvm-cov clean --workspace
@@ -191,6 +204,15 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov.info
           flags: macos
+          disable_search: true
+          fail_ci_if_error: false
+      - name: Upload interface coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: .verification/e2e/interface.lcov
+          flags: interface
           disable_search: true
           fail_ci_if_error: false
       - name: Upload GUI test reports

@@ -987,6 +987,7 @@ fn main() {
             verification::test_plan,
             verification::test_step,
             verification::test_child_report,
+            verification::test_save_coverage,
             verification::test_export_pdf
         ])
         .build(context)

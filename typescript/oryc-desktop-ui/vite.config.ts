@@ -1,13 +1,24 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import istanbul from 'vite-plugin-istanbul';
 import { cpSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const pdfRoot = dirname(require.resolve('pdfjs-dist/package.json'));
+// Set by CI for the build the GUI tests run, never for a release.
+const coverage = process.env.ORYC_UI_COVERAGE === '1';
 export default defineConfig({
   plugins: [
     svelte(),
+    coverage &&
+      istanbul({
+        include: 'src/**/*',
+        // The test scenarios themselves.
+        exclude: ['src/lib/verification.ts'],
+        extension: ['.ts', '.svelte'],
+        forceBuildInstrument: true,
+      }),
     {
       name: 'local-pdf-assets',
       buildStart() {

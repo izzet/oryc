@@ -185,10 +185,15 @@ build time without turning pull-request caches into trusted main-branch caches.
 4. **CI gate:** always evaluate all prerequisite results and succeed only when
    every check succeeded. Configure this stable name as the required main-branch check.
 
-Both GUI test jobs build with coverage instrumentation and upload one report to
+Both GUI test jobs build with coverage instrumentation and upload a Rust report to
 [Codecov](https://codecov.io/gh/izzet/oryc) that counts the Rust tests and the GUI
 tests together. A process that is killed writes no coverage, so the GUI test runner
-asks the app to quit instead. The interface's TypeScript and Svelte are not measured.
+asks the app to quit instead.
+
+The test builds also count which lines of the interface run, when
+`ORYC_UI_COVERAGE=1`. Each window saves its counters once a second, and the runner
+turns them into `.verification/e2e/interface.lcov`, uploaded under the `interface`
+flag. This covers what the GUI tests reach; the Node tests are not counted.
 
 No private hosts or VPN access, personal SSH credentials, signing keys, release publication,
 or installer execution is part of PR CI. The explicit `--remote` experiment option

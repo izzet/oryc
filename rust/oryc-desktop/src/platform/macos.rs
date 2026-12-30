@@ -31,6 +31,8 @@ use tauri::{
 
 /// How long `oryc export` waits for the page to get ready to print.
 pub const EXPORT_PREPARE_LIMIT: Duration = Duration::from_secs(15);
+// Together with the preparation above, this ends before the CLI gives up.
+const EXPORT_PRINT_LIMIT: Duration = Duration::from_secs(30);
 
 struct AppHostHolder(Mutex<Option<Arc<control::AppHost>>>);
 struct HeadlessStartup(AtomicBool);
@@ -600,6 +602,14 @@ pub async fn print_webview_to_pdf(
                 let delegate =
                     PrintOperationDelegate::new(mtm, destination, tx.take().expect("oneshot tx"));
                 let delegate_ptr = Retained::into_raw(delegate);
+                eprintln!(
+                    "PDF export: printing from a {} window",
+                    if ns_window.isVisible() {
+                        "visible"
+                    } else {
+                        "hidden"
+                    }
+                );
                 unsafe {
                     let delegate_ref: &AnyObject = &*delegate_ptr.cast::<AnyObject>();
                     operation.runOperationModalForWindow_delegate_didRunSelector_contextInfo(
@@ -618,5 +628,19 @@ pub async fn print_webview_to_pdf(
             }
         })
         .map_err(crate::error)?;
-    rx.await.map_err(crate::error)?
+    // AppKit reports back through the delegate, and has been seen not to.
+    let outcome = tokio::time::timeout(EXPORT_PRINT_LIMIT, rx)
+        .await
+        .map_err(|_| {
+            format!(
+                "macOS did not finish printing the PDF within {} seconds",
+                EXPORT_PRINT_LIMIT.as_secs()
+            )
+        })
+        .and_then(|reply| reply.map_err(crate::error)?);
+    match &outcome {
+        Ok(()) => eprintln!("PDF export: printed"),
+        Err(error) => eprintln!("PDF export: {error}"),
+    }
+    outcome
 }

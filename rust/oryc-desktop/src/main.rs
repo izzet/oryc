@@ -788,10 +788,14 @@ fn control_request(
                 let mut retry = tokio::time::interval(std::time::Duration::from_millis(250));
                 retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 retry.tick().await;
+                eprintln!("PDF export: waiting for the page to prepare");
                 loop {
                     tokio::select! {
                         _ = &mut rx => break,
-                        _ = tokio::time::sleep_until(deadline) => break,
+                        _ = tokio::time::sleep_until(deadline) => {
+                            eprintln!("PDF export: the page did not prepare in time");
+                            break;
+                        }
                         _ = retry.tick() => {
                             let _ = app.emit_to(label, "prepare-export-pdf", &token);
                         }

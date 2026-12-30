@@ -227,7 +227,8 @@ try {
     const cli = (...args) => {
       const result = spawnSync(launcher, args, {
         encoding: 'utf8',
-        timeout: 40000,
+        // Longer than the CLI's own limits, so that its error is the one shown.
+        timeout: 75000,
         windowsHide: true,
         env: {
           ...process.env,

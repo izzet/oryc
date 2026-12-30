@@ -131,9 +131,11 @@ function rustModule(colors) {
     const list = [...channels, 'ff'].map((channel) => `0x${channel}`);
     return `pub const ${name}: Color = Color(${list.join(', ')});`;
   });
-  // Only the Windows PDF export reads the print color.
+  // Only the Windows and Linux PDF exports read the print color.
   const guarded = lines.flatMap((line) =>
-    line.includes(' PRINT_') ? ['#[cfg(windows)]', line] : [line],
+    line.includes(' PRINT_')
+      ? ['#[cfg(any(windows, target_os = "linux"))]', line]
+      : [line],
   );
   return [`// ${source}`, 'use tauri::window::Color;', '', ...guarded, ''].join(
     '\n',

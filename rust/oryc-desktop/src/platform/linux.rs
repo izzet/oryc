@@ -1,25 +1,61 @@
-use crate::{BLANK_WINDOW, WindowRegistry};
-use std::{path::Path, sync::Arc, time::Duration};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use crate::{BLANK_WINDOW, WindowRegistry, colors::PRINT_BG};
+use gtk::{
+    glib::{object::ObjectExt, translate::ToGlibPtr},
+    prelude::WidgetExt,
+};
+use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
+use tauri::{AppHandle, Manager, WebviewWindow, window::Color};
+use webkit2gtk::{PrintOperationExt, WebViewExt};
 
 /// How long `oryc export` waits for the page to get ready to print.
 pub const EXPORT_PREPARE_LIMIT: Duration = Duration::from_secs(15);
 
-pub struct StartupGuard;
-
-pub fn prepare_startup(_args: &[String]) -> Option<StartupGuard> {
-    Some(StartupGuard)
+pub struct StartupGuard {
+    separate_window: bool,
+    integrate_desktop: bool,
 }
 
-pub fn configure_context(context: tauri::Context<tauri::Wry>) -> tauri::Context<tauri::Wry> {
+pub fn prepare_startup(args: &[String]) -> Option<StartupGuard> {
+    Some(StartupGuard {
+        separate_window: args.len() > 1,
+        integrate_desktop: !cfg!(debug_assertions)
+            || std::env::var_os("ORYC_TEST_DATA_DIR").is_none(),
+    })
+}
+
+pub fn configure_context(
+    #[allow(unused_mut)] mut context: tauri::Context<tauri::Wry>,
+) -> tauri::Context<tauri::Wry> {
+    #[cfg(all(feature = "e2e", debug_assertions))]
+    {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        if let Some(directory) = std::env::var_os("ORYC_TEST_DATA_DIR") {
+            let mut hasher = DefaultHasher::new();
+            directory.hash(&mut hasher);
+            // Exercise the real single-instance callback without contacting installed Oryc.
+            context.config_mut().identifier = format!("app.oryc.e2e-{:x}", hasher.finish());
+        }
+    }
     context
 }
 
 pub fn configure_builder(
     builder: tauri::Builder<tauri::Wry>,
-    _startup: &StartupGuard,
+    startup: &StartupGuard,
 ) -> tauri::Builder<tauri::Wry> {
-    builder
+    if (startup.integrate_desktop || cfg!(feature = "e2e")) && !startup.separate_window {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if args.get(1).is_none_or(|arg| arg != crate::AGENT_OPEN) {
+                focus_window_by_label(app, crate::MAIN_WINDOW);
+            }
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::route_in_window(&app, crate::MAIN_WINDOW, args, &cwd, false);
+            });
+        }))
+    } else {
+        builder
+    }
 }
 
 pub fn configure_webview_builder<'a>(
@@ -40,7 +76,66 @@ pub fn setup_app(
     _hidden_startup: bool,
     _startup: &StartupGuard,
 ) -> anyhow::Result<bool> {
+    // The Wayland app_id and X11 WM_CLASS must match Oryc.desktop, or Linux
+    // docks show a generic icon. Set both before any window exists:
+    // GTK already took the class half of WM_CLASS from the binary's name.
+    unsafe extern "C" {
+        fn g_set_prgname(prgname: *const std::ffi::c_char);
+    }
+    unsafe { g_set_prgname(c"Oryc".as_ptr()) };
+    gtk::gdk::set_program_class("Oryc");
     Ok(true)
+}
+
+/// ChromeOS finds a window's launcher entry by its app ID. GTK follows the ID
+/// with a `gtk_shell1` message that carries no application ID, and ChromeOS's
+/// Wayland proxy takes that as a new ID, `(null)`. Keep GTK from sending it.
+pub fn setup_window(window: &WebviewWindow) {
+    if std::env::var_os("SOMMELIER_VM_IDENTIFIER").is_none() {
+        return;
+    }
+    let Ok(window) = window.gtk_window() else {
+        return;
+    };
+    // GTK fills these in as the window is realized, which may already be done.
+    if window.is_realized() {
+        clear_dbus_properties(&window);
+    }
+    window.connect_realize(clear_dbus_properties);
+}
+
+fn clear_dbus_properties(window: &gtk::ApplicationWindow) {
+    unsafe extern "C" {
+        // GTK sets these through this call; there is no public one to unset them.
+        fn gdk_wayland_window_set_dbus_properties_libgtk_only(
+            window: *mut std::ffi::c_void,
+            application_id: *const std::ffi::c_char,
+            app_menu_path: *const std::ffi::c_char,
+            menubar_path: *const std::ffi::c_char,
+            window_object_path: *const std::ffi::c_char,
+            application_object_path: *const std::ffi::c_char,
+            unique_bus_name: *const std::ffi::c_char,
+        );
+    }
+    let Some(surface) = window.window() else {
+        return;
+    };
+    if surface.type_().name() == "GdkWaylandWindow" {
+        let none = std::ptr::null();
+        let surface: *mut gtk::gdk::ffi::GdkWindow = surface.to_glib_none().0;
+        // SAFETY: a live Wayland window, and every string may be null.
+        unsafe {
+            gdk_wayland_window_set_dbus_properties_libgtk_only(
+                surface.cast(),
+                none,
+                none,
+                none,
+                none,
+                none,
+                none,
+            );
+        }
+    }
 }
 
 pub fn finish_startup_route(
@@ -98,8 +193,67 @@ pub fn skip_startup_flag(arg: &str) -> bool {
 }
 
 pub async fn print_webview_to_pdf(
-    _window: &WebviewWindow,
-    _destination: &Path,
+    window: &WebviewWindow,
+    destination: &Path,
 ) -> Result<(), String> {
-    Err("PDF export is currently supported on Windows and macOS".into())
+    let uri = tauri::Url::from_file_path(destination)
+        .map_err(|()| "PDF export needs an absolute destination path".to_owned())?
+        .to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+    window
+        .with_webview(move |platform| print_to_file(&platform.inner(), &uri, tx))
+        .map_err(crate::error)?;
+    rx.await.map_err(crate::error)?
+}
+
+fn print_to_file(
+    webview: &webkit2gtk::WebView,
+    uri: &str,
+    reply: tokio::sync::oneshot::Sender<Result<(), String>>,
+) {
+    let settings = gtk::PrintSettings::new();
+    // GTK selects its file backend by the printer's translated name.
+    settings.set_printer(&gtk::glib::dgettext(Some("gtk30"), "Print to File"));
+    settings.set("output-uri", Some(uri));
+    settings.set("output-file-format", Some("pdf"));
+
+    // 0.75 inches, matching the Windows and macOS export margins.
+    const MARGIN_INCHES: f64 = 0.75;
+    let page = gtk::PageSetup::new();
+    page.set_top_margin(MARGIN_INCHES, gtk::Unit::Inch);
+    page.set_bottom_margin(MARGIN_INCHES, gtk::Unit::Inch);
+    page.set_left_margin(MARGIN_INCHES, gtk::Unit::Inch);
+    page.set_right_margin(MARGIN_INCHES, gtk::Unit::Inch);
+
+    // Keep the page margins white when the app is in dark mode.
+    let previous_background = webview.background_color();
+    let Color(r, g, b, a) = PRINT_BG;
+    let channel = |value: u8| f64::from(value) / 255.0;
+    webview.set_background_color(&gtk::gdk::RGBA::new(
+        channel(r),
+        channel(g),
+        channel(b),
+        channel(a),
+    ));
+
+    let operation = webkit2gtk::PrintOperation::new(webview);
+    operation.set_print_settings(&settings);
+    operation.set_page_setup(&page);
+
+    let reply = Rc::new(RefCell::new(Some(reply)));
+    let failure = Rc::clone(&reply);
+    operation.connect_failed(move |_, error| {
+        if let Some(reply) = failure.borrow_mut().take() {
+            let _ = reply.send(Err(format!("PDF export failed: {error}")));
+        }
+    });
+    // "finished" also follows "failed", and must restore the background either way.
+    let webview = webview.clone();
+    operation.connect_finished(move |_| {
+        webview.set_background_color(&previous_background);
+        if let Some(reply) = reply.borrow_mut().take() {
+            let _ = reply.send(Ok(()));
+        }
+    });
+    operation.print();
 }

@@ -661,6 +661,29 @@ export async function verify(plan: Plan) {
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
     }
+    const app = document.querySelector<HTMLElement>('.app')!;
+    const dialog = document.createElement('div');
+    dialog.className = 'dialog';
+    app.append(dialog);
+    check(
+      getComputedStyle(dialog).color === getComputedStyle(app).color &&
+        getComputedStyle(dialog).fontFamily ===
+          getComputedStyle(app).fontFamily,
+      'PDF.js styles leave app dialogs alone',
+    );
+    dialog.remove();
+    for (const list of document.querySelectorAll<HTMLElement>(
+      '.reader .menu-list',
+    )) {
+      list.showPopover();
+      check(
+        Array.from(list.querySelectorAll('button')).every(
+          (button) => button.getBoundingClientRect().height < 48,
+        ),
+        'Menu items keep their natural height',
+      );
+      list.hidePopover();
+    }
     // PR #5 makes fit modes recompute after outline/window resizing. Validate
     // current anchor geometry after that recomputation, not the old page spacing.
     fitWidth.click();

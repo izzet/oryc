@@ -56,6 +56,21 @@ select {
   padding: 9px 11px;
   min-width: 0;
 }
+/* WebKit paints a native dropdown grey and taller than the fields beside it,
+   whatever its background, so the control and its arrow are drawn here. */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
@@ -128,6 +143,8 @@ button {
 .menu-list {
   position: fixed;
   inset: auto;
+  /* WebKitGTK stretches a popover's default fit-content height to the window. */
+  height: auto;
   margin: 0;
   min-width: 190px;
   padding: 5px;
@@ -1000,6 +1017,7 @@ button {
 .status-details {
   position: fixed;
   inset: auto 12px 40px auto;
+  height: auto;
   margin: 0;
   width: 380px;
   max-width: calc(100vw - 24px);
@@ -1071,6 +1089,10 @@ button {
   box-shadow: 0 25px 100px var(--shadow-strong);
   border-radius: 15px;
   padding: 28px;
+  /* PDF.js styles a `.dialog` of its own: without these, its font and its
+     text color apply, and that color follows the system, not the app theme. */
+  color: var(--text);
+  font: inherit;
 }
 .dialog header {
   display: flex;

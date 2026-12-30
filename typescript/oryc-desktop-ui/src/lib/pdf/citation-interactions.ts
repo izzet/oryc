@@ -27,6 +27,8 @@ export class CitationInteractions {
   private pointerInPreview = false;
   private disposed = false;
   private restoringFocus = false;
+  private scrollLeft = 0;
+  private scrollTop = 0;
   private resize: ResizeObserver;
 
   constructor(
@@ -75,10 +77,25 @@ export class CitationInteractions {
         capture: true,
       },
     );
-    container.addEventListener('scroll', () => this.dismiss(), {
-      signal,
-      passive: true,
-    });
+    this.scrollLeft = container.scrollLeft;
+    this.scrollTop = container.scrollTop;
+    container.addEventListener(
+      'scroll',
+      () => {
+        if (
+          container.scrollLeft === this.scrollLeft &&
+          container.scrollTop === this.scrollTop
+        )
+          return;
+        this.scrollLeft = container.scrollLeft;
+        this.scrollTop = container.scrollTop;
+        this.dismiss();
+      },
+      {
+        signal,
+        passive: true,
+      },
+    );
     document.addEventListener(
       'pointerdown',
       (e) => {
@@ -403,6 +420,8 @@ export class CitationInteractions {
     )
       return;
     this.hold();
+    this.scrollLeft = this.container.scrollLeft;
+    this.scrollTop = this.container.scrollTop;
     if (anchor === this.anchor) return;
     const known = this.known.get(anchor);
     if (known?.group && known.group.key === this.preview?.citation.group?.key) {

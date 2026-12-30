@@ -80,6 +80,8 @@ pub fn configure_webview_builder<'a>(
     builder.data_directory(runtime_dir.to_path_buf())
 }
 
+pub fn setup_window(_window: &tauri::WebviewWindow) {}
+
 pub fn setup_menu(_app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }

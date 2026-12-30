@@ -1,0 +1,10 @@
+[Desktop Entry]
+Categories={{categories}}
+Comment={{comment}}
+Exec={{exec}} %F
+Icon={{icon}}
+MimeType=application/pdf;image/png;image/jpeg;image/webp;text/markdown;
+Name={{name}}
+StartupWMClass={{name}}
+Terminal=false
+Type=Application

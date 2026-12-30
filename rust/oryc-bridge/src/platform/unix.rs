@@ -100,7 +100,7 @@ pub fn mux_ready_for_host(transport: &HostTransport, host: &str) -> Result<SshCo
     match transport {
         HostTransport::OpenSsh => bridge::ensure_openssh_ready_for_host(host),
         HostTransport::Wsl { .. } => {
-            bail!("WSL transport is Windows-only; re-add '{host}' with `--openssh` on macOS")
+            bail!("WSL transport is Windows-only; re-add '{host}' with `--openssh`")
         }
         HostTransport::Ssh => bail!("Direct SSH transport does not use ControlMaster"),
     }
@@ -116,7 +116,7 @@ pub fn check_mux_master(
         HostTransport::OpenSsh => {
             bridge::check_openssh_control_master(control, host, cleanup_stale)
         }
-        _ => bail!("Unsupported mux transport on macOS: {}", transport.label()),
+        _ => bail!("Unsupported mux transport: {}", transport.label()),
     }
 }
 

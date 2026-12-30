@@ -147,10 +147,12 @@ test('a short right-column bibliography does not merge with body text or page-nu
   );
 });
 
+const python = process.platform === 'win32' ? 'python' : 'python3';
+
 test('PDF range endpoints expand to eight entries across pages and columns', async () => {
   const fixture = `${directory}/groups.pdf`;
   assert.equal(
-    spawnSync('python', ['tools/make_fixture.py', fixture, '--groups']).status,
+    spawnSync(python, ['tools/make_fixture.py', fixture, '--groups']).status,
     0,
   );
   const task = pdfjs.getDocument({
@@ -357,10 +359,7 @@ test('bibliography columns retain widely spaced words within a line', () => {
 
 test('PDF.js fixture resolves linked numeric citations and excludes section navigation', async () => {
   const fixture = `${directory}/linked.pdf`;
-  assert.equal(
-    spawnSync('python', ['tools/make_fixture.py', fixture]).status,
-    0,
-  );
+  assert.equal(spawnSync(python, ['tools/make_fixture.py', fixture]).status, 0);
   const task = pdfjs.getDocument({
     data: new Uint8Array(readFileSync(fixture)),
     standardFontDataUrl: `${pdfRoot}/standard_fonts/`,

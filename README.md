@@ -41,11 +41,22 @@ what Oryc connects to and what the bridge changes on a remote host.
 
 ## Install
 
-| Platform         | Status    |
-| ---------------- | --------- |
-| Windows (64-bit) | Available |
-| macOS (12+)      | Available |
-| Linux            | Planned   |
+| Platform         | Status      |
+| ---------------- | ----------- |
+| Windows (64-bit) | Available   |
+| macOS (12+)      | Available   |
+| Linux            | From source |
+
+### Linux
+
+There is no released package yet. On Debian or Ubuntu, install the
+[Tauri build prerequisites](https://tauri.app/start/prerequisites/), then build and
+install a `.deb` from a checkout:
+
+```sh
+pnpm install
+pnpm app:install
+```
 
 ### macOS
 

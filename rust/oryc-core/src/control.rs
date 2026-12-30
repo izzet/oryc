@@ -357,6 +357,9 @@ pub struct Window {
 }
 
 /// Keeps a [`Window::watch_requests`] or [`AppHost::watch_requests`] subscription alive until dropped.
+///
+/// Linux polls instead: inotify can miss a request written into a folder created
+/// a moment earlier, before the watch on that folder exists.
 #[cfg(all(any(windows, target_os = "macos"), feature = "backend"))]
 pub struct RequestWatcher {
     _watcher: notify::RecommendedWatcher,

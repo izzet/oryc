@@ -39,19 +39,30 @@
     "targets": [
       "nsis",
       "dmg",
-      "app"
+      "app",
+      "deb"
     ],
+    "category": "Utility",
     "publisher": "Izzet Yildirim",
     "shortDescription": "You and your agent, on the same page.",
     "icon": [
       "icons/oryc.png",
       "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/icon.ico",
+      "icons/128x128.png",
+      "icons/64x64.png",
+      "icons/48x48.png",
+      "icons/32x32.png"
     ],
     "externalBin": [
       "binaries/oryc",
       "binaries/oryc-bridge"
     ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "installer/oryc.desktop"
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-"

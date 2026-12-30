@@ -62,6 +62,8 @@ pub fn configure_webview_builder<'a>(
     builder
 }
 
+pub fn setup_window(_window: &tauri::WebviewWindow) {}
+
 pub fn setup_menu(app: &AppHandle) -> tauri::Result<()> {
     let preferences = MenuItem::with_id(
         app,

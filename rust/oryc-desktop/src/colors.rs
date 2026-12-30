@@ -3,5 +3,5 @@ use tauri::window::Color;
 
 pub const DARK_BG: Color = Color(0x12, 0x1a, 0x18, 0xff);
 pub const LIGHT_BG: Color = Color(0xfc, 0xfa, 0xf3, 0xff);
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub const PRINT_BG: Color = Color(0xff, 0xff, 0xff, 0xff);

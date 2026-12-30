@@ -186,13 +186,17 @@ build time without turning pull-request caches into trusted main-branch caches.
    all targets/features and warnings denied, run every Rust test in the workspace,
    then execute local-only WebView2 scenarios. Test reports are retained for seven
    days, even on failure when reports were produced.
-3. **macOS build and GUI tests:** build the macOS executables, run Clippy with all
+3. **Linux build and GUI tests:** build the desktop app, CLI and bridge, run
+   Clippy with all targets/features and warnings denied, package the `.deb`, run
+   every Rust test in the workspace, then execute local-only WebKitGTK scenarios
+   on a virtual display.
+4. **macOS build and GUI tests:** build the macOS executables, run Clippy with all
    targets/features and warnings denied, run workspace Rust tests, then execute
    local-only WKWebView scenarios.
-4. **CI gate:** always evaluate all prerequisite results and succeed only when
+5. **CI gate:** always evaluate all prerequisite results and succeed only when
    every check succeeded. Configure this stable name as the required main-branch check.
 
-Both GUI test jobs build with coverage instrumentation and upload a Rust report to
+All GUI test jobs build with coverage instrumentation and upload a Rust report to
 [Codecov](https://codecov.io/gh/izzet/oryc) that counts the Rust tests and the GUI
 tests together. A process that is killed writes no coverage, so the GUI test runner
 asks the app to quit instead.

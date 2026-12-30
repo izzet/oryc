@@ -8,7 +8,7 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { invoke } from '@tauri-apps/api/core';
-  import { listen } from '@tauri-apps/api/event';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import {
     altShortcut,
     modBadge,
@@ -1041,23 +1041,26 @@
     let unlisten: (() => void) | undefined;
     let disposed = false;
     let inFlightToken = '';
-    void listen<string>('prepare-export-pdf', (event) => {
-      const token = event.payload;
-      if (inFlightToken === token) return;
-      inFlightToken = token;
-      void (async () => {
-        try {
-          await prepareForPrint();
-        } finally {
-          await invoke('finish_prepare_export', {
-            token,
-          }).catch(() => {});
-        }
-      })();
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    });
+    const self = getCurrentWebviewWindow();
+    void self
+      .listen<string>('prepare-export-pdf', (event) => {
+        const token = event.payload;
+        if (inFlightToken === token) return;
+        inFlightToken = token;
+        void (async () => {
+          try {
+            await prepareForPrint();
+          } finally {
+            await invoke('finish_prepare_export', {
+              token,
+            }).catch(() => {});
+          }
+        })();
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
     return () => {
       disposed = true;
       unlisten?.();

@@ -18,6 +18,8 @@ pub const DESKTOP_BINARY: &str = "oryc-desktop.exe";
 pub const BRIDGE_BINARY: &str = "oryc-bridge.exe";
 pub const BRIDGE_SUBCOMMANDS_USAGE: &str = "start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | reconnect HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off";
 
+pub const RECONNECT_USAGE: &str = "Usage: oryc bridge reconnect HOST [--wsl [DISTRO]]";
+
 pub fn configure_detached_command(command: &mut Command) {
     detach_launcher_handles();
     command.creation_flags(CREATE_NO_WINDOW);

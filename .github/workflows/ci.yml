@@ -75,6 +75,8 @@ jobs:
       - run: pnpm ui:build
       - run: pnpm website:build
       - run: cargo test -p oryc-core --locked
+      # Remote hosts run the CLI on Linux, which no other job compiles.
+      - run: cargo clippy -p oryc-cli -p oryc-bridge --all-targets --locked -- -D warnings
 
   windows:
     name: Windows build and GUI tests

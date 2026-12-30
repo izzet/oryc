@@ -1,11 +1,13 @@
 use crate::{BLANK_WINDOW, WindowRegistry, document_windows, jump_list};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewWindow, window::Color};
 
 use crate::colors::PRINT_BG;
 
-pub const EXPLORER_OPEN_ARG: Option<&str> = Some(document_windows::EXPLORER_OPEN);
+/// How long `oryc export` waits for the page to get ready to print.
+pub const EXPORT_PREPARE_LIMIT: Duration = Duration::from_secs(60);
 
 pub struct StartupGuard {
     pub separate_window: bool,
@@ -93,7 +95,6 @@ pub fn setup_app(
     if startup.integrate_taskbar && !hidden_startup {
         let jump_list_lock = runtime_dir.join("jump-list.lock");
         app.manage(jump_list::State::new(jump_list_lock));
-        jump_list::schedule(app.handle());
     }
     Ok(true)
 }
@@ -105,6 +106,9 @@ pub fn finish_startup_route(
     cwd: &Path,
     startup: StartupGuard,
 ) {
+    if app.try_state::<jump_list::State>().is_some() {
+        jump_list::schedule(app);
+    }
     let handle = app.clone();
     let label = label.to_owned();
     let cwd = cwd.to_string_lossy().into_owned();

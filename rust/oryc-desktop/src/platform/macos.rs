@@ -22,11 +22,15 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 use tauri::{
     ActivationPolicy, AppHandle, Emitter, Manager, WebviewWindow,
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
 };
+
+/// How long `oryc export` waits for the page to get ready to print.
+pub const EXPORT_PREPARE_LIMIT: Duration = Duration::from_secs(15);
 
 struct AppHostHolder(Mutex<Option<Arc<control::AppHost>>>);
 struct HeadlessStartup(AtomicBool);

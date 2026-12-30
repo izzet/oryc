@@ -305,6 +305,11 @@ fn run_bridge(args: &[String]) -> Result<()> {
             platform::warn_after_add(&transport);
         }
         [sub, rest @ ..] if sub == "reconnect" => {
+            ensure!(
+                rest.iter().any(|arg| !arg.starts_with('-')),
+                "{}",
+                platform::RECONNECT_USAGE
+            );
             let (host, parsed_transport, explicit_mux) = platform::parse_bridge_host_args(rest)?;
             let config = bridge::load_hosts(&home_dir)?;
             let mux_transport = platform::resolve_reconnect_transport(

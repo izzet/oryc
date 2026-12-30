@@ -135,7 +135,8 @@ references are pinned to reviewed commit SHAs; pnpm and Cargo caches reduce repe
 build time without turning pull-request caches into trusted main-branch caches.
 
 1. **Quality and core tests (Ubuntu):** formatting, ESLint, design tokens,
-   Svelte/TypeScript, Rustfmt, frontend build and portable core tests.
+   Svelte/TypeScript, Rustfmt, frontend build, portable core tests, and Clippy on
+   the CLI and bridge as built for Linux.
 2. **Windows build and GUI tests:** build the normal executables, run Clippy with
    all targets/features and warnings denied, run every Rust test in the workspace
    with coverage, upload it to [Codecov](https://codecov.io/gh/izzet/oryc), then execute

@@ -12,6 +12,8 @@ pub const DESKTOP_BINARY: &str = "oryc-desktop";
 pub const BRIDGE_BINARY: &str = "oryc-bridge";
 pub const BRIDGE_SUBCOMMANDS_USAGE: &str = "start | stop | status [--json] | reload | list | add HOST [--openssh] | reconnect HOST [--openssh] | remove HOST | herdr-sync on|off | autostart on|off|status";
 
+pub const RECONNECT_USAGE: &str = "Usage: oryc bridge reconnect HOST [--openssh]";
+
 const LAUNCH_AGENT_LABEL: &str = "app.oryc.bridge";
 
 pub fn configure_detached_command(command: &mut Command) {

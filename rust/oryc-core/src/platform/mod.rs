@@ -1,11 +1,11 @@
-#[cfg(target_os = "linux")]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use linux::*;
 #[cfg(target_os = "macos")]
 pub use macos::*;

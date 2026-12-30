@@ -1,6 +1,9 @@
 use crate::{BLANK_WINDOW, WindowRegistry};
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager, WebviewWindow};
+
+/// How long `oryc export` waits for the page to get ready to print.
+pub const EXPORT_PREPARE_LIMIT: Duration = Duration::from_secs(15);
 
 pub struct StartupGuard;
 

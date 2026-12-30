@@ -70,6 +70,7 @@ impl WindowRegistry {
             .ok_or_else(|| "This Oryc window is no longer available".to_owned())
     }
 
+    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn remove(&self, label: &str) -> Option<Arc<WindowSession>> {
         self.0.lock().unwrap().remove(label)
     }
@@ -780,7 +781,7 @@ fn control_request(
                 .insert(token.clone(), tx);
             let _ = app.emit_to(label, "prepare-export-pdf", &token);
             let wait_limit = std::time::Duration::from_secs(timeout_seconds.clamp(5, 60));
-            let prepare_limit = wait_limit.min(std::time::Duration::from_secs(15));
+            let prepare_limit = wait_limit.min(platform::EXPORT_PREPARE_LIMIT);
             let exported = tauri::async_runtime::block_on(async {
                 let mut rx = rx;
                 let deadline = tokio::time::Instant::now() + prepare_limit;

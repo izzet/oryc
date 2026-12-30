@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+  import type { UnlistenFn } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import pdfIcon from '../../../rust/oryc-desktop/icons/pdf.ico?url';
   import markdownIcon from '../../../rust/oryc-desktop/icons/markdown.ico?url';
   import imageIcon from '../../../rust/oryc-desktop/icons/image.ico?url';
@@ -219,9 +220,11 @@
       }
     };
     try {
-      unlisten.push(await listen('state-changed', () => void refresh()));
+      // A plain `listen` would also get events aimed at other windows.
+      const self = getCurrentWebviewWindow();
+      unlisten.push(await self.listen('state-changed', () => void refresh()));
       unlisten.push(
-        await listen<string>('menu-action', ({ payload }) => {
+        await self.listen<string>('menu-action', ({ payload }) => {
           switch (payload) {
             case 'open-file':
               void local();

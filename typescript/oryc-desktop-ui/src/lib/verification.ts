@@ -1885,11 +1885,20 @@ export async function verify(plan: Plan) {
     )!;
     if (crosshairToggle.getAttribute('aria-pressed') === 'false')
       crosshairToggle.click();
-    pointer('pointermove', 2, 3);
-    await until(
-      () => readout().includes('2, 3') && readout().includes('#FF0000'),
-      'source pixel readout',
-    );
+    // Moved again on each try: the app keeps only the last position of a frame,
+    // so a real mouse event on the test machine can replace a single move.
+    await until(() => {
+      const sampled =
+        readout().includes('2, 3') && readout().includes('#FF0000');
+      if (!sampled) pointer('pointermove', 2, 3);
+      return sampled;
+    }, 'source pixel readout').catch((error: unknown) => {
+      const box = (element: Element) =>
+        JSON.stringify(element.getBoundingClientRect());
+      throw new Error(
+        `${String(error)}; readout ${readout()}; overlay ${box(overlay)} (attached ${overlay.isConnected}); surface ${box(surface)}`,
+      );
+    });
     check(
       !!document.querySelector('.image-guide.horizontal'),
       'Hover renders a crosshair and samples the source pixel',

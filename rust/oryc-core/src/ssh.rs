@@ -18,6 +18,8 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 #[cfg(test)]
+mod connect_tests;
+#[cfg(test)]
 pub(crate) mod test_server;
 
 pub fn home() -> PathBuf {

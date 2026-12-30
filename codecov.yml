@@ -7,3 +7,7 @@ coverage:
     patch:
       default:
         informational: true
+# Code that exists only to test would pad the figure.
+ignore:
+  - rust/oryc-core/src/ssh/connect_tests.rs
+  - rust/oryc-core/src/ssh/test_server.rs

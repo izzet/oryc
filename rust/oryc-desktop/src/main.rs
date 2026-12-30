@@ -995,7 +995,7 @@ fn main() {
             let exiting = matches!(event, tauri::RunEvent::Exit);
             platform::handle_run_event(app, event);
             if exiting {
-                verification::save_coverage();
+                oryc_core::coverage::save();
             }
         });
 }

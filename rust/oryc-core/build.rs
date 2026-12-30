@@ -61,6 +61,7 @@ fn watch_git_head(repo_root: &Path) {
 }
 
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(coverage)");
     println!("cargo:rerun-if-env-changed=ORYC_GIT_SHA");
     println!("cargo:rerun-if-env-changed=ORYC_GIT_DIRTY");
     println!("cargo:rerun-if-env-changed=ORYC_BUILD_DATE");

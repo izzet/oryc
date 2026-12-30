@@ -37,19 +37,6 @@ pub fn watch_for_quit(app: &tauri::AppHandle) {
     let _ = app;
 }
 
-/// Writes the coverage data of an instrumented build. Windows ends the app with
-/// `ExitProcess`, which skips the step that would otherwise write it.
-pub fn save_coverage() {
-    #[cfg(coverage)]
-    {
-        unsafe extern "C" {
-            fn __llvm_profile_write_file() -> std::ffi::c_int;
-        }
-        // SAFETY: the profile runtime linked into instrumented builds provides it.
-        unsafe { __llvm_profile_write_file() };
-    }
-}
-
 #[derive(Serialize)]
 pub struct Plan {
     pub directory: String,

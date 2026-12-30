@@ -1016,6 +1016,8 @@ mod daemon {
             worker.stop_and_join();
         }
         log_line("[oryc-bridge] Daemon stopped");
+        // On Windows, dropping the process guard ends this process.
+        oryc_core::coverage::save();
         Ok(())
     }
 

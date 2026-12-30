@@ -7,6 +7,7 @@ pub mod bridge;
 mod cache;
 pub mod comments;
 pub mod control;
+pub mod coverage;
 #[cfg(feature = "backend")]
 mod failure;
 pub mod launch;

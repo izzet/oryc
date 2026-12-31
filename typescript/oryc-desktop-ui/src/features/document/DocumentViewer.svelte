@@ -27,6 +27,7 @@
   let {
     doc,
     pageColors,
+    recolorPages,
     onpagecolors,
     fullscreen,
     onfullscreen,
@@ -35,6 +36,7 @@
   }: {
     doc: DocumentInfo;
     pageColors: PageColors;
+    recolorPages: boolean;
     onpagecolors: (value: PageColors) => void;
     fullscreen: boolean;
     onfullscreen: (value: boolean) => Promise<void>;
@@ -214,6 +216,7 @@
       <Reader
         {doc}
         {pageColors}
+        {recolorPages}
         {onpagecolors}
         {commentsOpen}
         {commentsPanel}

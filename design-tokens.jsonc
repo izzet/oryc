@@ -1,4 +1,5 @@
-// Every color of the app and the website. After editing, run
+// Every color of the app and the website, and the numbers that shape a page's
+// colors. After editing, run
 // `pnpm design-tokens:generate` and commit the files it writes.
 //
 // A token's `$value` is one color, or a `dark` and a `light` one. A color is
@@ -36,6 +37,13 @@
     "frost": { "$value": "#f4f6f8" },
     "black": { "$value": "#000000" },
     "night": { "$value": "#050a12" },
+  },
+
+  // How the app colors the pages of a PDF.
+  "page": {
+    "$type": "number",
+    // Night mode lifts black and lowers white by this much contrast.
+    "night-contrast": { "$value": 0.73 },
   },
 
   // The desktop app. Each name is a CSS custom property: `bg` is `--bg`.

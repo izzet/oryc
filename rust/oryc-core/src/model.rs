@@ -296,6 +296,9 @@ pub struct State {
     pub recents: Vec<Recent>,
     pub settings: Settings,
     pub warning: Option<String>,
+    /// Set by the desktop app where CSS filters are too slow for PDF pages, so
+    /// the interface recolors each page as it draws it.
+    pub recolor_pages: bool,
 }
 
 #[cfg(test)]

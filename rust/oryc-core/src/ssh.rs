@@ -249,23 +249,27 @@ pub async fn resolve(target: &Target) -> Result<Config> {
         "certificatefile",
     ] {
         if let Some(value) = first(name) {
-            #[cfg(target_os = "macos")]
+            #[cfg(unix)]
             let hint = format!(
                 "Unsupported SSH setting {name}: direct connections do not support it. Run `oryc bridge add {alias} --openssh` and `oryc bridge reconnect {alias}` to use OpenSSH instead"
             );
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(unix))]
             let hint = format!(
                 "Unsupported SSH setting {name}: native direct connections are supported; edit this profile or choose a direct host"
             );
             ensure!(value == "none", "{hint}");
         }
     }
-    if let Some(value) = first("gssapiauthentication") {
-        #[cfg(target_os = "macos")]
+    // Debian and Ubuntu turn GSSAPI on for every host in /etc/ssh/ssh_config, so
+    // on Linux it says nothing about this one. Keys and passwords still work.
+    if !cfg!(target_os = "linux")
+        && let Some(value) = first("gssapiauthentication")
+    {
+        #[cfg(unix)]
         let hint = format!(
             "GSSAPI is not supported by direct connections. Run `oryc bridge add {alias} --openssh` and `oryc bridge reconnect {alias}` to use OpenSSH instead"
         );
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(unix))]
         let hint = "GSSAPI is not supported by this transport".to_owned();
         ensure!(value != "yes", "{hint}");
     }
@@ -432,7 +436,6 @@ impl tokio::io::AsyncWrite for ChildStdio {
 
 enum SessionTransport {
     Direct(client::Handle<Handler>),
-    #[cfg(any(windows, target_os = "macos"))]
     Mux(Box<tokio::sync::Mutex<tokio::process::Child>>),
 }
 
@@ -476,7 +479,6 @@ impl Session {
     pub fn needs_reconnect(&self, error: &anyhow::Error) -> bool {
         let disconnected = match &self.transport {
             SessionTransport::Direct(handle) => handle.is_closed(),
-            #[cfg(any(windows, target_os = "macos"))]
             SessionTransport::Mux(child) => child
                 .try_lock()
                 .is_ok_and(|mut proc_guard| matches!(proc_guard.try_wait(), Ok(Some(_)))),
@@ -484,7 +486,6 @@ impl Session {
         disconnected || transport_failure(error)
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
     async fn finish_mux_sftp(
         mut child: tokio::process::Child,
         alias: &str,
@@ -570,7 +571,7 @@ impl Session {
         })
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     fn configured_openssh(host: &str) -> bool {
         let Ok(dir) = crate::paths::home_dir() else {
             return false;
@@ -581,7 +582,7 @@ impl Session {
         config.uses_openssh(host)
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     async fn connect_openssh(target: &Target, cancel: &CancellationToken) -> Result<Self> {
         let Target::Remote {
             host: alias,
@@ -763,7 +764,7 @@ impl Session {
         {
             return Self::connect_wsl(target, distro.as_deref(), cancel).await;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(unix)]
         if let Target::Remote { host, .. } = target
             && Self::configured_openssh(host)
         {
@@ -1083,7 +1084,6 @@ impl Session {
                     .disconnect(russh::Disconnect::ByApplication, "Closed", "en")
                     .await;
             }
-            #[cfg(any(windows, target_os = "macos"))]
             SessionTransport::Mux(child) => {
                 let mut guard = child.lock().await;
                 let _ = guard.kill().await;

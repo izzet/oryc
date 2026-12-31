@@ -1,7 +1,7 @@
 //! Local-only test hooks. Writes and process launches are compiled only with `e2e`.
 use serde::Serialize;
 
-#[cfg(all(any(windows, target_os = "macos"), feature = "e2e"))]
+#[cfg(feature = "e2e")]
 fn launcher() -> Result<std::process::Command, String> {
     let desktop = std::env::current_exe().map_err(|e| e.to_string())?;
     let binary = if cfg!(windows) { "oryc.exe" } else { "oryc" };
@@ -10,7 +10,7 @@ fn launcher() -> Result<std::process::Command, String> {
     Ok(command)
 }
 
-#[cfg(all(any(windows, target_os = "macos"), feature = "e2e"))]
+#[cfg(feature = "e2e")]
 fn cli(command: &mut std::process::Command) -> Result<String, String> {
     let output = command.output().map_err(|e| e.to_string())?;
     if !output.status.success() {
@@ -152,7 +152,6 @@ pub async fn test_step(
                     "# Updated report\n\n[Next report](./next.md)\n",
                 )
                 .map_err(|e| e.to_string())?,
-                #[cfg(any(windows, target_os = "macos"))]
                 "cli_annotate" | "cli_show" | "cli_comment" => {
                     let args: Vec<String> =
                         serde_json::from_str(report.as_deref().ok_or("Missing CLI arguments")?)
@@ -160,7 +159,6 @@ pub async fn test_step(
                     let command = action.strip_prefix("cli_").unwrap();
                     cli(launcher()?.arg(command).args(args))?;
                 }
-                #[cfg(any(windows, target_os = "macos"))]
                 "launch" => {
                     cli(launcher()?
                         .env("ORYC_E2E_CHILD", "1")
@@ -194,7 +192,6 @@ pub async fn test_step(
                         return Err("Expected the CLI to reject an out-of-bounds rectangle".into());
                     }
                 }
-                #[cfg(any(windows, target_os = "macos"))]
                 "open_second" => {
                     let second = directory.join("second.pdf");
                     cli(launcher()?.arg("open").arg(&second))?;
@@ -210,7 +207,6 @@ pub async fn test_step(
                         ));
                     }
                 }
-                #[cfg(any(windows, target_os = "macos"))]
                 "close_second" => {
                     let second = directory.join("second.pdf");
                     let id = oryc_core::launch::target_id(&oryc_core::Target::Local {
@@ -272,7 +268,7 @@ pub fn test_child_report() -> Option<serde_json::Value> {
 
 #[tauri::command]
 pub async fn test_export_pdf(window: tauri::WebviewWindow, file: String) -> Result<u64, String> {
-    #[cfg(all(any(windows, target_os = "macos"), feature = "e2e"))]
+    #[cfg(feature = "e2e")]
     {
         let directory = std::path::PathBuf::from(
             std::env::var_os("ORYC_TEST_DATA_DIR").ok_or("No test directory")?,
@@ -293,7 +289,7 @@ pub async fn test_export_pdf(window: tauri::WebviewWindow, file: String) -> Resu
         }
         Ok(bytes.len() as u64)
     }
-    #[cfg(not(all(any(windows, target_os = "macos"), feature = "e2e")))]
+    #[cfg(not(feature = "e2e"))]
     {
         let _ = (window, file);
         Err("Verification PDF export hook is disabled".into())

@@ -8,6 +8,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -17,15 +18,16 @@ const targetRoot = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target');
 const desktop = resolve(root, 'rust/oryc-desktop');
 const [command, ...options] = process.argv.slice(2);
 const packageApp = command === 'package' || command === 'install';
-if (
-  packageApp &&
-  process.platform !== 'win32' &&
-  process.platform !== 'darwin'
-) {
-  throw new Error('The Oryc installer must be built on Windows or macOS.');
+const bundleTarget = { win32: 'nsis', darwin: 'app', linux: 'deb' }[
+  process.platform
+];
+if (packageApp && !bundleTarget) {
+  throw new Error(
+    'The Oryc installer must be built on Windows, macOS or Linux.',
+  );
 }
 const args = packageApp
-  ? ['build', '--bundles', process.platform === 'win32' ? 'nsis' : 'app']
+  ? ['build', '--bundles', bundleTarget]
   : [command, ...options].filter(Boolean);
 const env = { ...process.env, CARGO_TARGET_DIR: targetRoot };
 let host;
@@ -96,6 +98,29 @@ child.on('exit', (code) => {
           `Oryc setup exited with code ${setup.status ?? 'unknown'}.`,
         );
       }
+      process.exitCode = setup.status ?? 1;
+    }
+    return;
+  }
+  if (process.platform === 'linux') {
+    const debArch = { x86_64: 'amd64', aarch64: 'arm64' }[host.split('-')[0]];
+    if (!debArch)
+      throw new Error(`Unsupported Linux package architecture: ${host}`);
+    const debDir = resolve(targetRoot, 'release/bundle/deb');
+    const debName = readdirSync(debDir).find((name) =>
+      name.endsWith(`_${version}_${debArch}.deb`),
+    );
+    if (!debName)
+      throw new Error(`No ${version} ${debArch} package found in ${debDir}`);
+    const deb = resolve(debDir, debName);
+    console.log(`Package: ${deb}`);
+    if (command === 'install') {
+      const setup = spawnSync(
+        'sudo',
+        ['apt-get', 'install', '-y', '--reinstall', deb],
+        { stdio: 'inherit' },
+      );
+      if (setup.error) throw setup.error;
       process.exitCode = setup.status ?? 1;
     }
     return;

@@ -252,6 +252,7 @@ pub(crate) fn create_document_window(
             .background_color(background_for_theme(desired_theme));
         let webview_builder = platform::configure_webview_builder(webview_builder, &runtime_dir);
         let window = webview_builder.build()?;
+        platform::setup_window(&window, desired_theme);
         if desired_theme.is_none() {
             apply_window_appearance(&window, &initial_theme);
         }
@@ -286,7 +287,9 @@ fn release_snapshot(id: String, snapshot: String, window: WebviewWindow) -> Resu
 #[tauri::command]
 async fn state(window: WebviewWindow) -> Result<State, String> {
     let service = service_for(&window)?;
-    blocking(move || service.state()).await
+    let mut state = blocking(move || service.state()).await?;
+    state.recolor_pages = platform::recolor_pages();
+    Ok(state)
 }
 
 async fn open_or_focus(app: &AppHandle, result: anyhow::Result<String>) -> Result<String, String> {

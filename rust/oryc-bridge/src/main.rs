@@ -2,12 +2,6 @@
 
 mod platform;
 
-#[cfg(not(any(windows, target_os = "macos")))]
-fn main() {
-    platform::unsupported_main();
-}
-
-#[cfg(any(windows, target_os = "macos"))]
 fn main() {
     if let Err(error) = daemon::run() {
         daemon::log_line(&format!("fatal: {error:#}"));
@@ -15,7 +9,6 @@ fn main() {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 mod daemon {
     use crate::platform;
     use anyhow::{Context, Result, ensure};

@@ -62,6 +62,12 @@ pub fn configure_webview_builder<'a>(
     builder
 }
 
+pub fn recolor_pages() -> bool {
+    false
+}
+
+pub fn setup_window(_window: &tauri::WebviewWindow, _theme: Option<tauri::Theme>) {}
+
 pub fn setup_menu(app: &AppHandle) -> tauri::Result<()> {
     let preferences = MenuItem::with_id(
         app,

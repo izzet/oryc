@@ -369,7 +369,7 @@ pub use crate::platform::{
     check_wsl_control_master, ensure_wsl_ssh_ready, ensure_wsl_ssh_ready_for_host,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub use crate::platform::{
     check_openssh_control_master, ensure_openssh_ready, ensure_openssh_ready_for_host,
 };

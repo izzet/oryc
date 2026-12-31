@@ -78,6 +78,95 @@ jobs:
       # Remote hosts run the CLI on Linux, which no other job compiles.
       - run: cargo clippy -p oryc-cli -p oryc-bridge --all-targets --locked -- -D warnings
 
+  linux:
+    name: Linux build and GUI tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.101.0
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libssl-dev \
+            patchelf \
+            xvfb \
+            dbus-daemon
+      - run: pnpm install --frozen-lockfile
+      - name: Build Linux desktop, CLI, and bridge binaries
+        run: pnpm build
+      - name: Pack the Linux package
+        run: node tools/desktop.mjs build --debug --bundles deb
+      - name: Clippy (including test hooks)
+        run: pnpm rust:lint
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      # The runner has no display or session bus, so the GUI tests bring their own.
+      # Without the DMA-BUF renderer they also cover how pages are then recolored;
+      # the macOS and Windows jobs cover the CSS filters.
+      - name: Native Linux Rust tests and WebKitGTK tests, with coverage
+        env:
+          ORYC_UI_COVERAGE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          eval "$(cargo llvm-cov show-env --sh)"
+          cargo llvm-cov clean --workspace
+          trap 'cargo llvm-cov report --lcov --output-path lcov.info' EXIT
+          cargo test --workspace --locked
+          dbus-run-session -- xvfb-run --auto-servernum pnpm e2e
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov.info
+          flags: linux
+          disable_search: true
+          fail_ci_if_error: false
+      - name: Upload interface coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: .verification/e2e/interface.lcov
+          flags: interface
+          disable_search: true
+          fail_ci_if_error: false
+      - name: Upload GUI test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-gui-test-reports
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            .verification/e2e/report.json
+            .verification/e2e/child-report.json
+            .verification/e2e/progress.log
+
   windows:
     name: Windows build and GUI tests
     runs-on: windows-2025
@@ -231,7 +320,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [commits, quality, windows, macos]
+    needs: [commits, quality, linux, windows, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -241,8 +330,10 @@ jobs:
           QUALITY_RESULT: ${{ needs.quality.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
           MACOS_RESULT: ${{ needs.macos.result }}
+          LINUX_RESULT: ${{ needs.linux.result }}
         run: |
           test "$COMMITS_RESULT" = success || test "$COMMITS_RESULT" = skipped
           test "$QUALITY_RESULT" = success
           test "$WINDOWS_RESULT" = success
           test "$MACOS_RESULT" = success
+          test "$LINUX_RESULT" = success

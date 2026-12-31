@@ -1,11 +1,8 @@
 mod platform;
 
 use anyhow::Result;
-#[cfg(any(windows, target_os = "macos"))]
 use anyhow::{Context, bail, ensure};
-#[cfg(any(windows, target_os = "macos"))]
 use oryc_core::{DocumentFormat, Target, bridge, comments, control, launch, paths};
-#[cfg(any(windows, target_os = "macos"))]
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -61,9 +58,20 @@ fn is_help_request(args: &[String]) -> bool {
             ))
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    if platform::uses_remote_bridge(&args) {
+        if is_help_request(&args) {
+            println!("{}", usage_text());
+            return Ok(());
+        }
+        if matches!(args.as_slice(), [flag] if flag == "--version" || flag == "-V") {
+            println!("oryc {}", oryc_core::build_version());
+            return Ok(());
+        }
+        return platform::run_remote_client(args);
+    }
     if let [action, rest @ ..] = args.as_slice()
         && action == "bridge"
         && !matches!(rest, [flag] if flag == "--help" || flag == "-h")
@@ -75,26 +83,10 @@ fn run() -> Result<()> {
     execute(&args, &cwd, &mut stdout)
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if is_help_request(&args) {
-        println!("{}", usage_text());
-        return Ok(());
-    }
-    if matches!(args.as_slice(), [flag] if flag == "--version" || flag == "-V") {
-        println!("oryc {}", oryc_core::build_version());
-        return Ok(());
-    }
-    platform::run_remote_client(args)
-}
-
-#[cfg(any(windows, target_os = "macos"))]
 fn bridge_dir() -> Result<PathBuf> {
     Ok(bridge::directory(&paths::runtime_dir()?))
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn resolve_bridge_exe() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("ORYC_BRIDGE_PATH") {
         let path = PathBuf::from(path);
@@ -114,7 +106,6 @@ fn resolve_bridge_exe() -> Result<PathBuf> {
     Ok(sibling)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
     use std::time::{Duration, Instant};
 
@@ -144,7 +135,6 @@ fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
     bail!("Timed out waiting for Oryc bridge daemon to start");
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> {
     if json {
         println!(
@@ -204,7 +194,6 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn run_bridge(args: &[String]) -> Result<()> {
     let bridge_dir = bridge_dir()?;
     if let Some(result) = platform::handle_bridge_extra(args, &bridge_dir) {
@@ -386,7 +375,6 @@ fn run_bridge(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq, Eq)]
 enum OpenPlan {
     Blank,
@@ -397,7 +385,6 @@ enum OpenPlan {
     },
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn parse_optional_target(args: &[String], cwd: &Path) -> Result<Option<Target>> {
     match args {
         [] => Ok(None),
@@ -416,7 +403,6 @@ fn parse_optional_target(args: &[String], cwd: &Path) -> Result<Option<Target>> 
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
     if let [action, rest @ ..] = args
         && action == "open"
@@ -469,7 +455,6 @@ fn parse_open_plan(mut args: &[String], cwd: &Path) -> Result<OpenPlan> {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn resolve_desktop_exe() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("ORYC_DESKTOP_PATH") {
         return Ok(PathBuf::from(path));
@@ -477,7 +462,6 @@ fn resolve_desktop_exe() -> Result<PathBuf> {
     platform::resolve_sibling_exe(platform::DESKTOP_BINARY)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     if is_help_request(args) {
         writeln!(out, "{}", usage_text())?;
@@ -581,7 +565,6 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq, Eq)]
 enum ExportSource {
     Id(String),
@@ -591,7 +574,6 @@ enum ExportSource {
     },
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq, Eq)]
 struct ExportPlan {
     source: ExportSource,
@@ -599,7 +581,6 @@ struct ExportPlan {
     timeout_seconds: u64,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn default_export_pdf_name(path: &str) -> String {
     let file_name = path
         .rsplit(['/', '\\'])
@@ -618,7 +599,6 @@ fn default_export_pdf_name(path: &str) -> String {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn parse_export_plan(mut args: &[String], cwd: &Path) -> Result<ExportPlan> {
     let mut id: Option<String> = None;
     let mut output: Option<String> = None;
@@ -781,20 +761,17 @@ fn parse_export_plan(mut args: &[String], cwd: &Path) -> Result<ExportPlan> {
     })
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 struct CloseWindowOnDrop {
     directory: PathBuf,
     id: String,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 impl Drop for CloseWindowOnDrop {
     fn drop(&mut self) {
         let _ = control::send(&self.directory, self.id.clone(), control::Action::Close);
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     let plan = parse_export_plan(args, cwd)?;
     ensure!(
@@ -882,12 +859,10 @@ fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn control_dir() -> Result<PathBuf> {
     Ok(control::directory(&paths::runtime_dir()?))
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn list(args: &[String], out: &mut impl Write) -> Result<()> {
     let json = match args {
         [] => false,
@@ -914,7 +889,6 @@ fn list(args: &[String], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn source(target: &Target) -> String {
     match target {
         Target::Local { path } => path.clone(),
@@ -922,7 +896,6 @@ fn source(target: &Target) -> String {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn inspect(mut args: &[String], out: &mut impl Write) -> Result<()> {
     let mut id = None;
     let mut json = false;
@@ -991,7 +964,6 @@ fn inspect(mut args: &[String], out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     let mut id = None;
     let mut rect = None;
@@ -1042,7 +1014,6 @@ fn presentation(mut args: &[String], annotate: bool) -> Result<()> {
     control::send(&control_dir()?, id, action).map(|_| ())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn anchor(
     page: Option<u32>,
     heading: Option<String>,
@@ -1056,7 +1027,6 @@ fn anchor(
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn rectangle(value: &str) -> Result<control::Rectangle> {
     let coordinates = value
         .split(',')
@@ -1074,7 +1044,6 @@ fn rectangle(value: &str) -> Result<control::Rectangle> {
     })
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn percent_rectangle(value: &str) -> Result<comments::PercentRect> {
     let coordinates = value
         .split(',')
@@ -1094,7 +1063,6 @@ fn percent_rectangle(value: &str) -> Result<comments::PercentRect> {
     Ok(rect)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq)]
 enum CommentSource {
     Id(String),
@@ -1103,7 +1071,6 @@ enum CommentSource {
 
 /// The anchor options given to `comment move`, read once the comment's kind
 /// is known.
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default, PartialEq)]
 struct Place {
     rect: Option<String>,
@@ -1113,7 +1080,6 @@ struct Place {
     occurrence: Option<u32>,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, PartialEq)]
 enum CommentAction {
     List {
@@ -1160,7 +1126,6 @@ enum CommentAction {
     },
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn comment_usage() -> &'static str {
     "Usage: oryc comment list (--id ID | TARGET) [--status open|resolved|all] [--wait [--timeout SECONDS]] [--json]\n\
      \x20      oryc comment add (--id ID | TARGET) (--rect X,Y,W,H | --page N [--rect X,Y,W,H] [--quote TEXT] | --heading TEXT [--quote TEXT] [--occurrence N] | --quote TEXT [--occurrence N]) --message TEXT [--author agent|user] [--json]\n\
@@ -1169,7 +1134,6 @@ fn comment_usage() -> &'static str {
      \x20      oryc comment (resolve | reopen | delete) (--id ID | TARGET) --comment COMMENT_ID [--json]"
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn parse_comment_author(value: &str) -> Result<comments::CommentAuthor> {
     match value {
         "agent" => Ok(comments::CommentAuthor::Agent),
@@ -1178,7 +1142,6 @@ fn parse_comment_author(value: &str) -> Result<comments::CommentAuthor> {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn parse_comment_status_filter(value: &str) -> Result<Option<comments::CommentStatus>> {
     match value {
         "open" => Ok(Some(comments::CommentStatus::Open)),
@@ -1188,7 +1151,6 @@ fn parse_comment_status_filter(value: &str) -> Result<Option<comments::CommentSt
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
     let Some((sub, mut rest)) = args.split_first() else {
         bail!("{}", comment_usage());
@@ -1419,7 +1381,6 @@ fn parse_comment_action(args: &[String], cwd: &Path) -> Result<CommentAction> {
 }
 
 /// Builds the anchor to move a comment to, of the same kind as the one it has.
-#[cfg(any(windows, target_os = "macos"))]
 fn moved_anchor(
     current: &comments::CommentAnchor,
     place: Place,
@@ -1475,7 +1436,6 @@ fn moved_anchor(
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn resolve_comment_target(source: CommentSource) -> Result<Target> {
     match source {
         CommentSource::Target(mut target) => {
@@ -1493,7 +1453,6 @@ fn resolve_comment_target(source: CommentSource) -> Result<Target> {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn notify_comments_changed(target: &Target) {
     let Ok(directory) = control_dir() else {
         return;
@@ -1509,7 +1468,6 @@ fn notify_comments_changed(target: &Target) {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn format_anchor(anchor: &comments::CommentAnchor) -> String {
     match anchor {
         comments::CommentAnchor::Image { rect } => {
@@ -1531,7 +1489,6 @@ fn format_anchor(anchor: &comments::CommentAnchor) -> String {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> Result<()> {
     let status = match comment.status {
         comments::CommentStatus::Open => "open",
@@ -1571,7 +1528,6 @@ fn print_comment_summary(comment: &comments::Comment, out: &mut impl Write) -> R
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn print_comments(rows: &[comments::Comment], json: bool, out: &mut impl Write) -> Result<()> {
     if json {
         writeln!(out, "{}", serde_json::to_string(&rows)?)?;
@@ -1585,7 +1541,6 @@ fn print_comments(rows: &[comments::Comment], json: bool, out: &mut impl Write) 
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
     if args.is_empty()
         || matches!(args, [flag] if flag == "--help" || flag == "-h")
@@ -1710,7 +1665,6 @@ fn run_comment(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> 
     Ok(())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn window_action(args: &[String], action: control::Action) -> Result<()> {
     let [flag, id] = args else {
         bail!("Expected --id ID");
@@ -1730,7 +1684,7 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-#[cfg(all(test, any(windows, target_os = "macos")))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1957,7 +1911,7 @@ mod tests {
         assert!(platform::parse_bridge_host_args(&owned(&["cluster", "--wsl", "-bad"])).is_err());
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
     fn parses_bridge_host_and_openssh_flags() {
         assert_eq!(

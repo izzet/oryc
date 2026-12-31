@@ -3117,6 +3117,7 @@ name = "oryc-desktop"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "gtk",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -3132,6 +3133,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "uuid",
+ "webkit2gtk",
  "webview2-com",
  "windows",
 ]

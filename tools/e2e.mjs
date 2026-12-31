@@ -553,7 +553,7 @@ try {
         );
       }
       cli('bridge', 'remove', 'wsl-missing');
-    } else if (process.platform === 'darwin') {
+    } else {
       cli('bridge', 'add', 'openssh-sample', '--openssh');
       const bridgeListOut = cli('bridge', 'list');
       if (!bridgeListOut.includes('openssh-sample [openssh]')) {
@@ -570,14 +570,17 @@ try {
       }
       if (!wslErr.includes('--openssh')) {
         throw new Error(
-          `Expected --wsl rejection mentioning --openssh on macOS, got: ${wslErr}`,
+          `Expected --wsl rejection mentioning --openssh, got: ${wslErr}`,
         );
       }
-      const autostartOut = cli('bridge', 'autostart', 'status');
-      if (!autostartOut.includes('Oryc bridge autostart:')) {
-        throw new Error(
-          `Expected bridge autostart status output, got: ${autostartOut}`,
-        );
+      // Only macOS has a bridge autostart command so far.
+      if (process.platform === 'darwin') {
+        const autostartOut = cli('bridge', 'autostart', 'status');
+        if (!autostartOut.includes('Oryc bridge autostart:')) {
+          throw new Error(
+            `Expected bridge autostart status output, got: ${autostartOut}`,
+          );
+        }
       }
     }
     console.log(

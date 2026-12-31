@@ -56,6 +56,21 @@ select {
   padding: 9px 11px;
   min-width: 0;
 }
+/* WebKit paints a native dropdown grey and taller than the fields beside it,
+   whatever its background, so the control and its arrow are drawn here. */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
@@ -128,6 +143,8 @@ button {
 .menu-list {
   position: fixed;
   inset: auto;
+  /* WebKitGTK stretches a popover's default fit-content height to the window. */
+  height: auto;
   margin: 0;
   min-width: 190px;
   padding: 5px;
@@ -694,11 +711,11 @@ button {
   outline-offset: 4px;
   background: var(--mark-fill);
 }
-.pdf-host.night .page {
-  /* The contrast step lifts black to #222 and lowers white to #dcdcdc. */
-  filter: invert(1) hue-rotate(180deg) contrast(0.73);
+.pdf-host.night:not([data-recolored]) .page {
+  /* The contrast step keeps black and white from being harsh. */
+  filter: invert(1) hue-rotate(180deg) contrast(var(--night-contrast));
 }
-.pdf-host.contrast .page {
+.pdf-host.contrast:not([data-recolored]) .page {
   filter: invert(1) hue-rotate(180deg);
 }
 .pdf-host
@@ -738,7 +755,13 @@ button {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.pdf-host:is(.night, .contrast)
+/* A page is recolored once drawn; until then it would flash white. */
+.pdf-host:is(.night, .contrast)[data-recolored]
+  .canvasWrapper
+  canvas:not([data-recolored]) {
+  visibility: hidden;
+}
+.pdf-host:is(.night, .contrast):not([data-recolored])
   .annotationLayer
   .linkAnnotation:is([data-internal-link], [data-citation-highlight]) {
   filter: hue-rotate(-180deg) invert(1);
@@ -1000,6 +1023,7 @@ button {
 .status-details {
   position: fixed;
   inset: auto 12px 40px auto;
+  height: auto;
   margin: 0;
   width: 380px;
   max-width: calc(100vw - 24px);
@@ -1071,6 +1095,10 @@ button {
   box-shadow: 0 25px 100px var(--shadow-strong);
   border-radius: 15px;
   padding: 28px;
+  /* PDF.js styles a `.dialog` of its own: without these, its font and its
+     text color apply, and that color follows the system, not the app theme. */
+  color: var(--text);
+  font: inherit;
 }
 .dialog header {
   display: flex;

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { nightContrast } from '../styles/tokens';
 import type { State, Target } from './types';
 export interface Plan {
   directory: string;
@@ -146,6 +147,11 @@ export async function verify(plan: Plan) {
     check(
       document.querySelectorAll('.textLayer').length > 0,
       'Selectable PDF text layer rendered',
+    );
+    // The title bar and native controls take the theme from the window, not CSS.
+    check(
+      matchMedia('(prefers-color-scheme: dark)').matches,
+      'The window starts in the app theme',
     );
     const fitWidth = Array.from(document.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'Fit width',
@@ -646,6 +652,37 @@ export async function verify(plan: Plan) {
         document.querySelector('.pdf-scroller:not(.staged)') === previous,
         `Choosing ${appearance} appearance did not reload the document`,
       );
+      // A recolored page has no filter, so look at the paper its canvas shows.
+      if (document.querySelector('.pdf-host[data-recolored]')) {
+        const paper = {
+          night: Math.round((255 * (1 - nightContrast)) / 2),
+          contrast: 0,
+          original: 255,
+        }[appearance];
+        await until(() => {
+          const pages = [
+            ...document.querySelectorAll<HTMLCanvasElement>(
+              '.pdf-scroller:not(.staged) .canvasWrapper canvas',
+            ),
+          ];
+          return (
+            pages.length > 0 &&
+            pages.every(
+              (page) =>
+                page.getContext('2d')!.getImageData(1, 1, 1, 1).data[0] ===
+                paper,
+            )
+          );
+        }, `page colors in ${appearance} appearance`);
+        results.push(`Pages are drawn in ${appearance} colors`);
+      } else if (appearance === 'night') {
+        check(
+          getComputedStyle(
+            document.querySelector('.pdf-scroller:not(.staged) .page')!,
+          ).filter.includes(`contrast(${nightContrast})`),
+          'Night mode filters pages by the contrast token',
+        );
+      }
       await wait(400);
       hover(citation('1')!);
       await until(
@@ -660,6 +697,29 @@ export async function verify(plan: Plan) {
       document.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
+    }
+    const app = document.querySelector<HTMLElement>('.app')!;
+    const dialog = document.createElement('div');
+    dialog.className = 'dialog';
+    app.append(dialog);
+    check(
+      getComputedStyle(dialog).color === getComputedStyle(app).color &&
+        getComputedStyle(dialog).fontFamily ===
+          getComputedStyle(app).fontFamily,
+      'PDF.js styles leave app dialogs alone',
+    );
+    dialog.remove();
+    for (const list of document.querySelectorAll<HTMLElement>(
+      '.reader .menu-list',
+    )) {
+      list.showPopover();
+      check(
+        Array.from(list.querySelectorAll('button')).every(
+          (button) => button.getBoundingClientRect().height < 48,
+        ),
+        'Menu items keep their natural height',
+      );
+      list.hidePopover();
     }
     // PR #5 makes fit modes recompute after outline/window resizing. Validate
     // current anchor geometry after that recomputation, not the old page spacing.

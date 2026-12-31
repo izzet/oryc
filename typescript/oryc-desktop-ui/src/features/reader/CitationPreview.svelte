@@ -98,7 +98,7 @@
               card.clientHeight,
             host.clientHeight - margin * 2,
           );
-          const below = current.anchor.bottom + margin;
+          const below = Math.max(margin, current.anchor.bottom + margin);
           top =
             below + height <= host.clientHeight - margin
               ? below

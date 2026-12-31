@@ -202,6 +202,20 @@ jobs:
         run: pnpm build
       - name: Pack the Microsoft Store package
         run: pnpm package:msix --debug
+      # Runners are administrators, for whom WebView2 ignores the environment variable
+      # the script opens its debugging port with. It does follow this policy.
+      - name: Make the Microsoft Store pictures
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy oryc-desktop.exe '--remote-debugging-port=9390'
+          try {
+            node tools/media/store.mjs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item $policy
+          }
       - name: Clippy (including test hooks)
         run: pnpm rust:lint
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10

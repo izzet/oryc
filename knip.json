@@ -6,7 +6,7 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["tools/*.mjs"],
+      "entry": ["tools/*.mjs", "tools/media/*.mjs"],
       "ignoreDependencies": ["@tauri-apps/cli", "pdfjs-dist"],
       "ignoreBinaries": ["hdiutil", "rustc"]
     }

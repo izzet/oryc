@@ -1,12 +1,8 @@
 // Draws the files shown in the screenshots: two plots, a short paper and a
 // Markdown note, all with made-up data. Rendered with headless Chrome.
-import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { connect, pageTargets, wait } from './screenshot-browser.mjs';
-
-const PORT = 9378;
+import { withChrome } from './browser.mjs';
 
 const hours = Array.from({ length: 193 }, (_, i) => i / 8);
 // Latency that climbs and levels off, with a small ripple.
@@ -99,13 +95,11 @@ const cache = (at) =>
     xlabel: 'Hour of day',
     legend: { at, w: 450, frame: true },
   });
+export const figureSize = { width: 1224, height: 714 };
+const axes = { left: 97, right: 1196, top: 38, bottom: 608 };
 const figure = plot({
-  width: 1224,
-  height: 714,
-  left: 97,
-  right: 1196,
-  top: 38,
-  bottom: 608,
+  ...figureSize,
+  ...axes,
   font: 26,
   stroke: 4,
   lines: [
@@ -116,6 +110,21 @@ const figure = plot({
   legend: { at: [878, 510], w: 300 },
   grid: true,
 });
+/** A pixel on a line of the figure, `at` a share of the way along it. */
+export function onLine(name, at) {
+  const index = Math.round(at * (hours.length - 1));
+  return [
+    Math.round(axes.left + (hours[index] / 24) * (axes.right - axes.left)),
+    Math.round(
+      axes.bottom - (series[name][index] / 6) * (axes.bottom - axes.top),
+    ),
+  ];
+}
+/** The color of each line, as the inspector writes it. */
+export const lineColors = {
+  baseline: red.toUpperCase(),
+  readahead: teal.toUpperCase(),
+};
 const paperFigure = plot({
   width: 1224,
   height: 560,
@@ -139,21 +148,28 @@ const paper = `<!doctype html><meta charset="utf-8"><title>Read Latency Under a 
   h3 { font-size: 13pt; margin: 14pt 0 6pt; }
   figure { margin: 14pt 0; }
   figcaption { text-align: center; font-size: 10.5pt; margin-top: 6pt; }
-  .page { break-before: page; }
+  section { padding: 1in; } section + section { break-before: page; }
+  a { color: inherit; text-decoration: none; }
+  .ref { margin: 0 0 8pt; padding-left: 22pt; text-indent: -22pt; text-align: left; }
 </style>
-<h1>Read Latency Under a Growing Working Set</h1>
+<section><h1>Read Latency Under a Growing Working Set</h1>
 <h2>Abstract</h2>
 <p>We follow read latency on one storage node for a day while its working set grows past the size of memory. The tail rises first and the mean follows hours later.</p>
 <h2>1 Introduction</h2>
-<p>A cache that fits the working set hides the cost of the device below it. Once the working set no longer fits, some reads pay that cost, and the share of such reads decides how the latency looks from outside.</p>
+<p>A cache that fits the working set hides the cost of the device below it <a href="#r1">[1]</a>. Once the working set no longer fits, some reads pay that cost, and the share of such reads decides how the latency looks from outside.</p>
 <p>This note measures that change on synthetic data. It is a sample document for trying a viewer, not a study of a real system.</p>
-<h2 class="page">2 Results</h2>
-<p>Figure 1 shows read latency over 24 hours. Latency climbs, then levels off by evening.</p>
+</section><section><h2>2 Results</h2>
+<p>Figure 1 shows read latency over 24 hours. Latency climbs, then levels off by evening, the shape earlier work reports for a cache that slowly fills <a href="#r2">[2]</a>.</p>
 <figure>${paperFigure}<figcaption><b>Figure 1.</b> Read latency over one day (synthetic data).</figcaption></figure>
 <h3>2.1 What changes during the day</h3>
-<p>Early in the run most reads are served from memory. As the working set grows, evictions begin and the tail moves first. The mean follows several hours later, which is why alerts based on averages arrive late.</p>
+<p>Early in the run most reads are served from memory. As the working set grows, evictions begin and the tail moves first. The mean follows several hours later <a href="#r3">[3]</a>, which is why alerts based on averages arrive late.</p>
 <h3>2.2 Limits</h3>
-<p>One node, one workload and one day of data. None of the numbers here should be carried to another system.</p>`;
+<p>One node, one workload and one day of data. None of the numbers here should be carried to another system <a href="#r4">[4]</a>.</p>
+</section><section><h2>References</h2>
+<p class="ref" id="r1">[1] A. Rivera and J. Okafor. When the Working Set Outgrows Memory. Sample Workshop on Storage, 2024.</p>
+<p class="ref" id="r2">[2] M. Lindqvist, P. Adeyemi and S. Tan. Slow Fill: How Caches Age Over a Day. Sample Conference on Systems, 2025.</p>
+<p class="ref" id="r3">[3] K. Moreau. Tails Move First: Reading Latency Before the Mean Does. Sample Journal, 2023.</p>
+<p class="ref" id="r4">[4] T. Haddad and L. Brandt. One Node Is Not a Cluster. Sample Workshop on Benchmarks, 2022.</p></section>`;
 
 const notes = `# Readahead experiment
 
@@ -182,53 +198,35 @@ def load(run: str) -> list[float]:
 export async function drawFixtures(out, profile) {
   for (const dir of ['hero', 'figure'])
     mkdirSync(join(out, dir), { recursive: true });
-  const chrome = spawn(
-    process.env.CHROME_PATH ??
-      'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    [
-      '--headless=new',
-      `--remote-debugging-port=${PORT}`,
-      '--hide-scrollbars',
-      `--user-data-dir=${profile}`,
-      'about:blank',
-    ],
-  );
-  const [target] = await pageTargets(PORT, 1);
-  const { send, close } = await connect(target);
-  const load = async (name, html) => {
-    const file = join(out, `${name}.html`);
-    writeFileSync(file, html);
-    await send('Page.navigate', { url: pathToFileURL(file).href });
-    await wait(900);
-  };
-  for (const [name, svg, width, height] of [
-    ['hero/latency-before', cache([1297, 64]), 1800, 1120],
-    ['hero/latency-after', cache([1290, 802]), 1800, 1120],
-    ['figure/latency', figure, 1224, 714],
-  ]) {
-    await send('Emulation.setDeviceMetricsOverride', {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: false,
+  await withChrome(profile, async ({ send, load, picture }) => {
+    for (const [name, svg, width, height] of [
+      ['hero/latency-before', cache([1297, 64]), 1800, 1120],
+      ['hero/latency-after', cache([1290, 802]), 1800, 1120],
+      ['figure/latency', figure, figureSize.width, figureSize.height],
+    ])
+      await picture(
+        join(out, `${name}.html`),
+        `<!doctype html><body style="margin:0">${svg}`,
+        join(out, `${name}.png`),
+        width,
+        height,
+      );
+    await load(join(out, 'paper.html'), paper);
+    // The sections carry the margins. With page margins here, Chrome would place
+    // the targets of the citation links wrong.
+    const pdf = await send('Page.printToPDF', {
+      paperWidth: 8.5,
+      paperHeight: 11,
+      marginTop: 0,
+      marginBottom: 0,
+      marginLeft: 0,
+      marginRight: 0,
+      printBackground: true,
+      generateTaggedPDF: true,
+      generateDocumentOutline: true,
     });
-    await load(name, `<!doctype html><body style="margin:0">${svg}`);
-    const shot = await send('Page.captureScreenshot');
-    writeFileSync(join(out, `${name}.png`), Buffer.from(shot.data, 'base64'));
-  }
-  await load('paper', paper);
-  const pdf = await send('Page.printToPDF', {
-    paperWidth: 8.5,
-    paperHeight: 11,
-    marginTop: 1,
-    marginBottom: 1,
-    marginLeft: 1,
-    marginRight: 1,
-    printBackground: true,
-    generateTaggedPDF: true,
-    generateDocumentOutline: true,
+    writeFileSync(join(out, 'paper.pdf'), Buffer.from(pdf.data, 'base64'));
   });
-  writeFileSync(join(out, 'paper.pdf'), Buffer.from(pdf.data, 'base64'));
   writeFileSync(join(out, 'notes.md'), notes);
   writeFileSync(
     join(out, 'results.csv'),
@@ -239,7 +237,4 @@ export async function drawFixtures(out, profile) {
     join(out, 'hero/latency-before.png'),
     join(out, 'hero/latency.png'),
   );
-  await send('Browser.close').catch(() => {});
-  close();
-  chrome.kill();
 }

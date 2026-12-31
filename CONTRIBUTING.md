@@ -15,6 +15,7 @@ Report security problems [privately](SECURITY.md), not in an issue.
 
 You need Rust, Node.js 24 and pnpm 10. On Windows, also
 install the Rust MSVC toolchain, the Visual Studio C++ build tools and WebView2.
+On Linux, install the packages listed in the [README](README.md#linux).
 
 ```sh
 git clone https://github.com/izzet/oryc.git
@@ -23,8 +24,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-The desktop app builds on Windows and macOS today. The core library, interface
-checks and website also work on Linux.
+The desktop app builds on Windows, macOS and Linux.
 
 ## Before you open a pull request
 

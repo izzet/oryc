@@ -255,12 +255,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the .deb
         run: pnpm package
-      - name: Install the package and run it
-        env:
-          RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+      - name: Install the package on bare systems and open a PDF
         run: |
-          sudo apt-get install -y "./target/release/bundle/deb/Oryc_${RELEASE_VERSION}_amd64.deb"
-          oryc --version | grep -F "$RELEASE_VERSION"
+          python3 tools/make_fixture.py target/smoke.pdf
+          for image in ubuntu:24.04 debian:13; do
+            docker run --rm -v "$PWD:/repo:ro" -w /repo "$image" \
+              bash -c 'tools/smoke-deb.sh target/release/bundle/deb/*.deb target/smoke.pdf'
+          done
       - name: Upload package and checksum
         env:
           GH_TOKEN: ${{ github.token }}

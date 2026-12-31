@@ -123,6 +123,10 @@ Each release carries the Windows installer, portable zip and Store package, the 
 Apple Silicon and Intel disk images, the Linux `.deb`, and their checksums. The release workflow then
 publishes to these:
 
+`tools/smoke-deb.sh` installs the `.deb` on bare Ubuntu 24.04 and Debian 13
+containers and checks that the app renders a PDF. CI runs it on every pull request,
+and the release workflow runs it on the release build before uploading.
+
 | Manager    | Uses      | Needs                                                                                  |
 | ---------- | --------- | -------------------------------------------------------------------------------------- |
 | winget     | Installer | `WINGET_TOKEN` secret: a classic token with `public_repo`                              |

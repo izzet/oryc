@@ -27,7 +27,9 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm build`                              | Build the desktop app, command line and embedded frontend                                            |
 | `pnpm rust:lint`                          | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |
 | `pnpm e2e`                                | Build and exercise the actual WebView2 app with local fixture PDFs                                   |
-| `pnpm screenshots`                        | Retake the website and README screenshots (Windows, with Chrome installed)                           |
+| `pnpm media`                              | Retake every picture below (Windows, with Chrome installed)                                          |
+| `pnpm media:screenshots`                  | Retake the website and README screenshots                                                            |
+| `pnpm media:store`                        | Make the Microsoft Store screenshots, captions, icon and hero art in `target/media/store`            |
 
 `.editorconfig` and `.gitattributes` establish UTF-8, LF line endings, and normal
 indentation across platforms. Executables, generated PDF.js assets, build outputs,
@@ -42,11 +44,21 @@ listing gives, so keep it there. The website workflow deploys to GitHub Pages wh
 `docs/`, `brand/` or `design-tokens.jsonc` changes on `main`. It is skipped while the
 repository is private.
 
-Its screenshots, and the one in the README, come from `pnpm screenshots`. The
-script draws demo files with made-up data, opens them in a debug build with a
-throwaway profile under `.verification/`, adds the comments and captures the
-windows. It overwrites the images, so check them before committing. Set
-`CHROME_PATH` if Chrome is not in its usual folder.
+Its screenshots, and the one in the README, come from `pnpm media:screenshots`. It
+overwrites the images, so check them before committing.
+
+## Pictures
+
+The scripts in `tools/media/` draw demo files with made-up data, open them in a debug
+build with a throwaway profile under `.verification/`, add the comments and capture the
+windows. They wait for what a picture should show and stop if it does not appear, so a
+renamed button or a broken feature fails instead of ending up in a picture. CI makes
+the Store pictures on every pull request to keep the scripts working. Set `CHROME_PATH`
+if Chrome is not in its usual folder.
+
+Each Store screenshot has a label above the app. Microsoft asks for no marketing messages
+or added logos on screenshots, so a label only says what the picture shows. Leave the
+labels out with `pnpm media:store --plain`.
 
 ## Colors
 

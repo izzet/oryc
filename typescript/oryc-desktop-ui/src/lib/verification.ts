@@ -345,13 +345,24 @@ export async function verify(plan: Plan) {
       () => !!citation('1') && !!citation('2') && !!citation('4'),
       'citation classification',
     );
-    const hover = (anchor: HTMLAnchorElement) =>
+    // Never the same spot twice in a row: a hover comes from a mouse that moved.
+    let mouseAt = { clientX: 0, clientY: 0 };
+    let nudge = 0;
+    const hover = (anchor: HTMLAnchorElement) => {
+      const bounds = anchor.getBoundingClientRect();
+      nudge = 1 - nudge;
+      mouseAt = {
+        clientX: Math.round(bounds.left + bounds.width / 2) + nudge,
+        clientY: Math.round(bounds.top + bounds.height / 2),
+      };
       anchor.dispatchEvent(
         new PointerEvent('pointerover', {
           bubbles: true,
           pointerType: 'mouse',
+          ...mouseAt,
         }),
       );
+    };
     const firstCitation = citation('1')!;
     hover(firstCitation);
     await until(
@@ -774,6 +785,62 @@ export async function verify(plan: Plan) {
     );
     outlineToggle.click();
     await until(fitsWidth, 'restore fit width after citation resize');
+    await wait(400);
+    hover(citation('1')!);
+    await until(
+      () => !!document.querySelector('.citation-preview'),
+      'preview before scrolling under a still mouse',
+    );
+    // The test plays the mouse here, so the computer's own pointer stays out.
+    const realMouse: string[] = [];
+    const mouseEvents = ['pointerover', 'pointermove', 'pointerout'] as const;
+    const holdBack = (event: PointerEvent) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation();
+      realMouse.push(`${event.type} ${event.clientX},${event.clientY}`);
+    };
+    for (const type of mouseEvents) addEventListener(type, holdBack, true);
+    document.querySelector<HTMLElement>(
+      '.pdf-scroller:not(.staged)',
+    )!.scrollTop += 60;
+    await until(
+      () => !document.querySelector('.citation-preview'),
+      'scrolling closes the preview',
+    );
+    // What the browser sends when a page scrolls another link under the mouse.
+    citation('2')!.dispatchEvent(
+      new PointerEvent('pointerover', {
+        bubbles: true,
+        pointerType: 'mouse',
+        ...mouseAt,
+      }),
+    );
+    await wait(700);
+    check(
+      !document.querySelector('.citation-preview'),
+      'A citation scrolled under a still mouse opens no preview',
+    );
+    await progress(`Real mouse events held back: ${realMouse.join('; ')}`);
+    citation('2')!.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        pointerType: 'mouse',
+        clientX: mouseAt.clientX + 1,
+        clientY: mouseAt.clientY,
+      }),
+    );
+    await until(
+      () =>
+        document
+          .querySelector('.citation-preview')
+          ?.getAttribute('aria-label') === 'Reference 2',
+      'preview once the mouse moves',
+    );
+    check(true, 'Moving the mouse on that citation opens its preview');
+    for (const type of mouseEvents) removeEventListener(type, holdBack, true);
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
     input('Zoom percent', '135');
     await wait(250);
     input('Page number', '5');

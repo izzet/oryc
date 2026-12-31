@@ -622,11 +622,11 @@ export async function verify(plan: Plan) {
       () => !document.querySelector('.citation-preview'),
       'zoom dismisses stale anchor',
     );
-    for (const appearance of ['invert', 'dark', 'original'] as const) {
+    for (const appearance of ['night', 'contrast', 'original'] as const) {
       const previous = document.querySelector('.pdf-scroller:not(.staged)');
       const choice = {
-        invert: 'Inverted colors',
-        dark: 'Dark background',
+        night: 'Night mode',
+        contrast: 'High contrast',
         original: 'Document colors',
       }[appearance];
       Array.from(
@@ -635,13 +635,17 @@ export async function verify(plan: Plan) {
         .find((button) => button.textContent?.trim() === choice)!
         .click();
       await until(() => {
-        const current = document.querySelector('.pdf-scroller:not(.staged)');
-        if (!current || !citation('1')) return false;
-        if (appearance === 'invert') {
-          return current === previous && current.classList.contains('inverted');
-        }
-        return current !== previous && !current.classList.contains('inverted');
+        const classes = document.querySelector('.pdf-host')!.classList;
+        return (
+          classes.contains('night') === (appearance === 'night') &&
+          classes.contains('contrast') === (appearance === 'contrast') &&
+          !!citation('1')
+        );
       }, `citation in ${appearance} appearance`);
+      check(
+        document.querySelector('.pdf-scroller:not(.staged)') === previous,
+        `Choosing ${appearance} appearance did not reload the document`,
+      );
       await wait(400);
       hover(citation('1')!);
       await until(

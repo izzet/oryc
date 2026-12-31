@@ -17,7 +17,7 @@
   import Connection from './features/connection/Connection.svelte';
   import Authentication from './features/connection/Authentication.svelte';
   import { modBadge } from './lib/platform';
-  import type { State, Target, Settings } from './lib/types';
+  import type { State, Target, Settings, PageColors } from './lib/types';
 
   function recentIcon(name: string) {
     if (/\.(?:md|markdown)$/i.test(name)) return markdownIcon;
@@ -29,7 +29,13 @@
     document: null,
     challenges: [],
     recents: [],
-    settings: { poll_ms: 1000, verify_ms: 15000, max_mb: 250, theme: 'dark' },
+    settings: {
+      poll_ms: 1000,
+      verify_ms: 15000,
+      max_mb: 250,
+      theme: 'dark',
+      page_colors: 'original',
+    },
     warning: null,
   });
   let document = $derived(workspace.document);
@@ -44,6 +50,7 @@
     verify_ms: 15000,
     max_mb: 250,
     theme: 'dark',
+    page_colors: 'original',
   });
   let reader = $state<DocumentViewer>();
   let imageFullscreen = $state(false);
@@ -319,6 +326,16 @@
       error = '';
     }
   }
+  async function setPageColors(pageColors: PageColors) {
+    // Applied here first so the page does not wait for the file to be written.
+    workspace.settings.page_colors = pageColors;
+    try {
+      await invoke('set_page_colors', { pageColors });
+    } catch (e) {
+      fail(String(e));
+      await refresh();
+    }
+  }
   async function saveSettings() {
     try {
       await invoke('update_settings', { settings: draft });
@@ -352,6 +369,8 @@
   {#if document}
     <DocumentViewer
       doc={document}
+      pageColors={workspace.settings.page_colors}
+      onpagecolors={setPageColors}
       fullscreen={imageFullscreen}
       onfullscreen={setImageFullscreen}
       onerror={readerFailure}

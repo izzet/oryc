@@ -153,8 +153,6 @@ const outputs = {
   'typescript/oryc-desktop-ui/src/styles/tokens.css': appStylesheet(),
   'typescript/website/src/styles/tokens.css': websiteStylesheet(),
   'typescript/oryc-desktop-ui/src/styles/tokens.ts': tsModule({
-    pdfDarkPage: tokens.app['pdf-dark-page'].$value,
-    pdfDarkInk: tokens.app['pdf-dark-ink'].$value,
     white: tokens.palette.white.$value,
   }),
   'typescript/website/src/styles/tokens.ts': tsModule({

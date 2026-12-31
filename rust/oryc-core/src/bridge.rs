@@ -7,10 +7,11 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -412,7 +413,7 @@ pub fn load_hosts(root: &Path) -> Result<HostConfig> {
     let path = root.join(HOSTS_FILE);
     match fs::read(&path) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(HostConfig::default()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(HostConfig::default()),
         Err(error) => Err(error.into()),
     }
 }
@@ -447,16 +448,26 @@ pub fn load_endpoint(root: &Path) -> Result<Option<DaemonEndpoint>> {
     let lock_path = root.join("daemon.lock");
     let lock = match OpenOptions::new().read(true).write(true).open(&lock_path) {
         Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     if lock.try_lock().is_ok() {
         return Ok(None);
     }
-    match fs::read(root.join(CONTROL_FILE)) {
-        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
+    let path = root.join(CONTROL_FILE);
+    let deadline = Instant::now() + Duration::from_millis(250);
+    loop {
+        match fs::read(&path) {
+            Ok(bytes) => return Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            // Windows denies access for a moment while the bridge deletes the file.
+            Err(error)
+                if error.kind() == ErrorKind::PermissionDenied && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
 }
 
@@ -993,6 +1004,23 @@ mod tests {
         server.join().unwrap();
         assert!(response.ok);
         assert_eq!(response.stdout, "[]\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_bridge_file_being_deleted_reads_as_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = fs::File::create(dir.path().join("daemon.lock")).unwrap();
+        lock.try_lock().unwrap();
+        // Windows also denies reading a folder, so one stands in for the file.
+        let path = dir.path().join(CONTROL_FILE);
+        fs::create_dir(&path).unwrap();
+        let removed = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            fs::remove_dir(path).unwrap();
+        });
+        assert_eq!(load_endpoint(dir.path()).unwrap(), None);
+        removed.join().unwrap();
     }
 
     #[test]

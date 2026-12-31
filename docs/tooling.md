@@ -27,6 +27,7 @@ generated lockfiles are not rewritten by Prettier.
 | `pnpm build`                              | Build the desktop app, command line and embedded frontend                                            |
 | `pnpm rust:lint`                          | Clippy across all workspace targets/features, denying warnings; build frontend/launcher assets first |
 | `pnpm e2e`                                | Build and exercise the actual WebView2 app with local fixture PDFs                                   |
+| `pnpm screenshots`                        | Retake the website and README screenshots (Windows, with Chrome installed)                           |
 
 `.editorconfig` and `.gitattributes` establish UTF-8, LF line endings, and normal
 indentation across platforms. Executables, generated PDF.js assets, build outputs,
@@ -40,6 +41,12 @@ edit those files here. The privacy policy is at `/privacy/`, the address the Sto
 listing gives, so keep it there. The website workflow deploys to GitHub Pages when `typescript/website/`,
 `docs/`, `brand/` or `design-tokens.jsonc` changes on `main`. It is skipped while the
 repository is private.
+
+Its screenshots, and the one in the README, come from `pnpm screenshots`. The
+script draws demo files with made-up data, opens them in a debug build with a
+throwaway profile under `.verification/`, adds the comments and captures the
+windows. It overwrites the images, so check them before committing. Set
+`CHROME_PATH` if Chrome is not in its usual folder.
 
 ## Colors
 

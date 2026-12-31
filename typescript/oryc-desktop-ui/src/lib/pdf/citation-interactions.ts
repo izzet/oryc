@@ -29,6 +29,11 @@ export class CitationInteractions {
   private restoringFocus = false;
   private scrollLeft = 0;
   private scrollTop = 0;
+  private pointerX = NaN;
+  private pointerY = NaN;
+  private pointerMoved = false;
+  /** The page has scrolled since the mouse last moved. */
+  private scrolledUnderPointer = false;
   private resize: ResizeObserver;
 
   constructor(
@@ -41,6 +46,11 @@ export class CitationInteractions {
   ) {
     this.resolver = new CitationResolver(pdf);
     const signal = this.abort.signal;
+    for (const type of ['pointerover', 'pointermove'] as const)
+      container.addEventListener(type, (e) => this.track(e), {
+        signal,
+        capture: true,
+      });
     container.addEventListener('pointerover', (e) => this.enter(e), { signal });
     // The dash between linked range endpoints is often ordinary PDF text. Hit
     // test the endpoint union without adding an overlay that could steal clicks.
@@ -82,13 +92,10 @@ export class CitationInteractions {
     container.addEventListener(
       'scroll',
       () => {
-        if (
-          container.scrollLeft === this.scrollLeft &&
-          container.scrollTop === this.scrollTop
-        )
-          return;
+        if (!this.scrolled()) return;
         this.scrollLeft = container.scrollLeft;
         this.scrollTop = container.scrollTop;
+        this.scrolledUnderPointer = true;
         this.dismiss();
       },
       {
@@ -405,6 +412,27 @@ export class CitationInteractions {
         return group.primary;
     }
   }
+  private scrolled() {
+    return (
+      this.container.scrollLeft !== this.scrollLeft ||
+      this.container.scrollTop !== this.scrollTop
+    );
+  }
+  /**
+   * Scrolling a page under a still mouse makes the browser report a hover for
+   * whatever arrives there. Only a mouse that moved asks for a preview.
+   */
+  private track(event: PointerEvent) {
+    this.pointerMoved =
+      event.clientX !== this.pointerX || event.clientY !== this.pointerY;
+    if (!this.pointerMoved) return;
+    this.pointerX = event.clientX;
+    this.pointerY = event.clientY;
+    if (!this.scrolledUnderPointer) return;
+    this.scrolledUnderPointer = false;
+    // The mouse is already on the link, so no `pointerover` will follow.
+    if (event.type === 'pointermove') this.enter(event);
+  }
   private enter(event: Event) {
     const direct = this.find(event.target);
     const anchor =
@@ -412,7 +440,11 @@ export class CitationInteractions {
         ? direct
         : (this.groupAnchor(event) ?? direct);
     if (!anchor || this.restoringFocus) return;
-    if (event instanceof PointerEvent && event.pointerType !== 'mouse') return;
+    if (event instanceof PointerEvent) {
+      if (event.pointerType !== 'mouse' || this.scrolledUnderPointer) return;
+      // The scroll event itself can arrive after the hover it caused.
+      if (!this.pointerMoved && this.scrolled()) return;
+    }
     if (
       event instanceof MouseEvent &&
       event.relatedTarget instanceof Node &&

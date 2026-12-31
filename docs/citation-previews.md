@@ -174,6 +174,8 @@ calling page cleanup methods on PDF.js pages owned by the active viewer.
   scrolling for long entries. Reposition on host resize (including outline
   toggling). Close on PDF scroll, zoom, rotation, or source detachment to avoid
   stale anchors. Scrolling within the card must not close it.
+- After a scroll, ignore hovers until the mouse moves. The browser reports one for
+  whatever link the page brings under a still mouse.
 
 Render PDF-derived strings as text, never HTML. Preserve the existing external-link
 policy; DOI links and online metadata are not used.

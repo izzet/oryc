@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.4.0](https://github.com/izzet/oryc/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* oryc wait --id ID --ready is now oryc inspect --id ID --wait. Update the Oryc skill if your agent uses an installed copy.
+
+### Features
+
+* **bridge:** start the bridge on use instead of at sign-in ([1076242](https://github.com/izzet/oryc/commit/107624273ed77a26714c48164bd9dfdefcbf01e4))
+* **comments:** move a comment to new text or a new region ([d4a761c](https://github.com/izzet/oryc/commit/d4a761ced261ccd1c982def81f72bbe5c172b393))
+* one header row, grouped menus and resizable side panels ([f3fc696](https://github.com/izzet/oryc/commit/f3fc696512344931e8038970e431ac48bb86e92b))
+* **pdf:** keep comments with their quoted words ([4642c5f](https://github.com/izzet/oryc/commit/4642c5f8709bd61886c15143536fbf5cce3ff86f))
+* **pdf:** replace the dark page options with an app-wide night mode ([f299bce](https://github.com/izzet/oryc/commit/f299bce81580e3ebbc0fcead5175696c4e5b6fa1))
+* run on Linux ([db2e96c](https://github.com/izzet/oryc/commit/db2e96c9b7126773d60a2319904388673e613807))
+* run on macOS 12 and later ([ee7eab1](https://github.com/izzet/oryc/commit/ee7eab173720110269723e51466495109cd8f3d6))
+* tool toggles in the status bar ([11e9d68](https://github.com/izzet/oryc/commit/11e9d68173e619cb1073ac2b9ece9156ac0446f0))
+* wait with --wait on inspect and comment list ([f8d63ac](https://github.com/izzet/oryc/commit/f8d63aca7a7d724d55475236cf24663dafe3b10b))
+* **windows:** add a Microsoft Store package ([496cf83](https://github.com/izzet/oryc/commit/496cf831f276803b88bf5037c3c6284f09cdf545))
+
+
+### Bug Fixes
+
+* **desktop:** dark title bar and round shelf icon on Linux ([1cd3353](https://github.com/izzet/oryc/commit/1cd335362adbb9f8b40c827c56c077140e2204b8))
+* **desktop:** depend on the SSH client in the Linux package ([db8e751](https://github.com/izzet/oryc/commit/db8e75188cfd133d8553c9d0a759ca57533628d2))
+* **desktop:** give up on a macOS PDF export that never finishes ([c568251](https://github.com/izzet/oryc/commit/c56825164dc33cae849d0420afc247e7e6e27b41))
+* **desktop:** keep PDF scrolling within memory on ChromeOS ([2a5a899](https://github.com/izzet/oryc/commit/2a5a8996eb059ad64d1b9a89c2524b3c23de933c))
+* **desktop:** recolor pages only where WebKit filters on the CPU ([2697998](https://github.com/izzet/oryc/commit/2697998b8f77083b9659dece5a20f92fd405b2b6))
+* **markdown:** highlight comments that name no heading ([a119715](https://github.com/izzet/oryc/commit/a11971529916e9729ff30de0ae489494114f9bda))
+* **pdf:** keep citation previews closed while scrolling ([940d6d5](https://github.com/izzet/oryc/commit/940d6d5e7f94194bc696bace3f7ff07ba12c7e35))
+* **pdf:** recolor pages once on Linux for night mode ([42dfb69](https://github.com/izzet/oryc/commit/42dfb69c03962901f2d4d106a8506be74150abf2))
+* **release:** write checksum files with Unix line endings ([0f0b75a](https://github.com/izzet/oryc/commit/0f0b75a6ac080c4af42f3b670201271686c8ab5a))
+* **ssh:** connect directly on Linux when GSSAPI is on ([f4ec0a5](https://github.com/izzet/oryc/commit/f4ec0a5b7b1d8999a30a850519e026a986d9b7e2))
+
 ## [0.3.0](https://github.com/izzet/oryc/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 

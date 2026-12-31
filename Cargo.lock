@@ -3070,7 +3070,7 @@ dependencies = [
 
 [[package]]
 name = "oryc-bridge"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "oryc-core",
@@ -3082,7 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "oryc-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -3092,7 +3092,7 @@ dependencies = [
 
 [[package]]
 name = "oryc-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -3114,7 +3114,7 @@ dependencies = [
 
 [[package]]
 name = "oryc-desktop"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "gtk",

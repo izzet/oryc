@@ -1,6 +1,5 @@
 //! Runs the real daemon against stand-in `ssh`, `herdr` and `oryc` programs, with
 //! its own data folder and hostnames that can never resolve.
-#![cfg(any(windows, target_os = "macos"))]
 
 use oryc_core::bridge::{
     self, BridgeConfig, BridgeRequest, BridgeResponse, ControlCommand, ControlResponse,

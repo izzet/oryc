@@ -123,10 +123,6 @@ Each release carries the Windows installer, portable zip and Store package, the 
 Apple Silicon and Intel disk images, the Linux `.deb`, and their checksums. The release workflow then
 publishes to these:
 
-`tools/smoke-deb.sh` installs the `.deb` on bare Ubuntu 24.04 and Debian 13
-containers and checks that the app renders a PDF. CI runs it on every pull request,
-and the release workflow runs it on the release build before uploading.
-
 | Manager    | Uses      | Needs                                                                                  |
 | ---------- | --------- | -------------------------------------------------------------------------------------- |
 | winget     | Installer | `WINGET_TOKEN` secret: a classic token with `public_repo`                              |
@@ -136,6 +132,10 @@ and the release workflow runs it on the release build before uploading.
 
 A job whose secret is missing passes with a warning. After adding the secret, re-run
 that job from the release's workflow run.
+
+`tools/smoke-deb.sh` installs the `.deb` on bare Ubuntu 24.04 and Debian 13
+containers and checks that the app renders a PDF. CI runs it on every pull request,
+and the release workflow runs it on the release build before uploading.
 
 The winget job only updates a listed package. Submit the first version by hand with
 `komac new Izzet.Oryc` and the installer's URL. New packages on winget and

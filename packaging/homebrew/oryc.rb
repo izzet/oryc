@@ -18,13 +18,7 @@ cask "oryc" do
   caveats <<~EOS
     Oryc is not notarized yet. If macOS blocks launching it, run:
       xattr -cr "#{appdir}/Oryc.app"
-
-    To start the SSH bridge automatically at login:
-      oryc bridge autostart on
   EOS
 
-  zap trash: [
-    "~/Library/Application Support/Oryc",
-    "~/Library/LaunchAgents/app.oryc.bridge.plist",
-  ]
+  zap trash: "~/Library/Application Support/Oryc"
 end

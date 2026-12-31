@@ -1,30 +1,15 @@
 use anyhow::{Context, Result, bail, ensure};
 use oryc_core::{bridge, control};
 use std::{
-    fs,
     io::Write,
-    os::unix::process::CommandExt,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
 };
 
 pub const DESKTOP_BINARY: &str = "oryc-desktop";
-pub const BRIDGE_BINARY: &str = "oryc-bridge";
+pub const BRIDGE_SUBCOMMANDS_USAGE: &str = "start | stop | status [--json] | reload | list | add HOST [--openssh] | reconnect HOST [--openssh] | remove HOST | herdr-sync on|off";
 
 pub const RECONNECT_USAGE: &str = "Usage: oryc bridge reconnect HOST [--openssh]";
-
-pub fn configure_detached_command(command: &mut Command) {
-    command.process_group(0);
-}
-
-pub fn resolve_sibling_exe(name: &str) -> Result<PathBuf> {
-    let current = std::env::current_exe()?;
-    let resolved = fs::canonicalize(&current).unwrap_or(current);
-    Ok(resolved
-        .parent()
-        .context("Cannot find install directory")?
-        .join(name))
-}
 
 pub fn try_open_in_running_app(control_dir: &Path, action: control::AppAction) -> Result<bool> {
     control::send_app(control_dir, action)

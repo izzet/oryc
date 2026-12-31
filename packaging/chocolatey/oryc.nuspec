@@ -21,7 +21,7 @@
     <description>
 Oryc is a desktop app for working on PDFs, figures and Markdown with a coding agent, on your computer or over SSH. Point at a spot and say what you think, and your agent edits the source and replies right there. When a file changes, Oryc updates it in place and keeps your position. There is no account, cloud service or telemetry.
 
-The installer works for the current user only. It adds `oryc` to your PATH, adds Oryc to "Open with", and starts the Oryc bridge when you sign in.
+The installer works for the current user only. It adds `oryc` to your PATH and adds Oryc to "Open with".
     </description>
   </metadata>
   <files>

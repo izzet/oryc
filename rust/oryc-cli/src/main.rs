@@ -2,7 +2,7 @@ mod platform;
 
 use anyhow::Result;
 use anyhow::{Context, bail, ensure};
-use oryc_core::{DocumentFormat, Target, bridge, comments, control, launch, paths};
+use oryc_core::{DocumentFormat, Target, bridge, comments, control, launch, paths, programs};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -87,47 +87,22 @@ fn bridge_dir() -> Result<PathBuf> {
     Ok(bridge::directory(&paths::runtime_dir()?))
 }
 
-fn resolve_bridge_exe() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("ORYC_BRIDGE_PATH") {
-        let path = PathBuf::from(path);
-        ensure!(
-            path.is_file(),
-            "ORYC_BRIDGE_PATH not found at {}",
-            path.display()
-        );
-        return Ok(path);
-    }
-    let sibling = platform::resolve_sibling_exe(platform::BRIDGE_BINARY)?;
-    ensure!(
-        sibling.is_file(),
-        "Bridge executable not found at {}. Install Oryc or build oryc-bridge.",
-        sibling.display()
-    );
-    Ok(sibling)
-}
-
 fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
     use std::time::{Duration, Instant};
 
     if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
         return Ok(endpoint);
     }
-    let exe = resolve_bridge_exe()?;
-    let mut command = Command::new(&exe);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    platform::configure_detached_command(&mut command);
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("Could not launch {}", exe.display()))?;
+    let mut child = programs::spawn_bridge(&[])?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
             return Ok(endpoint);
         }
-        if let Some(status) = child.try_wait()? {
+        // One that leaves quietly found another already starting.
+        if let Some(status) = child.try_wait()?
+            && !status.success()
+        {
             bail!("Oryc bridge exited before starting ({status})");
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -196,9 +171,6 @@ fn print_bridge_status(status: &bridge::DaemonStatus, json: bool) -> Result<()> 
 
 fn run_bridge(args: &[String]) -> Result<()> {
     let bridge_dir = bridge_dir()?;
-    if let Some(result) = platform::handle_bridge_extra(args, &bridge_dir) {
-        return result;
-    }
     let home_dir = paths::home_dir()?;
     match args {
         [sub] if sub == "start" => {
@@ -285,11 +257,15 @@ fn run_bridge(args: &[String]) -> Result<()> {
                 config.upsert_host(host.clone(), transport.clone());
                 Ok(())
             })?;
-            if let Some(endpoint) = bridge::load_endpoint(&bridge_dir)? {
-                let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
-                println!("Added '{host}' ({label}) and reloaded Oryc bridge.");
-            } else {
-                println!("Added '{host}' ({label}). Run `oryc bridge start` to connect.");
+            println!("Added '{host}' ({label}).");
+            match start_bridge_daemon(&bridge_dir) {
+                Ok(endpoint) => {
+                    let _ = bridge::send_control(&endpoint, bridge::ControlCommand::Reload);
+                    println!("Oryc bridge is connecting. Check it with `oryc bridge status`.");
+                }
+                Err(error) => {
+                    eprintln!("Warning: {error:#}. Host saved; run `oryc bridge start` to connect.")
+                }
             }
             platform::warn_after_add(&transport);
         }
@@ -459,7 +435,7 @@ fn resolve_desktop_exe() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("ORYC_DESKTOP_PATH") {
         return Ok(PathBuf::from(path));
     }
-    platform::resolve_sibling_exe(platform::DESKTOP_BINARY)
+    programs::sibling(platform::DESKTOP_BINARY)
 }
 
 fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
@@ -554,7 +530,7 @@ fn execute(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    platform::configure_detached_command(&mut command);
+    programs::detach(&mut command);
     let desktop = command
         .spawn()
         .context("Could not launch the Oryc desktop application")?;
@@ -835,7 +811,7 @@ fn run_export(args: &[String], cwd: &Path, out: &mut impl Write) -> Result<()> {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null());
-                platform::configure_detached_command(&mut command);
+                programs::detach(&mut command);
                 let child = command
                     .spawn()
                     .context("Could not launch the Oryc desktop application")?;

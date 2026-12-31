@@ -31,15 +31,13 @@ OpenSSH handles the prompts and keeps the session.
 
 The bridge lets a remote host open files in the Oryc on your desktop.
 
-**When it runs.** On Windows, the installer adds the bridge to the programs that start
-when you sign in, and starts it. The Microsoft Store version starts it at sign-in once
-you have opened Oryc, or when a command needs it. On macOS, run
-`oryc bridge autostart on` to install a LaunchAgent at
-`~/Library/LaunchAgents/app.oryc.bridge.plist`, or start it on demand with
-`oryc bridge start`. It connects only to hosts you add with `oryc bridge add HOST` and,
-if [Herdr](https://herdr.dev) is installed, to the machines enabled in Herdr. Turn the
-Herdr part off with `oryc bridge herdr-sync off`. `oryc bridge status` shows every
-host.
+**When it runs.** The bridge starts when you add a host, and when you open Oryc if it
+has a host to connect to. Nothing starts when you sign in. It keeps running after you
+close Oryc, until you sign out or run `oryc bridge stop`, and starts again the next
+time you open Oryc. Remove its hosts to keep it off. It connects only to hosts you add
+with `oryc bridge add HOST` and, if [Herdr](https://herdr.dev) is installed, to the
+machines enabled in Herdr. Turn the Herdr part off with `oryc bridge herdr-sync off`.
+`oryc bridge status` shows every host.
 
 **What it changes on the remote host.** For each connected host, the bridge uses
 your OpenSSH client to open a reverse tunnel and run two short commands. They

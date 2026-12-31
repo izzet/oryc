@@ -18,9 +18,8 @@ service, analytics or telemetry, and **the developer receives none of your data*
 - **The hosts you open files from**, over SSH.
 - **The hosts you add to the [bridge](security.md#the-bridge)**, over SSH, and, if
   [Herdr](https://herdr.dev) is installed, the machines enabled in Herdr. The bridge
-  writes two files in your home directory on each of those hosts. On Windows it
-  starts when you sign in. On macOS it does so only if you run
-  `oryc bridge autostart on`.
+  writes two files in your home directory on each of those hosts. It starts when you
+  add a host or open Oryc, not when you sign in.
 - **Links you click** in a document open in your browser.
 
 Nothing is sent to the developer or to any other third party. Oryc shows its window
@@ -44,12 +43,12 @@ and in `~/Library/Application Support/Oryc` on macOS. None of it is uploaded.
 
 ## Your choices
 
-- Turn off the bridge at sign-in in Windows Settings under **Apps**, then
-  **Startup**, or on macOS with `oryc bridge autostart off`.
+- Stop the bridge with `oryc bridge stop`. It starts again when you next open Oryc if
+  it still has a host.
 - Remove a host with `oryc bridge remove HOST`, and stop connecting to Herdr's
   machines with `oryc bridge herdr-sync off`.
 - On Windows, uninstall Oryc to remove the app and its temporary files. On macOS,
-  run `oryc bridge autostart off`, move Oryc to the Trash and delete
+  run `oryc bridge stop`, move Oryc to the Trash and delete
   `~/Library/Application Support/Oryc`.
 - Delete the `.oryc` folder to remove what Oryc kept.
 

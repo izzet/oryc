@@ -3088,7 +3088,6 @@ dependencies = [
  "dirs",
  "oryc-core",
  "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3109,6 +3108,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

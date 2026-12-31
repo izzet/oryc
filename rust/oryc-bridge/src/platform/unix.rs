@@ -78,7 +78,7 @@ pub fn herdr_binary() -> PathBuf {
             }
         }
     }
-    // launchd agents inherit a minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin),
+    // Apps opened from Finder get a minimal PATH (/usr/bin:/bin:/usr/sbin:/sbin),
     // so also probe common Homebrew and user bin directories on macOS.
     let mut candidates = vec![
         PathBuf::from("/opt/homebrew/bin/herdr"),

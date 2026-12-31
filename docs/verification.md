@@ -21,6 +21,8 @@ harness. It runs on Windows and macOS today. It covers:
 - image zoom, pixel colors, selection and copying
 - Markdown preview, search, images, diagrams, export and links
 - comments, windows opened from the command line, and recent files
+- the connect screen: trusting a server, signing in and browsing, against a small
+  read-only SFTP server that the runner starts on the loopback address
 
 The test hooks are compiled only with the `e2e` feature and need a test folder in the
 environment, so normal builds do not contain them. Reports go to `.verification/e2e/`.

@@ -118,6 +118,13 @@ jobs:
         run: pnpm build
       - name: Pack the Linux package
         run: node tools/desktop.mjs build --debug --bundles deb
+      - name: Install the package on bare systems and open a PDF
+        run: |
+          python3 tools/make_fixture.py target/smoke.pdf
+          for image in ubuntu:24.04 debian:13; do
+            docker run --rm -v "$PWD:/repo:ro" -w /repo "$image" \
+              bash -c 'tools/smoke-deb.sh target/debug/bundle/deb/*.deb target/smoke.pdf'
+          done
       - name: Clippy (including test hooks)
         run: pnpm rust:lint
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10

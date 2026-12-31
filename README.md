@@ -41,17 +41,23 @@ what Oryc connects to and what the bridge changes on a remote host.
 
 ## Install
 
-| Platform         | Status      |
-| ---------------- | ----------- |
-| Windows (64-bit) | Available   |
-| macOS (12+)      | Available   |
-| Linux            | From source |
+| Platform         | Status    |
+| ---------------- | --------- |
+| Windows (64-bit) | Available |
+| macOS (12+)      | Available |
+| Linux            | Available |
 
 ### Linux
 
-There is no released package yet. On Debian or Ubuntu, install the
-[Tauri build prerequisites](https://tauri.app/start/prerequisites/), then build and
-install a `.deb` from a checkout:
+On Ubuntu 24.04 or newer, or Debian 13 or newer, download `Oryc-linux-x64.deb` from
+the [latest release](https://github.com/izzet/oryc/releases/latest) and install it:
+
+```sh
+sudo apt install ./Oryc-linux-x64.deb
+```
+
+Install a newer release the same way. To build from a checkout instead, install the
+[Tauri build prerequisites](https://tauri.app/start/prerequisites/), then run:
 
 ```sh
 pnpm install

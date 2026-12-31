@@ -7,6 +7,11 @@
       "icons/linux/64x64.png",
       "icons/linux/48x48.png",
       "icons/linux/32x32.png"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["openssh-client"]
+      }
+    }
   }
 }

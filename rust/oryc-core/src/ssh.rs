@@ -260,7 +260,11 @@ pub async fn resolve(target: &Target) -> Result<Config> {
             ensure!(value == "none", "{hint}");
         }
     }
-    if let Some(value) = first("gssapiauthentication") {
+    // Debian and Ubuntu turn GSSAPI on for every host in /etc/ssh/ssh_config, so
+    // on Linux it says nothing about this one. Keys and passwords still work.
+    if !cfg!(target_os = "linux")
+        && let Some(value) = first("gssapiauthentication")
+    {
         #[cfg(unix)]
         let hint = format!(
             "GSSAPI is not supported by direct connections. Run `oryc bridge add {alias} --openssh` and `oryc bridge reconnect {alias}` to use OpenSSH instead"

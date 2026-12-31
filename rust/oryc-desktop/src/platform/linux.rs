@@ -16,6 +16,15 @@ pub struct StartupGuard {
 }
 
 pub fn prepare_startup(args: &[String]) -> Option<StartupGuard> {
+    // On ChromeOS's virtual GPU, WebKitGTK's DMA-BUF renderer grows by gigabytes
+    // while a PDF scrolls, until the kernel kills the page. Do without it there.
+    const NO_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os("SOMMELIER_VM_IDENTIFIER").is_some()
+        && std::env::var_os(NO_DMABUF).is_none()
+    {
+        // SAFETY: the first call in `main`, before any other thread exists.
+        unsafe { std::env::set_var(NO_DMABUF, "1") };
+    }
     Some(StartupGuard {
         separate_window: args.len() > 1,
         integrate_desktop: !cfg!(debug_assertions)

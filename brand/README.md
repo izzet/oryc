@@ -8,6 +8,7 @@ The folded corner and the beak share one 45° angle.
 - `logo/`: mark, wordmark and lockup as SVG. Use green on light backgrounds and bone on dark ones. The openings are transparent.
 - `icon/`: the app icon as SVG, PNG and ICO.
 - `icon/square/`: the same icon with square corners, for places that round or crop it themselves (avatars, app stores, macOS and mobile).
+- `icon/round/`: the mark on a circle, for Linux. ChromeOS puts any other shape on a white disc.
 - `file-icons/`: PDF, Markdown and image icons as SVG and ICO.
 - `social-preview.png`: 1280 × 640 image for the GitHub repository settings.
 

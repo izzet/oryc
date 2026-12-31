@@ -147,6 +147,11 @@ export async function verify(plan: Plan) {
       document.querySelectorAll('.textLayer').length > 0,
       'Selectable PDF text layer rendered',
     );
+    // The title bar and native controls take the theme from the window, not CSS.
+    check(
+      matchMedia('(prefers-color-scheme: dark)').matches,
+      'The window starts in the app theme',
+    );
     const fitWidth = Array.from(document.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'Fit width',
     )!;

@@ -4,7 +4,7 @@ use gtk::{
     prelude::WidgetExt,
 };
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
-use tauri::{AppHandle, Manager, WebviewWindow, window::Color};
+use tauri::{AppHandle, Manager, Theme, WebviewWindow, window::Color};
 use webkit2gtk::{PrintOperationExt, WebViewExt};
 
 /// How long `oryc export` waits for the page to get ready to print.
@@ -87,13 +87,21 @@ pub fn setup_app(
     Ok(true)
 }
 
+pub fn setup_window(window: &WebviewWindow, theme: Option<Theme>) {
+    // Opening a window resets GTK to the system's theme, over the one the builder
+    // asked for. GTK draws the title bar, so set the app theme again.
+    if theme.is_some() {
+        let _ = window.set_theme(theme);
+    }
+    if std::env::var_os("SOMMELIER_VM_IDENTIFIER").is_some() {
+        keep_app_id(window);
+    }
+}
+
 /// ChromeOS finds a window's launcher entry by its app ID. GTK follows the ID
 /// with a `gtk_shell1` message that carries no application ID, and ChromeOS's
 /// Wayland proxy takes that as a new ID, `(null)`. Keep GTK from sending it.
-pub fn setup_window(window: &WebviewWindow) {
-    if std::env::var_os("SOMMELIER_VM_IDENTIFIER").is_none() {
-        return;
-    }
+fn keep_app_id(window: &WebviewWindow) {
     let Ok(window) = window.gtk_window() else {
         return;
     };

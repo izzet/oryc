@@ -252,7 +252,7 @@ pub(crate) fn create_document_window(
             .background_color(background_for_theme(desired_theme));
         let webview_builder = platform::configure_webview_builder(webview_builder, &runtime_dir);
         let window = webview_builder.build()?;
-        platform::setup_window(&window);
+        platform::setup_window(&window, desired_theme);
         if desired_theme.is_none() {
             apply_window_appearance(&window, &initial_theme);
         }

@@ -1579,142 +1579,155 @@ export async function verify(plan: Plan) {
       'Clicking a range endpoint preserves the PDF destination without pinning',
     );
     if (plan.fixture_port) {
-      await progress(
-        'Testing SSH trust, masked password prompt and SFTP browser',
-      );
-      const owner = crypto.randomUUID();
-      let complete = false;
-      let browserError = '';
-      const connected = invoke<{ id: string; path: string }>(
-        'connect_browser',
-        {
-          id: owner,
-          target: {
-            kind: 'remote',
-            host: '127.0.0.1',
-            user: 'fixture',
-            port: plan.fixture_port,
-            path: '/',
-          },
-        },
-      ).then(
-        (value) => {
-          complete = true;
-          return value;
-        },
-        (error) => {
-          browserError = String(error);
-          complete = true;
-          throw error;
-        },
-      );
-      for (let step = 0; step < 6 && !complete; step++) {
-        await until(
-          async () =>
-            complete ||
-            (await state()).challenges.some((c) => c.owner === owner),
-          'fixture authentication challenge',
-        );
-        if (complete) break;
-        const challenge = (await state()).challenges.find(
-          (c) => c.owner === owner,
-        )!;
-        await until(
-          () => !!document.querySelector('.auth-dialog'),
-          'authentication dialog',
-        );
-        if (challenge.kind === 'trust') {
-          check(
-            !!plan.fingerprint &&
-              challenge.detail.includes(plan.fingerprint.trim()),
-            'Unknown-host dialog showed independently obtained fixture fingerprint',
-          );
-          const trust = [
-            ...document.querySelectorAll<HTMLButtonElement>(
-              '.auth-dialog button',
-            ),
-          ].find((b) => b.textContent === 'Trust once');
-          if (!trust) throw new Error('Missing Trust once button');
-          trust.click();
-        } else {
-          const field =
-            document.querySelector<HTMLInputElement>('.auth-dialog input');
-          check(field?.type === 'password', 'SSH secret prompt is masked');
-          check(
-            document.activeElement === field,
-            'SSH password input receives focus automatically',
-          );
-          field!.value = 'sshpdf-test-only';
-          field!.dispatchEvent(new Event('input', { bubbles: true }));
-          (
-            document.querySelector('.auth-dialog form') as HTMLFormElement
-          ).requestSubmit();
-        }
-        await until(
-          async () =>
-            !(await state()).challenges.some((c) => c.id === challenge.id),
-          'challenge response',
-        );
-      }
-      const browser = await connected;
-      const entries = await invoke<
-        { name: string; path: string; directory: boolean }[]
-      >('list_directory', { id: browser.id, path: '/' });
-      check(
-        entries.some((e) => e.name === 'fixture.pdf' && !e.directory),
-        'Authenticated browser listed remote PDF over SFTP',
-      );
-      const image = entries.find(
-        (entry) => entry.name === 'live.png' && !entry.directory,
-      );
-      const markdown = entries.find(
-        (entry) => entry.name === 'report.md' && !entry.directory,
-      );
-      await invoke('open_browsed', {
-        id: browser.id,
-        path: markdown?.path ?? image?.path ?? '/fixture.pdf',
-      });
+      await progress('Testing the connect screen against the SFTP fixture');
+      const screen = () => document.querySelector<HTMLElement>('.connection');
+      const auth = () => document.querySelector<HTMLElement>('.auth-dialog');
+      const button = (within: string, text: string) => {
+        const found = [
+          ...document.querySelectorAll<HTMLButtonElement>(`${within} button`),
+        ].find((b) => b.textContent?.trim() === text);
+        if (!found) throw new Error(`Missing button ${text}`);
+        return found;
+      };
+      const type = (field: HTMLInputElement, value: string) => {
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const field = (label: string) => {
+        const found = [...screen()!.querySelectorAll('label')]
+          .find((l) => l.textContent?.trim().startsWith(label))
+          ?.querySelector('input');
+        if (!found) throw new Error(`Missing field ${label}`);
+        return found;
+      };
+      const connect = () => screen()!.querySelector('form')!.requestSubmit();
+
+      button('body', 'Open from SSH…').click();
+      // The saved hosts load after the screen opens and would replace a typed one.
       await until(
-        async () => !!(await state()).document?.confirmed,
-        'browsed remote render',
+        () =>
+          !!screen()?.querySelector('.form-row') ||
+          (screen()?.querySelectorAll('option').length ?? 0) > 1,
+        'connect screen',
       );
-      if (markdown) {
-        await until(
-          () =>
-            document.querySelector<HTMLImageElement>(
-              '.markdown-preview img[alt="SSH image"]',
-            )?.naturalWidth === 48,
-          'SSH Markdown loaded its sibling image',
-        );
-        document
-          .querySelector<HTMLAnchorElement>(
-            '.markdown-preview a[data-oryc-link="./docs/next.md"]',
-          )!
-          .click();
-        await until(
-          () =>
-            document.querySelector<HTMLImageElement>(
-              '.markdown-preview img[alt="Parent image"]',
-            )?.naturalWidth === 48,
-          'SSH relative Markdown link and inherited root',
-        );
-        check(
-          !(await state()).challenges.length,
-          'SSH Markdown links and images reuse the authenticated source',
-        );
-      } else if (image) {
-        await until(
-          () => !!document.querySelector('.image-readout'),
-          'SFTP PNG displayed',
-        );
-        check(
-          (await state()).document?.format === 'png',
-          'Image fetched over SSH/SFTP used the image viewer',
-        );
-      }
+      const profile = screen()!.querySelector('select')!;
+      profile.value = 'custom';
+      profile.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(
+        () => !!screen()?.querySelector('.form-row'),
+        'custom host fields',
+      );
+      type(field('Hostname'), '127.0.0.1');
+      type(field('Username'), 'fixture');
+      type(field('Port'), String(plan.fixture_port));
+
+      connect();
+      await until(() => !!auth(), 'unknown-host dialog');
       check(
-        !browserError,
-        'Browser handed its authenticated session to the reader',
+        !!plan.fingerprint &&
+          auth()!.textContent!.includes(plan.fingerprint.trim()),
+        'Unknown-host dialog showed the fixture fingerprint',
+      );
+      button('.auth-dialog', 'Cancel').click();
+      await until(
+        () => !auth() && !!screen()?.querySelector('.inline-error'),
+        'refused host key',
+      );
+      check(
+        screen()!
+          .querySelector('.inline-error')!
+          .textContent!.includes('Connection cancelled'),
+        'Cancelling the trust prompt says so on the connect screen',
+      );
+
+      connect();
+      await until(() => !!auth(), 'unknown-host dialog again');
+      button('.auth-dialog', 'Trust once').click();
+      await until(() => !!auth()?.querySelector('input'), 'password prompt');
+      const secret = auth()!.querySelector('input')!;
+      check(secret.type === 'password', 'SSH secret prompt is masked');
+      check(
+        document.activeElement === secret,
+        'SSH password input receives focus automatically',
+      );
+      type(secret, 'sshpdf-test-only');
+      auth()!.querySelector('form')!.requestSubmit();
+
+      const row = (name: string) =>
+        [
+          ...(screen()?.querySelectorAll<HTMLButtonElement>(
+            '.file-list button',
+          ) ?? []),
+        ].find((b) => b.querySelector('span + span')?.textContent === name);
+      await until(() => !!row('report.md'), 'remote folder listing');
+      check(
+        !!row('fixture.pdf') && !!row('docs') && !row('notes.txt'),
+        'The connect screen lists folders and supported files over SFTP',
+      );
+      screen()!
+        .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+        .click();
+      await until(() => !!row('notes.txt'), 'all files');
+      check(true, 'Show all files reveals the others');
+
+      const address = () =>
+        screen()!.querySelector<HTMLInputElement>('.path-bar input')!;
+      const go = () =>
+        screen()!.querySelector<HTMLFormElement>('.path-bar')!.requestSubmit();
+      row('docs')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await until(
+        () => !!row('next.md') && address().value === '/docs',
+        'subfolder listing',
+      );
+      button('.connection .path-bar', '↑').click();
+      await until(
+        () => !!row('report.md') && address().value === '/',
+        'parent folder listing',
+      );
+      check(true, 'A folder opens on double-click and the arrow goes back up');
+      type(address(), '/missing');
+      go();
+      await until(
+        () => !!screen()?.querySelector('.inline-error'),
+        'missing folder error',
+      );
+      type(address(), '/');
+      go();
+      await until(
+        () => !screen()?.querySelector('.inline-error') && !!row('report.md'),
+        'listing after an error',
+      );
+
+      row('report.md')!.click();
+      const openSelected = button('.connection footer', 'Open selected →');
+      await until(() => !openSelected.disabled, 'selected file');
+      openSelected.click();
+      await until(async () => {
+        const open = (await state()).document;
+        return !screen() && !!open?.confirmed && open.target.kind === 'remote';
+      }, 'browsed remote render');
+      await until(
+        () =>
+          document.querySelector<HTMLImageElement>(
+            '.markdown-preview img[alt="SSH image"]',
+          )?.naturalWidth === 48,
+        'SSH Markdown loaded its sibling image',
+      );
+      document
+        .querySelector<HTMLAnchorElement>(
+          '.markdown-preview a[data-oryc-link="./docs/next.md"]',
+        )!
+        .click();
+      await until(
+        () =>
+          document.querySelector<HTMLImageElement>(
+            '.markdown-preview img[alt="Parent image"]',
+          )?.naturalWidth === 48,
+        'SSH relative Markdown link and inherited root',
+      );
+      check(
+        !(await state()).challenges.length,
+        'SSH Markdown links and images reuse the authenticated source',
       );
     }
     if (plan.remote) {

@@ -103,8 +103,51 @@ writeFileSync(
 );
 for (const name of ['report.json', 'progress.log', 'child-report.json', 'quit'])
   rmSync(`${directory}/${name}`, { force: true });
-rmSync(`${directory}/home/comments`, { recursive: true, force: true });
-rmSync(`${directory}/coverage`, { recursive: true, force: true });
+// Settings, comments and trusted keys from the last run would change this one.
+for (const name of ['home', 'runtime', 'coverage'])
+  rmSync(`${directory}/${name}`, { recursive: true, force: true });
+// What the SFTP fixture serves, for the connect screen.
+const shared = `${directory}/sftp`;
+rmSync(shared, { recursive: true, force: true });
+mkdirSync(`${shared}/docs`, { recursive: true });
+for (const [from, to] of [
+  ['revision-1.pdf', 'fixture.pdf'],
+  ['live.png', 'live.png'],
+  ['report.md', 'report.md'],
+  ['docs/next.md', 'docs/next.md'],
+])
+  copyFileSync(`${directory}/${from}`, `${shared}/${to}`);
+writeFileSync(`${shared}/notes.txt`, 'Hidden until all files are shown.\n');
+run('cargo', [
+  'build',
+  '--locked',
+  '-p',
+  'oryc-core',
+  '--example',
+  'sftp-fixture',
+]);
+const sftp = spawn(
+  resolve(
+    process.env.CARGO_TARGET_DIR ?? 'target',
+    `debug/examples/sftp-fixture${exe}`,
+  ),
+  [resolve(shared)],
+  { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true },
+);
+// However the run ends, this stops it. It is unref'd below so that it can.
+process.on('exit', () => sftp.kill());
+const [sftpPort, sftpFingerprint] = await new Promise((done, failed) => {
+  let output = '';
+  sftp.on('error', failed);
+  sftp.on('exit', (code) => failed(new Error(`SFTP fixture exited (${code})`)));
+  sftp.stdout.on('data', (chunk) => {
+    output += chunk;
+    if (output.includes('\n')) done(output.trim().split(' '));
+  });
+});
+sftp.unref();
+sftp.stdout.unref();
+writeFileSync(`${directory}/fingerprint.txt`, sftpFingerprint);
 const remoteHost = process.env.ORYC_E2E_REMOTE_HOST ?? '';
 const remoteDir = (process.env.ORYC_E2E_REMOTE_DIR ?? '').replace(/\/+$/, '');
 if (remote && (!remoteHost || !remoteDir)) {
@@ -184,6 +227,7 @@ const app = spawn(
       ORYC_E2E_REMOTE: remote ? '1' : '0',
       ORYC_E2E_REMOTE_HOST: remoteHost,
       ORYC_E2E_REMOTE_DIR: remoteDir,
+      ORYC_E2E_FIXTURE_PORT: sftpPort,
     },
   },
 );

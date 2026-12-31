@@ -183,6 +183,7 @@ impl App {
             recents: store.recents.clone(),
             settings: store.settings.clone(),
             warning: self.warning.lock().unwrap().clone(),
+            recolor_pages: false,
         }
     }
     fn mutate_store_if(&self, mutate: impl FnOnce(&mut Store) -> bool) -> bool {

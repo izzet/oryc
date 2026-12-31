@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { nightContrast } from '../styles/tokens';
 import type { State, Target } from './types';
 export interface Plan {
   directory: string;
@@ -653,7 +654,11 @@ export async function verify(plan: Plan) {
       );
       // A recolored page has no filter, so look at the paper its canvas shows.
       if (document.querySelector('.pdf-host[data-recolored]')) {
-        const paper = { night: 34, contrast: 0, original: 255 }[appearance];
+        const paper = {
+          night: Math.round((255 * (1 - nightContrast)) / 2),
+          contrast: 0,
+          original: 255,
+        }[appearance];
         await until(() => {
           const pages = [
             ...document.querySelectorAll<HTMLCanvasElement>(
@@ -670,6 +675,13 @@ export async function verify(plan: Plan) {
           );
         }, `page colors in ${appearance} appearance`);
         results.push(`Pages are drawn in ${appearance} colors`);
+      } else if (appearance === 'night') {
+        check(
+          getComputedStyle(
+            document.querySelector('.pdf-scroller:not(.staged) .page')!,
+          ).filter.includes(`contrast(${nightContrast})`),
+          'Night mode filters pages by the contrast token',
+        );
       }
       await wait(400);
       hover(citation('1')!);

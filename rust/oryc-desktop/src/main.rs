@@ -287,7 +287,9 @@ fn release_snapshot(id: String, snapshot: String, window: WebviewWindow) -> Resu
 #[tauri::command]
 async fn state(window: WebviewWindow) -> Result<State, String> {
     let service = service_for(&window)?;
-    blocking(move || service.state()).await
+    let mut state = blocking(move || service.state()).await?;
+    state.recolor_pages = platform::recolor_pages();
+    Ok(state)
 }
 
 async fn open_or_focus(app: &AppHandle, result: anyhow::Result<String>) -> Result<String, String> {

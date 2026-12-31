@@ -155,6 +155,7 @@ export interface State {
   recents: Recent[];
   settings: Settings;
   warning: string | null;
+  recolor_pages: boolean;
 }
 export interface Browser {
   id: string;

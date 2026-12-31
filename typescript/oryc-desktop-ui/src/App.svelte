@@ -37,6 +37,7 @@
       page_colors: 'original',
     },
     warning: null,
+    recolor_pages: false,
   });
   let document = $derived(workspace.document);
   let connection = $state(false),
@@ -370,6 +371,7 @@
     <DocumentViewer
       doc={document}
       pageColors={workspace.settings.page_colors}
+      recolorPages={workspace.recolor_pages}
       onpagecolors={setPageColors}
       fullscreen={imageFullscreen}
       onfullscreen={setImageFullscreen}

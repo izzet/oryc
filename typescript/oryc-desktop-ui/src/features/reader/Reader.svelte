@@ -36,6 +36,7 @@
   let {
     doc,
     pageColors,
+    recolorPages,
     onpagecolors,
     commentsOpen = false,
     commentsPanel,
@@ -51,6 +52,7 @@
   }: {
     doc: DocumentInfo;
     pageColors: PageColors;
+    recolorPages: boolean;
     onpagecolors: (value: PageColors) => void;
     commentsOpen?: boolean;
     commentsPanel?: Snippet;
@@ -220,7 +222,8 @@
   }
   $effect(() => {
     const colors = pageColors;
-    if (mounted) untrack(() => engine?.setPageColors(colors));
+    const recolor = recolorPages;
+    if (mounted) untrack(() => engine?.setPageColors(colors, recolor));
   });
   $effect(() => {
     if (mounted) {

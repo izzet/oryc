@@ -50,7 +50,8 @@ windows. It overwrites the images, so check them before committing. Set
 
 ## Colors
 
-Every color of the app and the website is written once, in `design-tokens.jsonc`.
+Every color of the app and the website is written once, in `design-tokens.jsonc`,
+as is the contrast of night mode.
 Shared colors are under `palette`, and each side names what it uses them for. A
 token takes one value, or a `dark` and a `light` one, and `$print` where printing
 needs another. Comments in the file say what the less obvious ones are for.

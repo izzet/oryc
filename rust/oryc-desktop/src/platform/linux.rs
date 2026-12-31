@@ -72,13 +72,13 @@ pub fn configure_webview_builder<'a>(
     builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
     _runtime_dir: &Path,
 ) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    // Without its DMA-BUF renderer, ours to turn off or the user's, WebKitGTK
-    // filters on the CPU, too slowly for pages that scroll. Tell the interface.
-    if std::env::var_os(NO_DMABUF).is_some_and(|value| value != "0") {
-        builder.initialization_script("window.__ORYC_SOFTWARE_COMPOSITING__ = true;")
-    } else {
-        builder
-    }
+    builder
+}
+
+/// Without its DMA-BUF renderer, ours to turn off or the user's, WebKitGTK takes
+/// seconds a frame to filter pages with CSS while they scroll.
+pub fn recolor_pages() -> bool {
+    std::env::var_os(NO_DMABUF).is_some_and(|value| value != "0")
 }
 
 pub fn setup_menu(_app: &AppHandle) -> tauri::Result<()> {

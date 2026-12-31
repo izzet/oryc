@@ -20,15 +20,14 @@ import { locateQuote, type Placement, type PdfTextIndex } from './anchor';
 import { readPdfText } from './page-text';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
-import { white } from '../../styles/tokens';
-import { softwareCompositing } from '../platform';
+import { nightContrast, white } from '../../styles/tokens';
 import type { PageColors } from '../types';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
-// Compositing on the CPU, filtering pages with CSS takes seconds a frame. Each
-// page is then recolored once, as it is drawn, to match the CSS filter:
+// Where CSS filters are too slow for pages that scroll, each page is recolored
+// once, as it is drawn, to match the CSS filter:
 // `invert(1) hue-rotate(180deg) contrast(c)`.
-const CONTRAST = { night: 0.73, contrast: 1 };
+const CONTRAST = { night: nightContrast, contrast: 1 };
 const lift = (contrast: number) => Math.round((255 * (1 - contrast)) / 2);
 const gray = (level: number) => `rgb(${level} ${level} ${level})`;
 
@@ -95,6 +94,7 @@ export class Reader {
   private history: { page: number; x: number; y: number }[] = [];
   private ticket = 0;
   private pageColors: PageColors = 'original';
+  private recolors = false;
   private viewListener = () => {};
   private source: {
     comments: PdfComment[];
@@ -123,12 +123,12 @@ export class Reader {
     private host: HTMLElement,
     private changed: () => void,
     private previewChanged: (preview?: CitationPreview) => void = () => {},
-  ) {
+  ) {}
+  setPageColors(value: PageColors, recolor: boolean) {
+    this.recolors = recolor;
     // Tells the stylesheet to leave the colors to this class.
-    if (softwareCompositing) host.dataset.recolored = 'true';
-  }
-  setPageColors(value: PageColors) {
-    if (!softwareCompositing || value === this.pageColors) return;
+    if (recolor) this.host.dataset.recolored = 'true';
+    if (!recolor || value === this.pageColors) return;
     this.pageColors = value;
     // The color of a page still being drawn.
     if (value === 'original') this.host.style.removeProperty('--page-bg-color');
@@ -264,7 +264,7 @@ export class Reader {
       maxCanvasPixels: 16 * 1024 * 1024,
     };
     const drawnAs = this.pageColors;
-    if (softwareCompositing)
+    if (this.recolors)
       bus.on(
         'pagerendered',
         (event: {

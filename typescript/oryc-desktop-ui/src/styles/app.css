@@ -712,8 +712,8 @@ button {
   background: var(--mark-fill);
 }
 .pdf-host.night:not([data-recolored]) .page {
-  /* The contrast step lifts black to #222 and lowers white to #dcdcdc. */
-  filter: invert(1) hue-rotate(180deg) contrast(0.73);
+  /* The contrast step keeps black and white from being harsh. */
+  filter: invert(1) hue-rotate(180deg) contrast(var(--night-contrast));
 }
 .pdf-host.contrast:not([data-recolored]) .page {
   filter: invert(1) hue-rotate(180deg);

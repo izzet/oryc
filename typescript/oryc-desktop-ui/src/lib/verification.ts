@@ -2958,14 +2958,26 @@ export async function verify(plan: Plan) {
     );
     const headingNode = preview()?.querySelector('h1')?.firstChild;
     if (!headingNode) throw new Error('Missing Markdown heading text');
-    const headingRange = document.createRange();
-    headingRange.selectNodeContents(headingNode);
-    const mdSelection = window.getSelection();
-    mdSelection?.removeAllRanges();
-    mdSelection?.addRange(headingRange);
-    preview()!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-    await until(
-      () => !!document.querySelector('.comment-selection-pill'),
+    // On a Wayland desktop, WebKitGTK sometimes collapses a selection right after
+    // a script makes it. Select again then, but only then: a selection that stays
+    // must bring up the button.
+    const selectForComment = (node: Node, message: string) =>
+      until(() => {
+        if (document.querySelector('.comment-selection-pill')) return true;
+        const selection = window.getSelection()!;
+        if (selection.isCollapsed) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          preview()!.dispatchEvent(
+            new PointerEvent('pointerup', { bubbles: true }),
+          );
+        }
+        return false;
+      }, message);
+    await selectForComment(
+      headingNode,
       'Markdown heading selection Add comment pill',
     );
     document
@@ -2989,15 +3001,7 @@ export async function verify(plan: Plan) {
     );
     const cellNode = preview()?.querySelector('td')?.firstChild;
     if (!cellNode) throw new Error('Missing Markdown table cell text');
-    const textRange = document.createRange();
-    textRange.selectNodeContents(cellNode);
-    mdSelection?.removeAllRanges();
-    mdSelection?.addRange(textRange);
-    preview()!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-    await until(
-      () => !!document.querySelector('.comment-selection-pill'),
-      'Markdown Add comment selection pill',
-    );
+    await selectForComment(cellNode, 'Markdown Add comment selection pill');
     document
       .querySelector<HTMLButtonElement>('.comment-selection-pill')!
       .click();

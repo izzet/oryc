@@ -711,11 +711,11 @@ button {
   outline-offset: 4px;
   background: var(--mark-fill);
 }
-.pdf-host.night .page {
+.pdf-host.night:not([data-recolored]) .page {
   /* The contrast step lifts black to #222 and lowers white to #dcdcdc. */
   filter: invert(1) hue-rotate(180deg) contrast(0.73);
 }
-.pdf-host.contrast .page {
+.pdf-host.contrast:not([data-recolored]) .page {
   filter: invert(1) hue-rotate(180deg);
 }
 .pdf-host
@@ -755,7 +755,13 @@ button {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.pdf-host:is(.night, .contrast)
+/* A page is recolored once drawn; until then it would flash white. */
+.pdf-host:is(.night, .contrast)[data-recolored]
+  .canvasWrapper
+  canvas:not([data-recolored]) {
+  visibility: hidden;
+}
+.pdf-host:is(.night, .contrast):not([data-recolored])
   .annotationLayer
   .linkAnnotation:is([data-internal-link], [data-citation-highlight]) {
   filter: hue-rotate(-180deg) invert(1);

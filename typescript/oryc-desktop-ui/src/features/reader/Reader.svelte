@@ -219,6 +219,10 @@
     }
   }
   $effect(() => {
+    const colors = pageColors;
+    if (mounted) untrack(() => engine?.setPageColors(colors));
+  });
+  $effect(() => {
     if (mounted) {
       const t = doc;
       untrack(() => void load(t));

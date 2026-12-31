@@ -651,6 +651,26 @@ export async function verify(plan: Plan) {
         document.querySelector('.pdf-scroller:not(.staged)') === previous,
         `Choosing ${appearance} appearance did not reload the document`,
       );
+      // Linux recolors the canvas itself, so look at the paper it shows.
+      if (document.querySelector('.pdf-host[data-recolored]')) {
+        const paper = { night: 34, contrast: 0, original: 255 }[appearance];
+        await until(() => {
+          const pages = [
+            ...document.querySelectorAll<HTMLCanvasElement>(
+              '.pdf-scroller:not(.staged) .canvasWrapper canvas',
+            ),
+          ];
+          return (
+            pages.length > 0 &&
+            pages.every(
+              (page) =>
+                page.getContext('2d')!.getImageData(1, 1, 1, 1).data[0] ===
+                paper,
+            )
+          );
+        }, `page colors in ${appearance} appearance`);
+        results.push(`Pages are drawn in ${appearance} colors`);
+      }
       await wait(400);
       hover(citation('1')!);
       await until(

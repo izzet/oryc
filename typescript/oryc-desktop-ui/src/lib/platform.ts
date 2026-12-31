@@ -2,6 +2,9 @@ const isMac =
   typeof navigator !== 'undefined' &&
   /(Mac|iPhone|iPad|iPod)/i.test(navigator.platform || navigator.userAgent);
 
+export const isLinux =
+  typeof navigator !== 'undefined' && /Linux/i.test(navigator.platform);
+
 export function modShortcut(key: string): string {
   if (isMac) {
     return key === 'Enter' ? '⌘↵' : `⌘${key}`;

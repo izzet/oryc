@@ -21,8 +21,43 @@ import { readPdfText } from './page-text';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
 import { white } from '../../styles/tokens';
+import { isLinux } from '../platform';
+import type { PageColors } from '../types';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
+// On ChromeOS, WebKitGTK takes seconds a frame to filter pages with CSS. So on
+// Linux each page is recolored once, as it is drawn, to match the CSS filter:
+// `invert(1) hue-rotate(180deg) contrast(c)`.
+const CONTRAST = { night: 0.73, contrast: 1 };
+const lift = (contrast: number) => Math.round((255 * (1 - contrast)) / 2);
+const gray = (level: number) => `rgb(${level} ${level} ${level})`;
+
+function recolor(canvas: HTMLCanvasElement, contrast: number) {
+  const original = document.createElement('canvas');
+  original.width = canvas.width;
+  original.height = canvas.height;
+  original.getContext('2d')!.drawImage(canvas, 0, 0);
+  const context = canvas.getContext('2d')!;
+  context.save();
+  context.resetTransform();
+  const fill = (operation: GlobalCompositeOperation, level: number) => {
+    context.globalCompositeOperation = operation;
+    context.fillStyle = gray(level);
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  };
+  // Invert, then take the hues back from the page as it was drawn.
+  fill('difference', 255);
+  context.globalCompositeOperation = 'color';
+  context.drawImage(original, 0, 0);
+  if (contrast < 1) {
+    fill('multiply', Math.round(255 * contrast));
+    fill('lighter', lift(contrast));
+  }
+  context.restore();
+  original.width = original.height = 0;
+  canvas.dataset.recolored = 'true';
+}
+
 export interface Outline {
   title: string;
   dest: unknown;
@@ -59,6 +94,7 @@ export class Reader {
   private scene?: Scene;
   private history: { page: number; x: number; y: number }[] = [];
   private ticket = 0;
+  private pageColors: PageColors = 'original';
   private viewListener = () => {};
   private source: {
     comments: PdfComment[];
@@ -87,7 +123,31 @@ export class Reader {
     private host: HTMLElement,
     private changed: () => void,
     private previewChanged: (preview?: CitationPreview) => void = () => {},
-  ) {}
+  ) {
+    // Tells the stylesheet to leave the colors to this class.
+    if (isLinux) host.dataset.recolored = 'true';
+  }
+  setPageColors(value: PageColors) {
+    if (!isLinux || value === this.pageColors) return;
+    this.pageColors = value;
+    // The color of a page still being drawn.
+    if (value === 'original') this.host.style.removeProperty('--page-bg-color');
+    else
+      this.host.style.setProperty(
+        '--page-bg-color',
+        gray(lift(CONTRAST[value])),
+      );
+    this.redraw();
+  }
+  private redraw() {
+    const viewer = this.scene?.viewer;
+    if (!viewer) return;
+    for (let index = 0; index < viewer.pagesCount; index++)
+      viewer
+        .getPageView(index)
+        .reset({ keepAnnotationLayer: true, keepTextLayer: true });
+    viewer.update();
+  }
   capture(): View {
     const s = this.scene;
     if (!s)
@@ -203,6 +263,20 @@ export class Reader {
       abortSignal: abort.signal,
       maxCanvasPixels: 16 * 1024 * 1024,
     };
+    const drawnAs = this.pageColors;
+    if (isLinux)
+      bus.on(
+        'pagerendered',
+        (event: {
+          source: { canvas: HTMLCanvasElement | null };
+          cssTransform: boolean;
+        }) => {
+          const canvas = event.source.canvas;
+          if (this.pageColors === 'original' || event.cssTransform) return;
+          if (canvas && !canvas.dataset.recolored)
+            recolor(canvas, CONTRAST[this.pageColors]);
+        },
+      );
     const viewer = new PDFViewer(options);
     link.setViewer(viewer);
     const task = getDocument({
@@ -268,6 +342,8 @@ export class Reader {
       old?.citations?.dispose();
       this.scene = { container, viewer, bus, link, task, pdf, abort };
       container.classList.remove('staged');
+      // The choice can change while the new pages are still being drawn.
+      if (drawnAs !== this.pageColors) this.redraw();
       this.scene.citations = new CitationInteractions(
         this.host,
         container,

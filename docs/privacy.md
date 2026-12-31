@@ -24,9 +24,10 @@ service, analytics or telemetry, and **the developer receives none of your data*
 
 Nothing is sent to the developer or to any other third party. Oryc shows its window
 with the system's web view: on Windows, Microsoft Edge WebView2, which is covered by
-[Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement), and
-on macOS, WebKit, which is covered by
-[Apple's privacy policy](https://www.apple.com/legal/privacy/).
+[Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement); on
+macOS, WebKit, which is covered by
+[Apple's privacy policy](https://www.apple.com/legal/privacy/); and on Linux, the
+WebKitGTK that your distribution provides.
 
 ## Coding agents
 
@@ -37,9 +38,11 @@ not this one.
 ## What Oryc stores on your computer
 
 Settings, recent files, trusted host keys, bridge hosts and comments are kept in
-the `.oryc` folder in your user profile (`~/.oryc` on macOS). Temporary copies of
-open documents, locks and the bridge log are kept in your local app data on Windows
-and in `~/Library/Application Support/Oryc` on macOS. None of it is uploaded.
+the `.oryc` folder in your user profile (`~/.oryc` on macOS and Linux). Temporary
+copies of open documents, locks and the bridge log are kept in your local app data on
+Windows, in `~/Library/Application Support/Oryc` on macOS and in `~/.local/share/Oryc`
+on Linux. On Linux, the web view keeps its own data in
+`~/.local/share/app.oryc.desktop`. None of it is uploaded.
 
 ## Your choices
 
@@ -49,7 +52,9 @@ and in `~/Library/Application Support/Oryc` on macOS. None of it is uploaded.
   machines with `oryc bridge herdr-sync off`.
 - On Windows, uninstall Oryc to remove the app and its temporary files. On macOS,
   run `oryc bridge stop`, move Oryc to the Trash and delete
-  `~/Library/Application Support/Oryc`.
+  `~/Library/Application Support/Oryc`. On Linux, run `oryc bridge stop` and
+  `sudo apt remove oryc`, then delete `~/.local/share/Oryc` and
+  `~/.local/share/app.oryc.desktop`.
 - Delete the `.oryc` folder to remove what Oryc kept.
 
 ## This website

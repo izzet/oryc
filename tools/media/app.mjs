@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { connect, pageTargets, wait } from './browser.mjs';
 import { drawFixtures, figureSize } from './fixtures.mjs';
 
+// CI names it too. WebView2 ignores it when run as administrator.
 const PORT = 9390;
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
 export const work = resolve(repo, '.verification/media');

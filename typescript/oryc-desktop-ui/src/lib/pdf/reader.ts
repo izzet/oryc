@@ -21,12 +21,12 @@ import { readPdfText } from './page-text';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
 import { white } from '../../styles/tokens';
-import { isLinux } from '../platform';
+import { softwareCompositing } from '../platform';
 import type { PageColors } from '../types';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
-// On ChromeOS, WebKitGTK takes seconds a frame to filter pages with CSS. So on
-// Linux each page is recolored once, as it is drawn, to match the CSS filter:
+// Compositing on the CPU, filtering pages with CSS takes seconds a frame. Each
+// page is then recolored once, as it is drawn, to match the CSS filter:
 // `invert(1) hue-rotate(180deg) contrast(c)`.
 const CONTRAST = { night: 0.73, contrast: 1 };
 const lift = (contrast: number) => Math.round((255 * (1 - contrast)) / 2);
@@ -125,10 +125,10 @@ export class Reader {
     private previewChanged: (preview?: CitationPreview) => void = () => {},
   ) {
     // Tells the stylesheet to leave the colors to this class.
-    if (isLinux) host.dataset.recolored = 'true';
+    if (softwareCompositing) host.dataset.recolored = 'true';
   }
   setPageColors(value: PageColors) {
-    if (!isLinux || value === this.pageColors) return;
+    if (!softwareCompositing || value === this.pageColors) return;
     this.pageColors = value;
     // The color of a page still being drawn.
     if (value === 'original') this.host.style.removeProperty('--page-bg-color');
@@ -264,7 +264,7 @@ export class Reader {
       maxCanvasPixels: 16 * 1024 * 1024,
     };
     const drawnAs = this.pageColors;
-    if (isLinux)
+    if (softwareCompositing)
       bus.on(
         'pagerendered',
         (event: {

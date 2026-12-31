@@ -10,6 +10,8 @@ use webkit2gtk::{PrintOperationExt, WebViewExt};
 /// How long `oryc export` waits for the page to get ready to print.
 pub const EXPORT_PREPARE_LIMIT: Duration = Duration::from_secs(15);
 
+const NO_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+
 pub struct StartupGuard {
     separate_window: bool,
     integrate_desktop: bool,
@@ -18,7 +20,6 @@ pub struct StartupGuard {
 pub fn prepare_startup(args: &[String]) -> Option<StartupGuard> {
     // On ChromeOS's virtual GPU, WebKitGTK's DMA-BUF renderer grows by gigabytes
     // while a PDF scrolls, until the kernel kills the page. Do without it there.
-    const NO_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
     if std::env::var_os("SOMMELIER_VM_IDENTIFIER").is_some()
         && std::env::var_os(NO_DMABUF).is_none()
     {
@@ -71,7 +72,13 @@ pub fn configure_webview_builder<'a>(
     builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
     _runtime_dir: &Path,
 ) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    builder
+    // Without its DMA-BUF renderer, ours to turn off or the user's, WebKitGTK
+    // filters on the CPU, too slowly for pages that scroll. Tell the interface.
+    if std::env::var_os(NO_DMABUF).is_some_and(|value| value != "0") {
+        builder.initialization_script("window.__ORYC_SOFTWARE_COMPOSITING__ = true;")
+    } else {
+        builder
+    }
 }
 
 pub fn setup_menu(_app: &AppHandle) -> tauri::Result<()> {

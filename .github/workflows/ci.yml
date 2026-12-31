@@ -124,9 +124,12 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.4
       # The runner has no display or session bus, so the GUI tests bring their own.
+      # Without the DMA-BUF renderer they also cover how pages are then recolored;
+      # the macOS and Windows jobs cover the CSS filters.
       - name: Native Linux Rust tests and WebKitGTK tests, with coverage
         env:
           ORYC_UI_COVERAGE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: |
           eval "$(cargo llvm-cov show-env --sh)"
           cargo llvm-cov clean --workspace

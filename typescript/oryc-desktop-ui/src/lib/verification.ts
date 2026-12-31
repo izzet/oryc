@@ -651,7 +651,7 @@ export async function verify(plan: Plan) {
         document.querySelector('.pdf-scroller:not(.staged)') === previous,
         `Choosing ${appearance} appearance did not reload the document`,
       );
-      // Linux recolors the canvas itself, so look at the paper it shows.
+      // A recolored page has no filter, so look at the paper its canvas shows.
       if (document.querySelector('.pdf-host[data-recolored]')) {
         const paper = { night: 34, contrast: 0, original: 255 }[appearance];
         await until(() => {

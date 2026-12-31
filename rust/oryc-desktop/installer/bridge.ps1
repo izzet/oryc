@@ -40,21 +40,24 @@ if ($Operation -eq 'Stop') {
     return
 }
 
+if ($Operation -eq 'Uninstall') {
+    Stop-OrycBridge
+}
+
+# Oryc 0.3.0 and earlier started the bridge at sign-in.
 $user = [Microsoft.Win32.Registry]::CurrentUser
-$runKey = $user.CreateSubKey($runSubkey)
-try {
-    if ($Operation -eq 'Install') {
-        $runKey.SetValue($runValueName, $expectedCommand, [Microsoft.Win32.RegistryValueKind]::String)
-        if (Test-Path -LiteralPath $bridgeExe -PathType Leaf) {
-            Start-Process -FilePath $bridgeExe -WindowStyle Hidden
-        }
-    } elseif ($Operation -eq 'Uninstall') {
-        Stop-OrycBridge
-        $existing = $runKey.GetValue($runValueName, $null)
-        if ($existing -ieq $expectedCommand) {
+$runKey = $user.OpenSubKey($runSubkey, $true)
+if ($runKey) {
+    try {
+        if ($runKey.GetValue($runValueName, $null) -ieq $expectedCommand) {
             $runKey.DeleteValue($runValueName, $false)
         }
+    } finally {
+        $runKey.Dispose()
     }
-} finally {
-    $runKey.Dispose()
+}
+
+# An update stopped the bridge. It leaves by itself when it has no hosts.
+if ($Operation -eq 'Install' -and (Test-Path -LiteralPath $bridgeExe -PathType Leaf)) {
+    Start-Process -FilePath $bridgeExe -ArgumentList '--if-needed' -WindowStyle Hidden
 }

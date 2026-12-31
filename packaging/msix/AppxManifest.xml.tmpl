@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The Microsoft Store package. It declares here what installer/hooks.nsh does
-     for the setup.exe: the file types, the oryc command and the bridge at sign-in.
+     for the setup.exe: the file types and the oryc command.
      Identity and PublisherDisplayName must match Partner Center. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -78,11 +78,6 @@
             <desktop:ExecutionAlias Alias="oryc.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
-
-        <!-- Starts at sign-in once Oryc has been opened. Settings > Apps > Startup turns it off. -->
-        <desktop:Extension Category="windows.startupTask" Executable="oryc-bridge.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="OrycBridge" Enabled="true" DisplayName="Oryc Bridge" />
-        </desktop:Extension>
       </Extensions>
     </Application>
   </Applications>

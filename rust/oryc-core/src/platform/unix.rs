@@ -6,12 +6,31 @@ use anyhow::{Context, Result, bail};
 use std::{
     collections::HashMap,
     fs,
-    os::unix::fs::{FileTypeExt, PermissionsExt},
-    path::Path,
+    os::unix::{
+        fs::{FileTypeExt, PermissionsExt},
+        process::CommandExt,
+    },
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
+
+pub const BRIDGE_BINARY: &str = "oryc-bridge";
+
+/// Lets a program outlive the one that starts it.
+pub fn detach(command: &mut Command) {
+    command.process_group(0);
+}
+
+pub fn sibling(name: &str) -> Result<PathBuf> {
+    let current = std::env::current_exe()?;
+    let resolved = fs::canonicalize(&current).unwrap_or(current);
+    Ok(resolved
+        .parent()
+        .context("Cannot find install directory")?
+        .join(name))
+}
 
 type ReadyCacheMap = HashMap<Option<String>, (Instant, SshControlOptions)>;
 

@@ -2,47 +2,13 @@ use anyhow::{Context, Result, bail, ensure};
 use oryc_core::{bridge, control};
 use std::{
     io::Write,
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
 };
-use windows_sys::Win32::{
-    Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation},
-    System::{
-        Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
-        Threading::CREATE_NO_WINDOW,
-    },
-};
-
 pub const DESKTOP_BINARY: &str = "oryc-desktop.exe";
-pub const BRIDGE_BINARY: &str = "oryc-bridge.exe";
 pub const BRIDGE_SUBCOMMANDS_USAGE: &str = "start | stop | status [--json] | reload | list | add HOST [--wsl [DISTRO]] | reconnect HOST [--wsl [DISTRO]] | remove HOST | herdr-sync on|off";
 
 pub const RECONNECT_USAGE: &str = "Usage: oryc bridge reconnect HOST [--wsl [DISTRO]]";
-
-pub fn configure_detached_command(command: &mut Command) {
-    detach_launcher_handles();
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-fn detach_launcher_handles() {
-    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // The desktop must not hold the caller's capture pipes open after the CLI exits.
-        unsafe {
-            let handle = GetStdHandle(stream);
-            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
-                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
-            }
-        }
-    }
-}
-
-pub fn resolve_sibling_exe(name: &str) -> Result<PathBuf> {
-    Ok(std::env::current_exe()?
-        .parent()
-        .context("Cannot find install directory")?
-        .join(name))
-}
 
 pub fn try_open_in_running_app(_control_dir: &Path, _action: control::AppAction) -> Result<bool> {
     Ok(false)
@@ -172,8 +138,4 @@ pub fn authenticate_mux_host(host: &str, transport: &bridge::HostTransport) -> R
         "SSH authenticated for '{host}', but no active WSL ControlMaster socket is listening (multiplexing may have been disabled)"
     );
     Ok(())
-}
-
-pub fn handle_bridge_extra(_args: &[String], _bridge_dir: &Path) -> Option<Result<()>> {
-    None
 }

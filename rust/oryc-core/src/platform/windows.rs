@@ -6,12 +6,40 @@ use anyhow::{Context, Result, bail};
 use std::{
     collections::HashMap,
     os::windows::process::CommandExt,
+    path::PathBuf,
     process::{Command, Stdio},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
+use windows_sys::Win32::{
+    Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation},
+    System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub const BRIDGE_BINARY: &str = "oryc-bridge.exe";
+
+/// Lets a program outlive the one that starts it.
+pub fn detach(command: &mut Command) {
+    for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // It must not hold the caller's capture pipes open afterwards.
+        unsafe {
+            let handle = GetStdHandle(stream);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+pub fn sibling(name: &str) -> Result<PathBuf> {
+    Ok(std::env::current_exe()?
+        .parent()
+        .context("Cannot find install directory")?
+        .join(name))
+}
 
 type WslReadyCacheKey = (Option<String>, Option<String>);
 type WslReadyCacheMap = HashMap<WslReadyCacheKey, (Instant, SshControlOptions)>;

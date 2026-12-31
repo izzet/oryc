@@ -3,7 +3,7 @@
 // throwaway profile, adds the comments and captures the windows.
 // Windows only, as it drives the app through WebView2.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect, pageTargets, wait } from './screenshot-browser.mjs';
@@ -112,6 +112,12 @@ const comment = (id, anchor, value, message) =>
 
 // Start from nothing, so no earlier comment or setting ends up in a picture.
 rmSync(work, { recursive: true, force: true });
+// Opening Oryc starts the bridge if it has hosts, such as machines in Herdr.
+mkdirSync(join(work, 'data/home'), { recursive: true });
+writeFileSync(
+  join(work, 'data/home/hosts.json'),
+  JSON.stringify({ hosts: [], include_herdr_machines: false }),
+);
 await drawFixtures(files, join(work, 'chrome'));
 
 const pages = {};

@@ -167,11 +167,10 @@ at a time.
 
 The manifest does the installer's work, so change them together:
 
-| Installer (`installer/hooks.nsh`) | Store package                                 |
-| --------------------------------- | --------------------------------------------- |
-| Adds `oryc` to `PATH`             | An app execution alias for `oryc.exe`         |
-| Adds Oryc to **Open with**        | File type associations                        |
-| Starts the bridge at sign-in      | A startup task, from the first launch of Oryc |
+| Installer (`installer/hooks.nsh`) | Store package                         |
+| --------------------------------- | ------------------------------------- |
+| Adds `oryc` to `PATH`             | An app execution alias for `oryc.exe` |
+| Adds Oryc to **Open with**        | File type associations                |
 
 ## GitHub Actions
 

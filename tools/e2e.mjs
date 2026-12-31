@@ -106,6 +106,13 @@ for (const name of ['report.json', 'progress.log', 'child-report.json', 'quit'])
 // Settings, comments and trusted keys from the last run would change this one.
 for (const name of ['home', 'runtime', 'coverage'])
   rmSync(`${directory}/${name}`, { recursive: true, force: true });
+// Opening Oryc starts the bridge. This host leads nowhere, and Herdr stays off so
+// that a test never connects to the real machines enabled there.
+mkdirSync(`${directory}/home`, { recursive: true });
+writeFileSync(
+  `${directory}/home/hosts.json`,
+  JSON.stringify({ hosts: ['bridge.invalid'], include_herdr_machines: false }),
+);
 // What the SFTP fixture serves, for the connect screen.
 const shared = `${directory}/sftp`;
 rmSync(shared, { recursive: true, force: true });
@@ -231,6 +238,18 @@ const app = spawn(
     },
   },
 );
+const launcher = resolve(
+  process.env.CARGO_TARGET_DIR ?? 'target',
+  `debug/oryc${exe}`,
+);
+// The app starts the bridge, which outlives it. However the run ends, stop it.
+process.on('exit', () =>
+  spawnSync(launcher, ['bridge', 'stop'], {
+    timeout: 15000,
+    windowsHide: true,
+    env: { ...process.env, ORYC_TEST_DATA_DIR: directory },
+  }),
+);
 let replaced = false;
 const deadline = Date.now() + 180000;
 while (!existsSync(`${directory}/report.json`) && Date.now() < deadline) {
@@ -266,10 +285,6 @@ const report = JSON.parse(readFileSync(`${directory}/report.json`, 'utf8'));
 console.log(JSON.stringify(report, null, 2));
 try {
   if (report.passed) {
-    const launcher = resolve(
-      process.env.CARGO_TARGET_DIR ?? 'target',
-      `debug/oryc${exe}`,
-    );
     const cli = (...args) => {
       const result = spawnSync(launcher, args, {
         encoding: 'utf8',
@@ -288,6 +303,15 @@ try {
         );
       return result.stdout;
     };
+    const bridge = JSON.parse(cli('bridge', 'status', '--json'));
+    if (!bridge.running || bridge.hosts[0]?.alias !== 'bridge.invalid')
+      throw new Error(
+        `Expected opening Oryc to start the bridge, got: ${JSON.stringify(bridge)}`,
+      );
+    cli('bridge', 'stop');
+    cli('bridge', 'remove', 'bridge.invalid');
+    if (JSON.parse(cli('bridge', 'status', '--json')).running)
+      throw new Error('Expected the bridge to stay stopped until it is needed');
     cli('open', '--id', 'original', `${directory}/launch screenshot.png`);
     const before = JSON.parse(cli('list', '--json'));
     if (
@@ -531,6 +555,12 @@ try {
     console.log(
       'Verified CLI Markdown PDF export (one-shot headless and --id).',
     );
+    if (JSON.parse(cli('bridge', 'status', '--json')).running)
+      throw new Error('Expected no bridge while it has no hosts');
+    cli('bridge', 'add', 'bridge.invalid');
+    if (!JSON.parse(cli('bridge', 'status', '--json')).running)
+      throw new Error('Expected adding a host to start the bridge');
+    cli('bridge', 'remove', 'bridge.invalid');
     if (isWindows) {
       cli('bridge', 'add', 'wsl-sample', '--wsl', 'Ubuntu');
       const bridgeListOut = cli('bridge', 'list');
@@ -572,15 +602,6 @@ try {
         throw new Error(
           `Expected --wsl rejection mentioning --openssh, got: ${wslErr}`,
         );
-      }
-      // Only macOS has a bridge autostart command so far.
-      if (process.platform === 'darwin') {
-        const autostartOut = cli('bridge', 'autostart', 'status');
-        if (!autostartOut.includes('Oryc bridge autostart:')) {
-          throw new Error(
-            `Expected bridge autostart status output, got: ${autostartOut}`,
-          );
-        }
       }
     }
     console.log(

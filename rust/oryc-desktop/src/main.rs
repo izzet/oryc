@@ -960,6 +960,12 @@ fn main() {
                 },
             )?;
 
+            std::thread::spawn(|| {
+                if let Err(error) = oryc_core::programs::start_bridge_on_use() {
+                    eprintln!("Could not start the Oryc bridge: {error:#}");
+                }
+            });
+
             let cwd = std::env::current_dir()?;
             platform::finish_startup_route(app.handle(), MAIN_WINDOW, args, &cwd, startup);
             Ok(())

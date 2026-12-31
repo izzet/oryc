@@ -91,6 +91,10 @@ oryc bridge add devbox
 oryc bridge status
 ```
 
+The bridge starts when you add a host and, after that, whenever you open Oryc. It does
+not start when you sign in, so after a restart open Oryc or run `oryc bridge start`
+before your agent needs it.
+
 On the host, use `oryc` with ordinary paths:
 
 ```sh
@@ -124,9 +128,6 @@ oryc bridge reconnect cluster
 
 Put a distribution name after `--wsl` if you do not want the default one. When the
 session ends, `oryc bridge status` reports `auth_needed`; run `reconnect` again.
-
-On macOS, run `oryc bridge autostart on` if you want the bridge to start automatically
-when you sign in (managed via `~/Library/LaunchAgents/app.oryc.bridge.plist`).
 
 ## Herdr
 

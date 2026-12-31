@@ -6,6 +6,7 @@ use oryc_core::bridge::{
     self, BridgeConfig, BridgeRequest, BridgeResponse, ControlCommand, ControlResponse,
     DaemonEndpoint, DaemonStatus, HostStatus,
 };
+use oryc_core::programs::IF_NEEDED;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -67,6 +68,10 @@ struct Bridge {
 
 impl Bridge {
     fn start(hosts: &str, herdr_machines: &str) -> Self {
+        Self::start_with(hosts, herdr_machines, &[])
+    }
+
+    fn start_with(hosts: &str, herdr_machines: &str, args: &[&str]) -> Self {
         let data = tempfile::tempdir().unwrap();
         for directory in ["home", "programs", "sent"] {
             fs::create_dir_all(data.path().join(directory)).unwrap();
@@ -76,7 +81,10 @@ impl Bridge {
             fs::copy(stand_in(), copy).unwrap();
         }
         fs::write(data.path().join("home/hosts.json"), hosts).unwrap();
-        let mut daemon = daemon_command(data.path(), herdr_machines).spawn().unwrap();
+        let mut daemon = daemon_command(data.path(), herdr_machines)
+            .args(args)
+            .spawn()
+            .unwrap();
         let directory = bridge::directory(&data.path().join("runtime"));
         let endpoint = wait_for("the daemon to start", || {
             assert!(daemon.try_wait().unwrap().is_none(), "the daemon exited");
@@ -286,4 +294,28 @@ fn runs_once_answers_only_its_owner_and_stops_when_asked() {
     wait_for("the daemon to exit", || bridge.daemon.try_wait().unwrap());
     let directory = bridge::directory(&bridge.data.path().join("runtime"));
     assert_eq!(bridge::load_endpoint(&directory).unwrap(), None);
+}
+
+#[test]
+fn leaves_at_once_when_not_needed() {
+    let data = tempfile::tempdir().unwrap();
+    fs::create_dir_all(data.path().join("home")).unwrap();
+    fs::write(data.path().join("home/hosts.json"), NO_HOSTS).unwrap();
+    let status = daemon_command(data.path(), "[]")
+        .arg(IF_NEEDED)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let directory = bridge::directory(&data.path().join("runtime"));
+    assert_eq!(bridge::load_endpoint(&directory).unwrap(), None);
+}
+
+#[test]
+fn stays_when_a_host_needs_it() {
+    let bridge = Bridge::start_with(
+        r#"{"hosts":["needed.invalid"],"include_herdr_machines":false}"#,
+        "[]",
+        &[IF_NEEDED],
+    );
+    bridge.host("needed.invalid", "connected");
 }

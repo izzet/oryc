@@ -18,7 +18,7 @@ mod daemon {
             ControlRequest, ControlResponse, DaemonEndpoint, DaemonStatus, HostStatus,
             HostTransport, SshControlOptions, SshFailureKind,
         },
-        launch, paths,
+        launch, paths, programs,
     };
     use serde::Deserialize;
     use std::{
@@ -945,6 +945,10 @@ mod daemon {
     }
 
     pub fn run() -> Result<()> {
+        let if_needed = std::env::args().any(|arg| arg == programs::IF_NEEDED);
+        if if_needed && collect_targets()?.1.is_empty() {
+            return Ok(());
+        }
         let bridge_dir = bridge_dir()?;
         let Some(_lock) = acquire_daemon_lock(&bridge_dir)? else {
             return Ok(());

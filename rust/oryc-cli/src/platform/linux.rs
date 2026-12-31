@@ -1,14 +1,8 @@
 use anyhow::{Context, Result, bail};
-use oryc_core::{bridge, paths};
-use std::path::{Path, PathBuf};
+use oryc_core::{bridge, paths, programs};
+use std::path::PathBuf;
 
 pub use super::unix::*;
-
-pub const BRIDGE_SUBCOMMANDS_USAGE: &str = "start | stop | status [--json] | reload | list | add HOST [--openssh] | reconnect HOST [--openssh] | remove HOST | herdr-sync on|off";
-
-pub fn handle_bridge_extra(_args: &[String], _bridge_dir: &Path) -> Option<Result<()>> {
-    None
-}
 
 /// The same Linux binary runs on desktop hosts and on remote SSH hosts. It acts
 /// as a remote client when a bridge is named in the environment, or when no
@@ -19,7 +13,7 @@ pub fn uses_remote_bridge(args: &[String]) -> bool {
         set("ORYC_BRIDGE_CONFIG") || (set("ORYC_BRIDGE_ADDR") && set("ORYC_BRIDGE_TOKEN"));
     let managing = args.first().is_some_and(|arg| arg == "bridge");
     let desktop = set("ORYC_DESKTOP_PATH")
-        || resolve_sibling_exe(DESKTOP_BINARY).is_ok_and(|path| path.is_file());
+        || programs::sibling(DESKTOP_BINARY).is_ok_and(|path| path.is_file());
     !desktop || (explicit && !managing)
 }
 

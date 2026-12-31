@@ -78,12 +78,6 @@ The app is not notarized yet, so macOS may block opening it, however you install
 If you downloaded the disk image, compare it with the `.sha256` file in the release.
 Then run `xattr -cr /Applications/Oryc.app`.
 
-To start the [bridge](docs/security.md#the-bridge) automatically when you sign in, run:
-
-```sh
-oryc bridge autostart on
-```
-
 ### Windows
 
 1. Download `Oryc-windows-x64-setup.exe` from the
@@ -92,9 +86,8 @@ oryc bridge autostart on
    warning. Compare the file with the `.sha256` file in the release, then choose
    **More info** and **Run anyway**.
 
-The installer works for your user account only. It adds `oryc` to your `PATH`, adds
-Oryc to **Open with**, and starts the [bridge](docs/security.md#the-bridge) when you
-sign in. Your default apps do not change.
+The installer works for your user account only. It adds `oryc` to your `PATH` and adds
+Oryc to **Open with**. Your default apps do not change.
 
 [Chocolatey](https://community.chocolatey.org/packages/oryc) runs the same installer.
 Use an administrator shell:
@@ -110,9 +103,9 @@ scoop bucket add izzet https://github.com/izzet/scoop-bucket
 scoop install izzet/oryc
 ```
 
-Scoop installs the same programs but does not add **Open with** entries or start the
-bridge at sign-in. For files over SSH or WSL, run `oryc bridge start`. Scoop will not
-update Oryc while the bridge is running, so run `oryc bridge stop` first.
+Scoop installs the same programs but does not add **Open with** entries. It will not
+update Oryc while the [bridge](docs/security.md#the-bridge) is running, so run
+`oryc bridge stop` first.
 
 ### From source
 

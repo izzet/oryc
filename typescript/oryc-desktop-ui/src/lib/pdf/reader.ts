@@ -20,7 +20,7 @@ import { locateQuote, type Placement, type PdfTextIndex } from './anchor';
 import { readPdfText } from './page-text';
 import { CitationInteractions } from './citation-interactions';
 import type { CitationPreview } from './citations';
-import { pdfDarkInk, pdfDarkPage, white } from '../../styles/tokens';
+import { white } from '../../styles/tokens';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 export interface Outline {
@@ -59,7 +59,6 @@ export class Reader {
   private scene?: Scene;
   private history: { page: number; x: number; y: number }[] = [];
   private ticket = 0;
-  private color = 'original';
   private viewListener = () => {};
   private source: {
     comments: PdfComment[];
@@ -97,7 +96,6 @@ export class Reader {
         fraction: 0,
         zoom: 'page-width',
         rotation: 0,
-        color: this.color,
       };
     const page = s.viewer.getPageView(s.viewer.currentPageNumber - 1)?.div as
       HTMLElement | undefined;
@@ -116,7 +114,6 @@ export class Reader {
         : 0,
       zoom: s.viewer.currentScaleValue,
       rotation: s.viewer.pagesRotation,
-      color: this.color,
     };
   }
   get count() {
@@ -204,14 +201,6 @@ export class Reader {
       annotationEditorMode: -1,
       enableAutoLinking: false,
       abortSignal: abort.signal,
-      ...(view.color === 'dark'
-        ? {
-            pageColors: {
-              background: pdfDarkPage,
-              foreground: pdfDarkInk,
-            },
-          }
-        : {}),
       maxCanvasPixels: 16 * 1024 * 1024,
     };
     const viewer = new PDFViewer(options);
@@ -278,9 +267,7 @@ export class Reader {
       const old = this.scene;
       old?.citations?.dispose();
       this.scene = { container, viewer, bus, link, task, pdf, abort };
-      this.color = view.color;
       container.classList.remove('staged');
-      container.classList.toggle('inverted', view.color === 'invert');
       this.scene.citations = new CitationInteractions(
         this.host,
         container,
@@ -456,13 +443,6 @@ export class Reader {
       page.classList.remove('oryc-marked-page');
       page.style.removeProperty('--annotation-box');
     };
-  }
-  setColor(value: string): boolean {
-    if (!this.scene || this.color === 'dark' || value === 'dark') return false;
-    this.color = value;
-    this.scene.container.classList.toggle('inverted', value === 'invert');
-    this.changed();
-    return true;
   }
   setComments(
     comments: Comment[],

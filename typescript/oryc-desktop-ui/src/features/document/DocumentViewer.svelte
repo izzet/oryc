@@ -5,6 +5,7 @@
     CommentAnchor,
     CommentStatus,
     DocumentInfo,
+    PageColors,
   } from '../../lib/types';
   import { invoke } from '@tauri-apps/api/core';
   import {
@@ -25,12 +26,16 @@
 
   let {
     doc,
+    pageColors,
+    onpagecolors,
     fullscreen,
     onfullscreen,
     onerror,
     onbusy,
   }: {
     doc: DocumentInfo;
+    pageColors: PageColors;
+    onpagecolors: (value: PageColors) => void;
     fullscreen: boolean;
     onfullscreen: (value: boolean) => Promise<void>;
     onerror: (id: string, message: string) => void;
@@ -208,6 +213,8 @@
     {#if doc.format === 'pdf'}
       <Reader
         {doc}
+        {pageColors}
+        {onpagecolors}
         {commentsOpen}
         {commentsPanel}
         {selectedCommentId}

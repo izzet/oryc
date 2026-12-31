@@ -24,12 +24,19 @@
     type PrintJob,
   } from '../../lib/pdf/reader';
   import type { Placement } from '../../lib/pdf/anchor';
-  import type { CommentAnchor, DocumentInfo, View } from '../../lib/types';
+  import type {
+    CommentAnchor,
+    DocumentInfo,
+    PageColors,
+    View,
+  } from '../../lib/types';
   import SelectionActions from '../document/SelectionActions.svelte';
   import CitationPreview from './CitationPreview.svelte';
   import type { CitationPreview as Preview } from '../../lib/pdf/citations';
   let {
     doc,
+    pageColors,
+    onpagecolors,
     commentsOpen = false,
     commentsPanel,
     selectedCommentId = null,
@@ -43,6 +50,8 @@
     onbusy,
   }: {
     doc: DocumentInfo;
+    pageColors: PageColors;
+    onpagecolors: (value: PageColors) => void;
     commentsOpen?: boolean;
     commentsPanel?: Snippet;
     selectedCommentId?: string | null;
@@ -72,7 +81,6 @@
     showFind = $state(false),
     showOutline = $state(false),
     outline = $state<Outline[]>([]);
-  let color = $state('original');
   let currentId = '';
   let currentKey = '';
   let displayedSnapshot = $state('');
@@ -144,11 +152,10 @@
         count = 0;
         canGoBack = false;
         displayedSnapshot = '';
-        color = t.view.color;
       }
       return;
     }
-    const key = `${t.id}:${t.snapshot}:${color}`;
+    const key = `${t.id}:${t.snapshot}`;
     if (!force && key === currentKey) return;
     cancelPrint();
     currentKey = key;
@@ -164,9 +171,7 @@
       canGoBack = false;
       displayedSnapshot = '';
       currentId = t.id;
-      color = t.view.color;
     }
-    view.color = color;
     const snapshot = t.snapshot;
     let leased = false;
     try {
@@ -199,7 +204,7 @@
       changed();
     } catch (error) {
       if (sequence === running && same && count && t.confirmed)
-        currentKey = `${t.id}:${t.confirmed}:${color}`;
+        currentKey = `${t.id}:${t.confirmed}`;
       if (leased)
         await invoke('acknowledge', {
           id: t.id,
@@ -435,14 +440,6 @@
   }
   useFooter(footer);
 
-  function pageColor(value: string) {
-    color = value;
-    if (displayedSnapshot && engine?.setColor(value)) {
-      currentKey = `${doc.id}:${displayedSnapshot}:${color}`;
-      return;
-    }
-    void load(doc, true);
-  }
   async function saveCopy() {
     if (!displayedSnapshot || savingCopy) return;
     savingCopy = true;
@@ -527,9 +524,9 @@
 {#snippet footer()}
   <FooterToggle
     icon="dark"
-    label="Dark background"
-    pressed={color === 'dark'}
-    onclick={() => pageColor(color === 'dark' ? 'original' : 'dark')}
+    label="Night mode"
+    pressed={pageColors === 'night'}
+    onclick={() => onpagecolors(pageColors === 'night' ? 'original' : 'night')}
   />
 {/snippet}
 
@@ -632,21 +629,21 @@
       {#snippet trigger()}View{/snippet}
       <button
         type="button"
-        aria-pressed={color === 'original'}
+        aria-pressed={pageColors === 'original'}
         title="Preserve the document's original colors"
-        onclick={() => pageColor('original')}>Document colors</button
+        onclick={() => onpagecolors('original')}>Document colors</button
       >
       <button
         type="button"
-        aria-pressed={color === 'dark'}
-        title="Use a dark background and light text"
-        onclick={() => pageColor('dark')}>Dark background</button
+        aria-pressed={pageColors === 'night'}
+        title="Soft light text on dark gray, in every PDF; figure colors change"
+        onclick={() => onpagecolors('night')}>Night mode</button
       >
       <button
         type="button"
-        aria-pressed={color === 'invert'}
-        title="Invert page colors; plot and image colors may be distorted"
-        onclick={() => pageColor('invert')}>Inverted colors</button
+        aria-pressed={pageColors === 'contrast'}
+        title="White text on black, in every PDF; figure colors change"
+        onclick={() => onpagecolors('contrast')}>High contrast</button
       >
       <div class="menu-divider" role="separator"></div>
       <button type="button" onclick={() => engine?.rotate()}
@@ -726,6 +723,8 @@
       </SidePanel>{/if}
     <div
       class="pdf-host"
+      class:night={pageColors === 'night'}
+      class:contrast={pageColors === 'contrast'}
       class:pdf-comment-box-mode={boxMode}
       role="region"
       aria-label="PDF document"

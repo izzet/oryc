@@ -21,7 +21,7 @@ Oryc is a desktop app for working on PDFs, figures and Markdown with a coding ag
 
 - **Comments:** mark up any file, ask your coding agent to go through the comments, and
   read its replies next to them.
-- **PDFs:** selectable text, outline, search, citation previews, dark and inverted
+- **PDFs:** selectable text, outline, search, citation previews, night and high-contrast
   pages, print.
 - **Images:** pixel colors, measurements, crosshair, zoom and fullscreen for PNG, JPEG
   and WebP.

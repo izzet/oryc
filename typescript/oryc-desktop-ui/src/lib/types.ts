@@ -28,7 +28,6 @@ export interface View {
   fraction: number;
   zoom: string;
   rotation: number;
-  color: string;
   image?: ImageView;
   markdown?: MarkdownView;
 }
@@ -134,11 +133,13 @@ export interface Recent {
   opened: number;
   view: View;
 }
+export type PageColors = 'original' | 'night' | 'contrast';
 export interface Settings {
   poll_ms: number;
   verify_ms: number;
   max_mb: number;
   theme: string;
+  page_colors: PageColors;
 }
 export interface Challenge {
   id: string;

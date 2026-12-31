@@ -68,6 +68,7 @@ pub struct App {
     recents_changed: Option<Changed>,
     document_changed: Option<Changed>,
     transfers: Semaphore,
+    settings_watcher: OnceLock<notify::RecommendedWatcher>,
 }
 impl App {
     pub fn new(
@@ -93,7 +94,7 @@ impl App {
         let cache = crate::cache::Cache::new(&cache_dir)?;
         let cache_dir = cache.path.clone();
         let store_stamp = file_stamp(&config_file);
-        Ok(Arc::new(Self {
+        let app = Arc::new(Self {
             transition: Mutex::new(()),
             control: OnceLock::new(),
             documents: Mutex::new(vec![]),
@@ -113,7 +114,12 @@ impl App {
             recents_changed,
             document_changed,
             transfers: Semaphore::new(4),
-        }))
+            settings_watcher: OnceLock::new(),
+        });
+        if let Some(watcher) = app.watch_page_colors() {
+            let _ = app.settings_watcher.set(watcher);
+        }
+        Ok(app)
     }
     fn refresh_store(&self) -> MutexGuard<'_, Store> {
         let mut current = self.store.lock().unwrap();
@@ -135,6 +141,38 @@ impl App {
             .unwrap()
             .first()
             .map(|d| d.info.lock().unwrap().clone())
+    }
+    /// Reports page colors chosen in another window, which is another process,
+    /// so that open pages change without waiting to be focused.
+    fn watch_page_colors(self: &Arc<Self>) -> Option<notify::RecommendedWatcher> {
+        let app = Arc::downgrade(self);
+        let shown = Mutex::new(self.store.lock().unwrap().settings.page_colors.clone());
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                let ours = event.is_ok_and(|event| {
+                    event
+                        .paths
+                        .iter()
+                        .any(|path| path.file_name() == Some("settings.json".as_ref()))
+                });
+                let Some(app) = app.upgrade().filter(|_| ours) else {
+                    return;
+                };
+                let page_colors = app.refresh_store().settings.page_colors.clone();
+                let mut shown = shown.lock().unwrap();
+                if *shown != page_colors {
+                    *shown = page_colors;
+                    (app.changed)();
+                }
+            })
+            .ok()?;
+        watcher
+            .watch(
+                self.config_file.parent()?,
+                notify::RecursiveMode::NonRecursive,
+            )
+            .ok()?;
+        Some(watcher)
     }
     pub fn state(&self) -> State {
         let document = self.current_document();
@@ -693,7 +731,24 @@ impl App {
             ["dark", "light", "system"].contains(&settings.theme.as_str()),
             "Invalid theme"
         );
-        self.mutate_store(|store| store.settings = settings);
+        // Page colors are set on their own, so a Preferences dialog opened
+        // before they changed cannot put the old choice back.
+        self.mutate_store(|store| {
+            let page_colors = std::mem::take(&mut store.settings.page_colors);
+            store.settings = Settings {
+                page_colors,
+                ..settings
+            };
+        });
+        (self.changed)();
+        Ok(())
+    }
+    pub fn set_page_colors(&self, page_colors: String) -> Result<()> {
+        ensure!(
+            ["original", "night", "contrast"].contains(&page_colors.as_str()),
+            "Invalid page colors"
+        );
+        self.mutate_store(|store| store.settings.page_colors = page_colors);
         (self.changed)();
         Ok(())
     }
@@ -1582,6 +1637,64 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+    #[test]
+    fn page_colors_reach_other_windows_and_outlast_a_stale_preferences_save() {
+        let root = tempfile::tempdir().unwrap();
+        let open = || {
+            App::new(
+                root.path().join("config"),
+                root.path().join("cache"),
+                Arc::new(|| {}),
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let (app, other_window) = (open(), open());
+        let before = app.state().settings;
+        assert_eq!(before.page_colors, "original");
+
+        other_window.set_page_colors("night".into()).unwrap();
+        assert_eq!(app.state().settings.page_colors, "night");
+
+        // Preferences copied before the change must not undo it.
+        app.settings(before).unwrap();
+        assert_eq!(other_window.state().settings.page_colors, "night");
+
+        assert!(app.set_page_colors("invert".into()).is_err());
+        assert_eq!(app.state().settings.page_colors, "night");
+    }
+    #[test]
+    fn a_page_color_change_is_announced_to_other_windows() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = tempfile::tempdir().unwrap();
+        let open = |changed: Arc<dyn Fn() + Send + Sync>| {
+            App::new(
+                root.path().join("config"),
+                root.path().join("cache"),
+                changed,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let announced = Arc::new(AtomicUsize::new(0));
+        let count = announced.clone();
+        let _other_window = open(Arc::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        }));
+        let app = open(Arc::new(|| {}));
+
+        app.set_page_colors("night".into()).unwrap();
+        for _ in 0..500 {
+            if announced.load(Ordering::Relaxed) > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(announced.load(Ordering::Relaxed), 1);
     }
     #[tokio::test]
     async fn snapshots_survive_failure_and_replacement_cancels_old_document() {

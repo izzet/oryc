@@ -143,10 +143,6 @@
 
     // Diagrams sit on a light ground in both themes.
     "diagram-bg": { "$value": "#f5f2eb" },
-    // The PDF page and its text when dark pages are on.
-    "pdf-dark-page": { "$value": "#18211e" },
-    "pdf-dark-ink": { "$value": "#ebe6d8" },
-
     // ---- Tints, computed from the colors above. ----
     "error-line": { "$value": "{app.error}", "$alpha": 0.4 },
     "error-fill": { "$value": "{app.error}", "$alpha": 0.1 },

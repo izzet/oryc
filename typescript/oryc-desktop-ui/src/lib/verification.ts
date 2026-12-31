@@ -791,6 +791,15 @@ export async function verify(plan: Plan) {
       () => !!document.querySelector('.citation-preview'),
       'preview before scrolling under a still mouse',
     );
+    // The test plays the mouse here, so the computer's own pointer stays out.
+    const realMouse: string[] = [];
+    const mouseEvents = ['pointerover', 'pointermove', 'pointerout'] as const;
+    const holdBack = (event: PointerEvent) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation();
+      realMouse.push(`${event.type} ${event.clientX},${event.clientY}`);
+    };
+    for (const type of mouseEvents) addEventListener(type, holdBack, true);
     document.querySelector<HTMLElement>(
       '.pdf-scroller:not(.staged)',
     )!.scrollTop += 60;
@@ -811,6 +820,7 @@ export async function verify(plan: Plan) {
       !document.querySelector('.citation-preview'),
       'A citation scrolled under a still mouse opens no preview',
     );
+    await progress(`Real mouse events held back: ${realMouse.join('; ')}`);
     citation('2')!.dispatchEvent(
       new PointerEvent('pointermove', {
         bubbles: true,
@@ -827,6 +837,7 @@ export async function verify(plan: Plan) {
       'preview once the mouse moves',
     );
     check(true, 'Moving the mouse on that citation opens its preview');
+    for (const type of mouseEvents) removeEventListener(type, holdBack, true);
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     );

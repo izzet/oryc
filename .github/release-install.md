@@ -6,6 +6,8 @@
   so it cannot be installed from here.
 - **macOS (Apple Silicon / Intel):** download `Oryc-macos-arm64.dmg` or
   `Oryc-macos-x64.dmg`, or install with Homebrew (`brew install --cask izzet/tap/oryc`).
+- **Linux (64-bit, Ubuntu 24.04+ or Debian 13+):** download `Oryc-linux-x64.deb` and
+  run `sudo apt install ./Oryc-linux-x64.deb`.
 
 Each file has a `.sha256` beside it. See
 [Install](https://github.com/izzet/oryc#install) for details.

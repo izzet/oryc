@@ -120,7 +120,7 @@ package managers record its address.
 ## Package managers
 
 Each release carries the Windows installer, portable zip and Store package, the macOS
-Apple Silicon and Intel disk images, and their checksums. The release workflow then
+Apple Silicon and Intel disk images, the Linux `.deb`, and their checksums. The release workflow then
 publishes to these:
 
 | Manager    | Uses      | Needs                                                                                  |

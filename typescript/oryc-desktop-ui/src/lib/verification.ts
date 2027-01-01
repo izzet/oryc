@@ -2340,6 +2340,11 @@ export async function verify(plan: Plan) {
       () => statusButton().textContent!.includes('Waiting for valid image'),
       'the status calls an image an image',
     );
+    await invoke('test_step', { action: 'image_restore', report: null });
+    await until(
+      () => statusButton().textContent!.includes('Watching'),
+      'undoing a broken change clears its error',
+    );
     await invoke('test_step', { action: 'image_replace', report: null });
     await until(async () => {
       const t = (await state()).document;

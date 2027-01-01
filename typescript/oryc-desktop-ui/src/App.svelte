@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { UnlistenFn } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -103,6 +103,15 @@
         rendering: readerFeedback.id === id && readerFeedback.rendering,
       };
   }
+  // Putting back the version on screen renders nothing, so nothing else would
+  // clear the error about the broken one.
+  let watching = false;
+  $effect(() => {
+    const now = document?.status === 'watching';
+    if (now && !watching)
+      untrack(() => (readerFeedback = { ...readerFeedback, error: '' }));
+    watching = now;
+  });
   // Light the header mark's eye briefly when the open document gets a new revision.
   let updated = $state(false);
   let seen: { id: string; revision: string | null } | null = null;

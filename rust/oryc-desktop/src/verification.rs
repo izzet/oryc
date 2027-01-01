@@ -143,6 +143,13 @@ pub async fn test_step(
                 .map_err(|e| e.to_string())?,
                 "image_invalid" => std::fs::write(directory.join("live.png"), b"incomplete PNG")
                     .map_err(|e| e.to_string())?,
+                "image_restore" => {
+                    std::fs::copy(
+                        directory.join("launch screenshot.png"),
+                        directory.join("live.png"),
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 "image_replace" => {
                     std::fs::copy(directory.join("revision-2.png"), directory.join("live.png"))
                         .map_err(|e| e.to_string())?;

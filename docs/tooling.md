@@ -105,6 +105,29 @@ a typed title there as a second commit, so the change would appear twice in the
 changelog. CI enforces this with `tools/check-pr-title.mjs`, exempting
 `release-please` release pull requests.
 
+### Write for the changelog
+
+Each `feat`, `fix`, `perf` or `revert` commit becomes a line in the changelog, word for
+word. We use merge commits, so release-please cannot correct that line later from the
+pull request. Get it right before merging:
+
+1. Say what changed for the person using Oryc, not how the code changed. Write
+   `fix(bridge): stop "oryc bridge stop" from reporting a false error`, not
+   `fix(bridge): ignore the denied read while the bridge file is deleted`.
+2. Use `fix` only for a bug that was in a release. Work on something not released yet
+   is part of its `feat`, or a `refactor`.
+3. Make one such commit for each change people would notice. Use `refactor`, `test`,
+   `docs`, `build`, `ci` or `chore` for the rest, which the changelog leaves out.
+4. Tidy the commits on your branch before it is merged, so that a correction to your
+   own work does not get its own line.
+
+Mark a breaking change with `!` after the type, and say in a `BREAKING CHANGE:` footer
+what people have to do. release-please's own guide covers
+[the format](https://github.com/googleapis/release-please#how-should-i-write-my-commits),
+but ignore its advice to squash.
+
+### Releases
+
 release-please reads the commits on `main` and keeps one release pull request
 open with the next version and its changelog. Merging that pull request creates
 the tag and the GitHub Release, and then builds and attaches the installer. Do not

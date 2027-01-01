@@ -8,7 +8,7 @@ use oryc_core::{
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
@@ -19,6 +19,17 @@ use std::{
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
+/// What makes a host use the system's own `ssh`, and what `oryc` then calls it.
+const SYSTEM_SSH: &[&str] = if cfg!(windows) {
+    &["--wsl", "Fixture"]
+} else {
+    &["--openssh"]
+};
+const SYSTEM_SSH_LABEL: &str = if cfg!(windows) {
+    "wsl:Fixture"
+} else {
+    "openssh"
+};
 
 fn executable(name: &str) -> String {
     format!("{name}{}", env::consts::EXE_SUFFIX)
@@ -41,6 +52,15 @@ fn remote(path: &str) -> Target {
         user: None,
         port: None,
     }
+}
+
+/// What a shared connection leaves behind when it ends without cleaning up.
+fn leave_stale_socket(sent: &Path) {
+    let path = sent.join("stale.sock");
+    #[cfg(unix)]
+    drop(std::os::unix::net::UnixListener::bind(path).unwrap());
+    #[cfg(windows)]
+    fs::write(path, "").unwrap();
 }
 
 struct Output {
@@ -73,6 +93,19 @@ impl Oryc {
             let copy = oryc.data.path().join("programs").join(executable(program));
             fs::copy(built("examples/fake-ssh"), copy).unwrap();
         }
+        // Windows prefers System32 to PATH, and the program's own folder to both.
+        // Both programs have to run beside the stand-in `wsl` to find it first.
+        if cfg!(windows) {
+            let app = oryc.data.path().join("app");
+            fs::create_dir(&app).unwrap();
+            for (program, built) in [
+                ("wsl", built("examples/fake-ssh")),
+                ("oryc", env!("CARGO_BIN_EXE_oryc").into()),
+                ("oryc-bridge", built("oryc-bridge")),
+            ] {
+                fs::copy(built, app.join(executable(program))).unwrap();
+            }
+        }
         // Otherwise a new bridge also asks Herdr for its machines.
         oryc.prints(&["bridge", "herdr-sync", "off"], "Herdr machine sync: off.");
         oryc
@@ -85,11 +118,17 @@ impl Oryc {
         let path =
             env::join_paths(std::iter::once(programs.clone()).chain(env::split_paths(&path)))
                 .unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_oryc"));
+        let oryc = if self.uses_bridge && cfg!(windows) {
+            data.join("app/oryc.exe")
+        } else {
+            env!("CARGO_BIN_EXE_oryc").into()
+        };
+        let mut command = Command::new(oryc);
         command
             .args(args)
             .current_dir(data)
             .env("ORYC_TEST_DATA_DIR", data)
+            .env("HOME", data)
             // On Linux, this also tells `oryc` that it is not on a remote host.
             .env("ORYC_DESKTOP_PATH", data.join("no-desktop-app"))
             .env("ORYC_CLI_PATH", programs.join(executable("oryc")))
@@ -102,7 +141,12 @@ impl Oryc {
             .env_remove("ORYC_BRIDGE_TOKEN")
             .stdin(Stdio::null());
         if self.uses_bridge {
-            command.env("ORYC_BRIDGE_PATH", built("oryc-bridge"));
+            let bridge = if cfg!(windows) {
+                data.join("app/oryc-bridge.exe")
+            } else {
+                built("oryc-bridge")
+            };
+            command.env("ORYC_BRIDGE_PATH", bridge);
         }
         command
     }
@@ -518,6 +562,72 @@ fn manages_the_bridge_and_its_hosts() {
     assert!(empty.contains("No bridged hosts configured."), "{empty}");
     oryc.prints(&["bridge", "herdr-sync", "on"], "Herdr machine sync: on.");
     oryc.bridge_shows(&["herdr sync: on"]);
+}
+
+#[test]
+fn signs_in_through_the_systems_ssh() {
+    let oryc = Oryc::with_bridge();
+    let through_system_ssh = |action: &str, host: &str| {
+        let args = [&["bridge", action, host][..], SYSTEM_SSH].concat();
+        oryc.run(&args)
+    };
+    let added = through_system_ssh("add", "locked.invalid");
+    assert!(added.ok, "{}", added.error);
+    assert!(
+        added
+            .out
+            .starts_with(&format!("Added 'locked.invalid' ({SYSTEM_SSH_LABEL}).")),
+        "{}",
+        added.out
+    );
+    // The bridge cannot type a password, so it says what the user can do.
+    oryc.bridge_shows(&[
+        "locked.invalid",
+        "auth_needed",
+        "run `oryc bridge reconnect locked.invalid`",
+    ]);
+    let listed = oryc.succeeds(&["bridge", "list"]);
+    let expected = format!("locked.invalid [{SYSTEM_SSH_LABEL}]");
+    assert!(listed.contains(&expected), "{listed}");
+
+    let signed_in = oryc.succeeds(&["bridge", "reconnect", "locked.invalid"]);
+    assert!(
+        signed_in.contains("Authenticating 'locked.invalid' via"),
+        "{signed_in}"
+    );
+    assert!(signed_in.contains("(remote :40123"), "{signed_in}");
+    let again = oryc.succeeds(&["bridge", "reconnect", "locked.invalid"]);
+    assert!(
+        again.contains("session for 'locked.invalid' is already active."),
+        "{again}"
+    );
+
+    leave_stale_socket(&oryc.data.path().join("sent"));
+    let cleared = through_system_ssh("reconnect", "stale.invalid");
+    assert!(cleared.ok, "{}", cleared.error);
+    assert!(cleared.out.contains("Removed stale"), "{}", cleared.out);
+
+    for (host, reason) in [
+        (
+            "denied.invalid",
+            "authentication for 'denied.invalid' failed",
+        ),
+        ("unshared.invalid", "multiplexing may have been disabled"),
+    ] {
+        let refused = through_system_ssh("reconnect", host);
+        assert!(!refused.ok, "{host}: {}", refused.out);
+        assert!(refused.error.contains(reason), "{host}: {}", refused.error);
+    }
+    oryc.fails(
+        &["bridge", "reconnect"],
+        "Usage: oryc bridge reconnect HOST",
+    );
+    let (elsewhere, instead) = if cfg!(windows) {
+        ("--openssh", "use --wsl on Windows")
+    } else {
+        ("--wsl", "use --openssh instead")
+    };
+    oryc.fails(&["bridge", "add", "new.invalid", elsewhere], instead);
 }
 
 /// On a remote host, `oryc` passes its arguments to the bridge on the desktop.

@@ -1,6 +1,9 @@
 //! A read-only SFTP server on loopback for the GUI tests. It serves one folder to
 //! the user `fixture`, whose password is test data, and prints its port and key
 //! fingerprint.
+//!
+//! Under the name `ssh` or `wsl` it stands in for that program in the tests of
+//! `Session`, and serves the folder without opening a connection.
 
 use anyhow::{Context, Result, ensure};
 use russh::{Channel, ChannelId, MethodKind, MethodSet, keys, server};
@@ -9,7 +12,7 @@ use russh_sftp::protocol::{
 };
 use std::{
     collections::HashSet,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::PathBuf,
     sync::Arc,
     time::Duration,
@@ -211,8 +214,70 @@ impl russh_sftp::server::Handler for Folder {
     }
 }
 
+fn fail(message: &str) -> ! {
+    eprintln!("{message}");
+    std::process::exit(255)
+}
+
+/// `ssh -G host` prints `host.config`, and `ssh ... host -s sftp` serves `files`.
+/// The host's name decides how that goes.
+async fn system_ssh(args: &[String]) -> Result<()> {
+    let directory = PathBuf::from(std::env::var_os("FAKE_SSH_DIR").context("No FAKE_SSH_DIR")?);
+    let last = args.last().context("Expected a host")?;
+    if last != "sftp" {
+        // Inside WSL, a shell script runs `ssh -G` for the host it is given.
+        record(&directory, last, args)?;
+        match std::fs::read_to_string(directory.join(format!("{last}.config"))) {
+            Ok(settings) => print!("{settings}"),
+            Err(_) => fail(&format!("fixture: no settings for {last}")),
+        }
+        return Ok(());
+    }
+    let host = &args[args.len().saturating_sub(3)];
+    record(&directory, host, args)?;
+    if host.starts_with("locked") {
+        fail("fixture: Permission denied (publickey,password).");
+    }
+    if host.starts_with("down") {
+        fail("ssh: connect to host down.invalid port 22: Connection refused");
+    }
+    if !host.starts_with("silent") {
+        let folder = Folder {
+            root: directory.join("files"),
+            listed: HashSet::new(),
+        };
+        let stream = tokio::io::join(tokio::io::stdin(), tokio::io::stdout());
+        russh_sftp::server::run(stream, folder).await;
+    }
+    // Oryc ends this process; the limit is for a test run that dies.
+    for _ in 0..3600 {
+        if directory.join(format!("{host}.drop")).exists() {
+            fail("Connection reset by peer");
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
+fn record(directory: &std::path::Path, host: &str, args: &[String]) -> Result<()> {
+    let mut calls = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join(format!("{host}.calls")))?;
+    writeln!(calls, "{}", args.join(" "))?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    let program = std::env::current_exe()?;
+    if program
+        .file_stem()
+        .is_some_and(|name| name == "ssh" || name == "wsl")
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        return system_ssh(&args).await;
+    }
     let root = PathBuf::from(
         std::env::args_os()
             .nth(1)

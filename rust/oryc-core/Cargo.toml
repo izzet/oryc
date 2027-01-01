@@ -36,3 +36,7 @@ rand = "0.10"
 [[example]]
 name = "sftp-fixture"
 required-features = ["backend"]
+
+[[test]]
+name = "system_ssh"
+required-features = ["backend"]

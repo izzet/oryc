@@ -50,6 +50,9 @@ struct BrowseSession {
 }
 pub struct App {
     transition: Mutex<()>,
+    /// Held from reading or changing a document's view until the recent files have it.
+    /// Take it before any other lock except `transition`.
+    view_saves: Mutex<()>,
     control: OnceLock<Arc<control::Window>>,
     documents: Mutex<Vec<Arc<Document>>>,
     store: Mutex<Store>,
@@ -96,6 +99,7 @@ impl App {
         let store_stamp = file_stamp(&config_file);
         let app = Arc::new(Self {
             transition: Mutex::new(()),
+            view_saves: Mutex::new(()),
             control: OnceLock::new(),
             documents: Mutex::new(vec![]),
             store: Mutex::new(store),
@@ -385,6 +389,8 @@ impl App {
             return Ok(id);
         }
         let id = uuid::Uuid::new_v4().to_string();
+        // A file reopened right after it was closed may still be having its view saved.
+        drop(self.view_saves.lock().unwrap());
         let recent = self
             .store
             .lock()
@@ -695,6 +701,7 @@ impl App {
     pub fn update_view(&self, id: &str, view: View) -> Result<()> {
         let doc = self.document(id)?;
         let sanitized = view.sanitize();
+        let _saving = self.view_saves.lock().unwrap();
         let (target, changed) = {
             let mut info = doc.info.lock().unwrap();
             let changed = info.view != sanitized;
@@ -925,6 +932,7 @@ impl App {
         rendered: Option<control::Rendered>,
     ) -> Result<()> {
         let doc = self.document(id)?;
+        let saving = self.view_saves.lock().unwrap();
         let mut info = doc.info.lock().unwrap();
         ensure!(info.generation == generation, "Stale document generation");
         ensure!(
@@ -992,6 +1000,7 @@ impl App {
                 recents.truncate(30);
             });
         }
+        drop(saving);
         (self.changed)();
         Ok(())
     }
@@ -1945,6 +1954,71 @@ mod tests {
         let before_stamp = file_stamp(&config_path);
         app.update_view(&doc_id, View::default()).unwrap();
         assert_eq!(file_stamp(&config_path), before_stamp);
+
+        app.shutdown();
+    }
+
+    #[tokio::test]
+    async fn reopening_waits_for_the_view_being_saved() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("a.pdf");
+        std::fs::write(&path, b"%PDF-1 good").unwrap();
+        let target = Target::Local {
+            path: path.to_string_lossy().into(),
+        };
+        let app = App::new(
+            root.path().join("config"),
+            root.path().join("cache"),
+            Arc::new(|| {}),
+            None,
+            None,
+        )
+        .unwrap();
+        let id = app.open(target.clone()).unwrap();
+        until(&app, |s| {
+            s.document.as_ref().is_some_and(|d| d.snapshot.is_some())
+        })
+        .await;
+        let snapshot = app.state().document.unwrap().snapshot.unwrap();
+        app.acknowledge(&id, 1, &snapshot, true, None).unwrap();
+
+        // Another window is writing the settings, so the save below has to wait for it.
+        let (locked, is_locked) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let config_file = app.config_file.clone();
+        let writer = std::thread::spawn(move || {
+            persistence::update_if(&config_file, |_| {
+                locked.send(()).unwrap();
+                released.recv().unwrap();
+                false
+            })
+            .unwrap();
+        });
+        is_locked.recv().unwrap();
+        let save = {
+            let (app, id) = (app.clone(), id.clone());
+            tokio::task::spawn_blocking(move || {
+                app.update_view(
+                    &id,
+                    View {
+                        page: 3,
+                        ..View::default()
+                    },
+                )
+            })
+        };
+        until(&app, |s| s.document.as_ref().unwrap().view.page == 3).await;
+        app.close(&id).unwrap();
+        let reopen = {
+            let app = app.clone();
+            tokio::task::spawn_blocking(move || app.open(target))
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        release.send(()).unwrap();
+        writer.join().unwrap();
+        save.await.unwrap().unwrap();
+        reopen.await.unwrap().unwrap();
+        assert_eq!(app.state().document.unwrap().view.page, 3);
 
         app.shutdown();
     }

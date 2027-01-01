@@ -30,6 +30,8 @@ The desktop app builds on Windows, macOS and Linux.
 
 - Run `pnpm validate`.
 - Start commit messages with a type, such as `fix(ssh): retry after a timeout`.
+  The titles of `feat` and `fix` commits become the changelog, so
+  [write them for users](docs/tooling.md#write-for-the-changelog).
 - Leave the type out of the pull request title.
 
 [Tooling](docs/tooling.md) explains the checks and releases.

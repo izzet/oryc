@@ -79,6 +79,24 @@ export async function verify(plan: Plan) {
     el.value = value;
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  function press(
+    key: string,
+    options: KeyboardEventInit = {},
+    target: EventTarget = window,
+  ) {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      }),
+    );
+  }
+  function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   const live = `${plan.directory}/live.pdf`;
   try {
     if (plan.child) {
@@ -231,6 +249,34 @@ export async function verify(plan: Plan) {
       'Ctrl+B closed PDF outline',
     );
     check(true, 'Ctrl+B toggles the PDF outline sidebar');
+    press('f', { ctrlKey: true });
+    await until(
+      () => !!document.querySelector('.reader #find-input'),
+      'Ctrl+F opened PDF search',
+    );
+    press('Escape');
+    await until(
+      () => !document.querySelector('.reader #find-input'),
+      'Escape closed PDF search',
+    );
+    const pageWidth = () =>
+      document
+        .querySelector<HTMLElement>('.pdf-scroller:not(.staged) .page')!
+        .getBoundingClientRect().width;
+    const widthBeforeZoom = pageWidth();
+    press('=', { ctrlKey: true });
+    await until(
+      () => pageWidth() > widthBeforeZoom * 1.05,
+      'Ctrl+= zoomed the PDF in',
+    );
+    press('-', { ctrlKey: true });
+    await until(
+      () => Math.abs(pageWidth() - widthBeforeZoom) <= 3,
+      'Ctrl+- zoomed the PDF back out',
+    );
+    fitWidth.click();
+    await until(fitsWidth, 'fit width after zooming with the keyboard');
+    check(true, 'PDF search and zoom work from the keyboard');
     await progress('Checking menus');
     {
       // Measured from layout: matches(':popover-open') can say closed while the
@@ -2317,6 +2363,83 @@ export async function verify(plan: Plan) {
         ?.textContent?.includes('Tighten this chart crop') === true,
       'Open image comments persist across live file reloads',
     );
+    {
+      const card = () =>
+        document.querySelector<HTMLElement>(
+          '.comments-panel [data-comment-card="c1"]',
+        );
+      const cardButton = (label: string) =>
+        Array.from(
+          card()!.querySelectorAll<HTMLButtonElement>(
+            '.comment-card-actions button',
+          ),
+        ).find((item) => item.textContent?.trim() === label)!;
+      const tab = (label: string) =>
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>('.comments-tabs button'),
+        ).find((item) => item.textContent?.includes(label))!;
+      const replyField = () =>
+        card()?.querySelector<HTMLTextAreaElement>(
+          '.comment-reply-form textarea',
+        );
+      const empty = (message: string) =>
+        document
+          .querySelector('.comments-empty')
+          ?.textContent?.includes(message) === true;
+
+      card()!.querySelector<HTMLButtonElement>('.comment-card-jump')!.click();
+      await until(
+        () => card()!.classList.contains('selected'),
+        'picked the comment in the panel',
+      );
+      cardButton('Reply').click();
+      await until(() => !!replyField(), 'reply form opened');
+      press('Escape', {}, replyField()!);
+      await until(() => !replyField(), 'Escape closed the reply form');
+      cardButton('Reply').click();
+      await until(() => !!replyField(), 'reply form opened again');
+      type(replyField()!, 'The left edge too');
+      press('Enter', { ctrlKey: true }, replyField()!);
+      await until(
+        () =>
+          !replyField() &&
+          card()
+            ?.querySelector('.comment-replies')
+            ?.textContent?.includes('The left edge too') === true,
+        'reply posted from the panel',
+      );
+      check(
+        card()!
+          .querySelector('.comment-reply .comment-author-tag')
+          ?.textContent?.trim() === 'You',
+        'A reply written in the panel is posted as the user',
+      );
+
+      await until(() => !cardButton('Resolve').disabled, 'reply finished');
+      cardButton('Resolve').click();
+      await until(
+        () =>
+          tab('Resolved').textContent!.includes('(1)') &&
+          empty('No open comments.'),
+        'comment resolved from the panel',
+      );
+      tab('Resolved').click();
+      await until(() => !!card(), 'resolved comment listed');
+      await until(() => !cardButton('Reopen').disabled, 'resolve finished');
+      cardButton('Reopen').click();
+      await until(
+        () =>
+          tab('Open').textContent!.includes('(1)') &&
+          empty('No resolved comments.'),
+        'comment reopened from the panel',
+      );
+      tab('Open').click();
+      await until(() => !!card(), 'reopened comment listed');
+      check(
+        (await state()).document!.comments[0]?.status === 'open',
+        'A comment can be resolved and reopened from the panel',
+      );
+    }
     await commentCommand(
       'reply',
       '--comment',
@@ -2362,6 +2485,35 @@ export async function verify(plan: Plan) {
     document
       .querySelector<HTMLButtonElement>('[aria-label="Close comments panel"]')!
       .click();
+    {
+      const imageWidth = () =>
+        document.querySelector('.image-overlay')!.getBoundingClientRect().width;
+      const fitted = imageWidth();
+      press('-', { ctrlKey: true });
+      await until(
+        () => imageWidth() < fitted * 0.95,
+        'Ctrl+- zoomed the image out',
+      );
+      press('=', { ctrlKey: true });
+      await until(
+        () => Math.abs(imageWidth() - fitted) < 2,
+        'Ctrl+= zoomed the image back in',
+      );
+      button('Fit width').click();
+      await annotate('--rect', '1,2,10,8');
+      await until(
+        () => !!document.querySelector('.image-annotation-region'),
+        'image region marked',
+      );
+      press('Escape');
+      await until(
+        async () =>
+          !document.querySelector('.image-annotation-region') &&
+          (await state()).document?.annotation === null,
+        'Escape dismissed the marked region',
+      );
+      check(true, 'Image zoom and highlights respond to the keyboard');
+    }
     button('Fullscreen').click();
     await until(
       () => !!document.querySelector('.app.image-fullscreen'),
@@ -2655,6 +2807,31 @@ export async function verify(plan: Plan) {
           ?.textContent?.includes('48 × 32 px') === true,
       'Markdown image lightbox enlarges the image in Fit mode',
     );
+    const lightboxZoom = () =>
+      document.querySelector('.markdown-lightbox-zoom')?.textContent ?? '';
+    const fittedZoom = lightboxZoom();
+    for (const [key, zoom] of [
+      ['1', '100%'],
+      ['+', '125%'],
+      ['-', '100%'],
+      ['0', fittedZoom],
+    ] as const) {
+      press(key);
+      await until(() => lightboxZoom() === zoom, `${key} zoomed to ${zoom}`);
+    }
+    for (const zoom of ['100%', fittedZoom]) {
+      document
+        .querySelector('.markdown-lightbox-frame')!
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await until(
+        () => lightboxZoom() === zoom,
+        `double-click zoomed to ${zoom}`,
+      );
+    }
+    check(
+      fittedZoom !== '100%',
+      'Keys and double-click switch a Markdown image between its sizes',
+    );
     document
       .querySelector<HTMLButtonElement>(
         '.markdown-lightbox button[title^="Toggle fullscreen ("]',
@@ -2722,6 +2899,62 @@ export async function verify(plan: Plan) {
       true,
       'Multiple Mermaid diagrams expand and zoom cleanly in the Markdown lightbox',
     );
+    {
+      diagrams[1]!.click();
+      await until(
+        () =>
+          (document.querySelector<HTMLImageElement>(
+            '.markdown-lightbox-frame.diagram img',
+          )?.naturalWidth ?? 0) > 0,
+        'diagram opened for panning',
+      );
+      const stage = document.querySelector<HTMLElement>(
+        '.markdown-lightbox-stage',
+      )!;
+      const bounds = stage.getBoundingClientRect();
+      const center = {
+        bubbles: true,
+        cancelable: true,
+        clientX: bounds.left + bounds.width / 2,
+        clientY: bounds.top + bounds.height / 2,
+      };
+      for (let step = 0; step < 20; step++)
+        stage.dispatchEvent(
+          new WheelEvent('wheel', { ...center, deltaY: -120 }),
+        );
+      await until(
+        () => lightboxZoom() === '800%' && stage.classList.contains('pannable'),
+        'wheel zoomed the diagram past the window',
+      );
+      const left = () =>
+        stage.querySelector('img')!.getBoundingClientRect().left;
+      const startLeft = left();
+      // Synthetic pointer events do not register an active native pointer.
+      stage.setPointerCapture = () => {};
+      const drag = { ...center, pointerId: 1, button: 0 };
+      stage
+        .querySelector('.markdown-lightbox-frame')!
+        .dispatchEvent(new PointerEvent('pointerdown', drag));
+      const moved = { ...drag, clientX: drag.clientX - 80 };
+      stage.dispatchEvent(new PointerEvent('pointermove', moved));
+      stage.dispatchEvent(new PointerEvent('pointerup', moved));
+      await until(
+        () => Math.abs(left() - (startLeft - 80)) < 2,
+        'dragging moved the diagram',
+      );
+      // The click that ends a drag must not count as one beside the diagram.
+      stage.dispatchEvent(new MouseEvent('click', center));
+      await wait(100);
+      check(
+        !!document.querySelector('.markdown-lightbox'),
+        'Dragging a zoomed diagram moves it and keeps it open',
+      );
+      stage.dispatchEvent(new MouseEvent('click', center));
+      await until(
+        () => !document.querySelector('.markdown-lightbox'),
+        'click beside the diagram closed it',
+      );
+    }
     const mdButton = (label: string) =>
       Array.from(
         document.querySelectorAll<HTMLButtonElement>(
@@ -2800,6 +3033,12 @@ export async function verify(plan: Plan) {
     await until(
       () => parseInt(mdZoomReset.textContent ?? '100', 10) > zoomBeforeWheel,
       'Ctrl+wheel zoomed Markdown in',
+    );
+    const zoomAfterWheel = parseInt(mdZoomReset.textContent ?? '100', 10);
+    press('-', { ctrlKey: true });
+    await until(
+      () => parseInt(mdZoomReset.textContent ?? '100', 10) < zoomAfterWheel,
+      'Ctrl+- zoomed Markdown out',
     );
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
@@ -2890,6 +3129,14 @@ export async function verify(plan: Plan) {
           ?.textContent?.trim() === '2 / 2',
       'Markdown find Next advanced to second match',
     );
+    press('Enter', { shiftKey: true }, mdFindInput);
+    await until(
+      () =>
+        document
+          .querySelector('.markdown-viewer .find-count')
+          ?.textContent?.trim() === '1 / 2',
+      'Shift+Enter returned to the first match',
+    );
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'Escape',
@@ -2913,6 +3160,19 @@ export async function verify(plan: Plan) {
       ),
       'Markdown toolbar exposes enabled Export PDF and Print actions',
     );
+    {
+      const originalPrint = window.print;
+      let printCalls = 0;
+      window.print = () => {
+        printCalls += 1;
+      };
+      try {
+        press('p', { ctrlKey: true });
+        await until(() => printCalls === 1, 'Ctrl+P printed the Markdown');
+      } finally {
+        window.print = originalPrint;
+      }
+    }
     const exportedPdfBytes = await invoke<number>('test_export_pdf', {
       file: 'exported-markdown.pdf',
     });
@@ -3145,6 +3405,102 @@ export async function verify(plan: Plan) {
       'PDF, image, and Markdown recent icons',
     );
     check(true, 'Home recents render the shared file-type icons');
+
+    await progress('Checking home and settings');
+    {
+      const recent = (name: string) =>
+        Array.from(document.querySelectorAll('.recent-row')).find(
+          (row) => row.querySelector('strong')?.textContent === name,
+        );
+      recent('live.pdf')!
+        .querySelector<HTMLButtonElement>('.recent-open')!
+        .click();
+      await until(async () => {
+        const current = (await state()).document;
+        return (
+          !!current?.confirmed &&
+          current.target.path.endsWith('live.pdf') &&
+          !!document.querySelector('.reader')
+        );
+      }, 'recent file opened');
+      press('w', { ctrlKey: true });
+      await until(
+        async () =>
+          !!document.querySelector('.home') && !(await state()).document,
+        'Ctrl+W went back home',
+      );
+      check(true, 'A recent file opens from home, and Ctrl+W goes back');
+      // Opened once, unlike files that the connect screen also opened over SSH.
+      await until(() => !!recent('tall.png'), 'recents shown again');
+      recent('tall.png')!
+        .querySelector<HTMLButtonElement>('.recent-remove')!
+        .click();
+      await until(() => !recent('tall.png'), 'recent file removed');
+      check(!!recent('live.pdf'), 'Removing a recent file leaves the others');
+
+      const dialog = () =>
+        document
+          .querySelector('#settings-title')
+          ?.closest<HTMLElement>('.dialog');
+      const openSettings = async () => {
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>('.menu-list button'),
+        )
+          .find((item) => item.textContent?.trim() === 'Settings')!
+          .click();
+        await until(() => !!dialog(), 'settings opened');
+      };
+      const choose = (theme: string, size: string) => {
+        const select = dialog()!.querySelector('select')!;
+        select.value = theme;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        type(
+          dialog()!.querySelector<HTMLInputElement>('input[max="2048"]')!,
+          size,
+        );
+      };
+      const saved = (await state()).settings;
+      const background = () =>
+        getComputedStyle(document.querySelector('.app')!).backgroundColor;
+      const darkBackground = background();
+
+      await openSettings();
+      choose('light', '300');
+      press('Escape');
+      await until(() => !dialog(), 'Escape closed settings');
+      check(
+        JSON.stringify((await state()).settings) === JSON.stringify(saved),
+        'Leaving settings with Escape changes nothing',
+      );
+
+      await openSettings();
+      choose('light', '300');
+      dialog()!.querySelector('form')!.requestSubmit();
+      await until(
+        () =>
+          !dialog() &&
+          !!document.querySelector('.app.light') &&
+          background() !== darkBackground,
+        'light theme applied',
+      );
+      const changed = (await state()).settings;
+      check(
+        changed.theme === 'light' && changed.max_mb === 300,
+        'Saved settings are kept and recolor the window',
+      );
+
+      await openSettings();
+      choose(saved.theme, String(saved.max_mb));
+      dialog()!.querySelector('form')!.requestSubmit();
+      await until(
+        () => !dialog() && !document.querySelector('.app.light'),
+        'dark theme restored',
+      );
+      check(
+        JSON.stringify((await state()).settings) === JSON.stringify(saved),
+        'Settings can be changed back',
+      );
+    }
 
     await invoke('test_step', {
       action: 'report',

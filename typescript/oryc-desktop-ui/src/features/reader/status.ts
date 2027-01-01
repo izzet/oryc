@@ -1,4 +1,4 @@
-import type { Challenge, DocumentInfo } from '../../lib/types';
+import type { Challenge, DocumentFormat, DocumentInfo } from '../../lib/types';
 
 export interface Presentation {
   label: string;
@@ -7,12 +7,18 @@ export interface Presentation {
   transient?: boolean;
 }
 
+function fileKind(format: DocumentFormat) {
+  if (format === 'pdf') return 'PDF';
+  return format === 'markdown' ? 'Markdown file' : 'image';
+}
+
 export function documentStatus(
   doc: DocumentInfo,
   challenges: Challenge[],
   rendering: boolean,
   renderError: string,
 ): Presentation {
+  const kind = fileKind(doc.format);
   const challenge = challenges.find((challenge) => challenge.owner === doc.id);
   if (challenge)
     return {
@@ -35,7 +41,7 @@ export function documentStatus(
     };
   if (doc.status === 'unavailable')
     return {
-      label: 'PDF unavailable',
+      label: `${kind[0].toUpperCase()}${kind.slice(1)} unavailable`,
       tone: 'error',
       detail: doc.detail,
     };
@@ -43,18 +49,20 @@ export function documentStatus(
     return {
       label: 'Updating preview…',
       tone: 'busy',
-      detail: 'Preparing the PDF preview.',
+      detail: `Preparing the ${kind} preview.`,
       transient: true,
     };
   if (doc.status === 'invalid' || renderError)
     return {
-      label: doc.confirmed ? 'Waiting for valid PDF…' : 'Could not display PDF',
+      label: doc.confirmed
+        ? `Waiting for valid ${kind}…`
+        : `Could not display ${kind}`,
       tone: doc.confirmed ? 'warning' : 'error',
       detail: renderError || doc.detail,
     };
   if (doc.status === 'waiting')
     return {
-      label: 'Waiting for PDF…',
+      label: `Waiting for ${kind}…`,
       tone: 'warning',
       detail: doc.detail,
     };
@@ -72,7 +80,7 @@ export function documentStatus(
       };
     case 'reading':
       return {
-        label: 'Reading PDF…',
+        label: `Reading ${kind}…`,
         tone: 'busy',
         detail: doc.detail,
         transient: true,
@@ -88,7 +96,7 @@ export function documentStatus(
       return {
         label: 'Watching',
         tone: 'normal',
-        detail: 'Watching for changes to this PDF.',
+        detail: `Watching for changes to this ${kind}.`,
       };
   }
 }

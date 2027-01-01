@@ -20,6 +20,9 @@ pub const MAX_LINE_BYTES: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(330);
 const CONTROL_FILE: &str = "control.json";
+pub const LOCK_FILE: &str = "daemon.lock";
+/// How long a closing bridge may take. An SSH connection attempt can hold it for 10 s.
+pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 const HOSTS_FILE: &str = "hosts.json";
 
 pub const CONTROL_SOCKET_PATH: &str = "~/.oryc/ssh-cm-%C";
@@ -444,14 +447,20 @@ pub fn remove_endpoint(root: &Path) {
     let _ = fs::remove_file(root.join(CONTROL_FILE));
 }
 
+/// Whether a bridge holds the lock, which it does from before it can be reached
+/// until it has closed its tunnels.
+pub fn is_running(root: &Path) -> Result<bool> {
+    let path = root.join(LOCK_FILE);
+    match OpenOptions::new().read(true).write(true).open(path) {
+        Ok(lock) => Ok(lock.try_lock().is_err()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// How to reach the running bridge, or `None` while it starts or closes.
 pub fn load_endpoint(root: &Path) -> Result<Option<DaemonEndpoint>> {
-    let lock_path = root.join("daemon.lock");
-    let lock = match OpenOptions::new().read(true).write(true).open(&lock_path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if lock.try_lock().is_ok() {
+    if !is_running(root)? {
         return Ok(None);
     }
     let path = root.join(CONTROL_FILE);

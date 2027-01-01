@@ -296,6 +296,35 @@ fn runs_once_answers_only_its_owner_and_stops_when_asked() {
 }
 
 #[test]
+fn starts_while_the_previous_one_is_still_closing() {
+    let mut bridge = Bridge::start(
+        r#"{"hosts":["slow.invalid"],"include_herdr_machines":false}"#,
+        "[]",
+    );
+    let directory = bridge::directory(&bridge.data.path().join("runtime"));
+    let installing = bridge.data.path().join("sent/slow.invalid.client");
+    wait_for("the slow host", || installing.exists().then_some(()));
+    fs::write(bridge.data.path().join("home/hosts.json"), NO_HOSTS).unwrap();
+
+    assert!(bridge.control(ControlCommand::Stop).ok);
+    wait_for("the daemon to start closing", || {
+        bridge::load_endpoint(&directory)
+            .unwrap()
+            .is_none()
+            .then_some(())
+    });
+    assert!(bridge::is_running(&directory).unwrap());
+
+    let next = daemon_command(bridge.data.path(), "[]").spawn().unwrap();
+    let mut previous = std::mem::replace(&mut bridge.daemon, next);
+    bridge.endpoint = wait_for("the next daemon to start", || {
+        bridge::load_endpoint(&directory).unwrap()
+    });
+    assert_eq!(bridge.status().pid, bridge.daemon.id());
+    wait_for("the daemon to exit", || previous.try_wait().unwrap());
+}
+
+#[test]
 fn leaves_at_once_when_not_needed() {
     let data = tempfile::tempdir().unwrap();
     fs::create_dir_all(data.path().join("home")).unwrap();

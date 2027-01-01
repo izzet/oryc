@@ -94,7 +94,8 @@ fn start_bridge_daemon(bridge_dir: &Path) -> Result<bridge::DaemonEndpoint> {
         return Ok(endpoint);
     }
     let mut child = programs::spawn_bridge(&[])?;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // The new bridge first waits for one that is still closing.
+    let deadline = Instant::now() + bridge::CLOSE_TIMEOUT + Duration::from_secs(5);
     while Instant::now() < deadline {
         if let Some(endpoint) = bridge::load_endpoint(bridge_dir)? {
             return Ok(endpoint);
@@ -189,9 +190,9 @@ fn run_bridge(args: &[String]) -> Result<()> {
             };
             let resp = bridge::send_control(&endpoint, bridge::ControlCommand::Stop)?;
             ensure!(resp.ok, "{}", resp.error);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let deadline = std::time::Instant::now() + bridge::CLOSE_TIMEOUT;
             while std::time::Instant::now() < deadline {
-                if bridge::load_endpoint(&bridge_dir)?.is_none() {
+                if !bridge::is_running(&bridge_dir)? {
                     println!("Oryc bridge stopped.");
                     return Ok(());
                 }

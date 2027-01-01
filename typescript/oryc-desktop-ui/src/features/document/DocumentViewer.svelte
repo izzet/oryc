@@ -40,7 +40,7 @@
     onpagecolors: (value: PageColors) => void;
     fullscreen: boolean;
     onfullscreen: (value: boolean) => Promise<void>;
-    onerror: (id: string, message: string) => void;
+    onerror: (id: string, message: string, line?: number) => void;
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
   let pdf = $state<Reader>();

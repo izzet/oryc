@@ -154,6 +154,18 @@ pub async fn test_step(
                     std::fs::copy(directory.join("revision-2.png"), directory.join("live.png"))
                         .map_err(|e| e.to_string())?;
                 }
+                "diagram_broken" => std::fs::write(
+                    directory.join("diagram.mmd"),
+                    "flowchart LR\n  Source --> Preview\n  Preview -> Comment\n",
+                )
+                .map_err(|e| e.to_string())?,
+                "diagram_restore" => {
+                    std::fs::copy(
+                        directory.join("revision-1.mmd"),
+                        directory.join("diagram.mmd"),
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 "svg_partial" => {
                     let drawing = std::fs::read(directory.join("revision-2.svg"))
                         .map_err(|e| e.to_string())?;

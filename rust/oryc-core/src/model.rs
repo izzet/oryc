@@ -37,6 +37,7 @@ pub enum DocumentFormat {
     Jpeg,
     Webp,
     Svg,
+    Mermaid,
     Markdown,
 }
 
@@ -51,6 +52,7 @@ impl DocumentFormat {
             Some("jpg" | "jpeg") => Self::Jpeg,
             Some("webp") => Self::Webp,
             Some("svg") => Self::Svg,
+            Some("mmd" | "mermaid") => Self::Mermaid,
             Some("md" | "markdown") => Self::Markdown,
             _ => Self::Pdf,
         }
@@ -62,7 +64,16 @@ impl DocumentFormat {
         name.rsplit_once('.').is_some_and(|(_, ext)| {
             matches!(
                 ext.to_ascii_lowercase().as_str(),
-                "pdf" | "png" | "jpg" | "jpeg" | "webp" | "svg" | "md" | "markdown"
+                "pdf"
+                    | "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "svg"
+                    | "mmd"
+                    | "mermaid"
+                    | "md"
+                    | "markdown"
             )
         })
     }

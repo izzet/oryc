@@ -2695,6 +2695,56 @@ export async function verify(plan: Plan) {
       check(true, 'An SVG with HTML labels opens and reports positions');
     }
 
+    await progress('Checking Mermaid files');
+    {
+      const open = (name: string) =>
+        invoke<string>('open_document', {
+          target: {
+            kind: 'local',
+            path: `${plan.directory}/${name}`,
+          } satisfies Target,
+        });
+      const details = () =>
+        document.querySelector('.status-detail-message')!.textContent!;
+      const diagramId = await open('diagram.mmd');
+      await until(
+        async () =>
+          document.querySelector<HTMLElement>('.image-surface')?.dataset
+            .documentId === diagramId &&
+          (await state()).document?.status === 'watching' &&
+          /^\d+ × \d+ px/.test(readout().trim()),
+        'Mermaid file drawn',
+      );
+      const size = readout().trim();
+      await show('--rect', '5,5,20,20');
+      check(true, 'A Mermaid file opens as a picture with its own positions');
+      await invoke('test_step', { action: 'diagram_broken', report: null });
+      await until(
+        () => statusButton().textContent!.includes('Error on line 3'),
+        'the status names the line with the mistake',
+      );
+      check(
+        details().includes('Preview -> Comment') &&
+          readout().trim() === size &&
+          !document.querySelector('.image-empty'),
+        'A mistake in a Mermaid file keeps the last good drawing',
+      );
+      await invoke('test_step', { action: 'diagram_restore', report: null });
+      await until(
+        () => statusButton().textContent!.includes('Watching'),
+        'fixing the mistake clears the error',
+      );
+      await open('broken.mmd');
+      await until(
+        () =>
+          document
+            .querySelector('.image-empty')
+            ?.textContent?.includes('Source -> Preview') === true,
+        'a Mermaid file that starts out broken shows its mistake',
+      );
+      check(true, 'Mermaid mistakes are shown, and clear once fixed');
+    }
+
     await progress('Checking Markdown preview');
     const markdownTarget: Target = {
       kind: 'local',

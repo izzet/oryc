@@ -884,6 +884,9 @@ button {
   font-size: 18px;
   color: var(--text);
 }
+.image-empty p {
+  white-space: pre-wrap;
+}
 .reader-empty p {
   max-width: 650px;
   line-height: 1.7;

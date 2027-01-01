@@ -208,7 +208,8 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                     DocumentFormat::Png
                     | DocumentFormat::Jpeg
                     | DocumentFormat::Webp
-                    | DocumentFormat::Svg => 3,
+                    | DocumentFormat::Svg
+                    | DocumentFormat::Mermaid => 3,
                 },
             }
         })
@@ -398,6 +399,7 @@ mod tests {
             ("image.jpeg", r"C:\work\image.jpeg"),
             ("photo.webp", r"C:\work\photo.webp"),
             ("chart.svg", r"C:\work\chart.svg"),
+            ("flow.mmd", r"C:\work\flow.mmd"),
             ("report.pdf", r"C:\work\report.pdf"),
             ("report.pdf", r"D:\work\report.pdf"),
             ("plan.md", r"\\?\UNC\first\share\plan.md"),
@@ -424,6 +426,7 @@ mod tests {
                 ("image.jpeg", 3),
                 ("photo.webp", 3),
                 ("chart.svg", 3),
+                ("flow.mmd", 3),
                 (r"report.pdf (C:\work)", 1),
                 (r"report.pdf (D:\work)", 1),
                 (r"plan.md (\\first\share)", 2),

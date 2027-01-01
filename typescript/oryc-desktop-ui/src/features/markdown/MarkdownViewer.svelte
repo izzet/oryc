@@ -22,7 +22,7 @@
     type CommentDraft,
   } from '../../lib/comments';
   import { imageSize, type ImageFormat } from '../../lib/image/pixels';
-  import { readSvg } from '../../lib/image/svg';
+  import { decodeText, readSvg } from '../../lib/image/svg';
   import {
     applyMarkdownComments,
     articleHeadings,
@@ -686,7 +686,7 @@
             }
             if (cancelled) return;
             bytesUsed += bytes.byteLength;
-            if (resolvedFormat !== 'svg') {
+            if (resolvedFormat !== 'svg' && resolvedFormat !== 'mermaid') {
               const size = imageSize(bytes, resolvedFormat);
               pixelsUsed += size.width * size.height;
             }
@@ -694,7 +694,7 @@
               throw new Error('Inline image size limit reached');
             url =
               resolvedFormat === 'svg'
-                ? readSvg(bytes).url
+                ? readSvg(decodeText(bytes)).url
                 : objectUrl(
                     new Blob([bytes], { type: `image/${resolvedFormat}` }),
                   );

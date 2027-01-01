@@ -212,7 +212,7 @@
         ><span class="muted">Double-click to open</span>
       </div>
       <div class="file-list" aria-busy={busy}>
-        {#each entries.filter((e) => e.directory || all || /\.(?:pdf|png|jpe?g|webp|svg|md|markdown)$/i.test(e.name)) as entry (entry.path)}
+        {#each entries.filter((e) => e.directory || all || /\.(?:pdf|png|jpe?g|webp|svg|mmd|mermaid|md|markdown)$/i.test(e.name)) as entry (entry.path)}
           <button
             class:selected={selected === entry.path}
             onclick={() => (selected = entry.path)}

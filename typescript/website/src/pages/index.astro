@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import LoopDemo from '../components/LoopDemo.astro';
 import Files from '../components/Files.astro';
-import { path, repository } from '../guides';
+import { path, repository, store } from '../guides';
 
 const release = `${repository}/releases/latest`;
 ---
@@ -27,7 +27,8 @@ const release = `${repository}/releases/latest`;
             <a href={path('docs/usage/')}>Read the docs</a>
           </p>
           <p class="platforms">
-            Available for Windows, macOS and Linux.
+            Available for Windows, macOS and Linux. On Windows, you can also get it
+            from the <a href={store}>Microsoft Store</a>.
           </p>
         </div>
       </div>
@@ -157,14 +158,16 @@ Replied to c1</code></pre>
         </p>
         <ol>
           <li>
-            Download the installer, disk image or <code>.deb</code> from the{' '}
-            <a href={release}>latest release</a>, or install on macOS with{' '}
-            <code>brew install --cask izzet/tap/oryc</code>.
+            On Windows, get Oryc from the <a href={store}>Microsoft Store</a>. On
+            macOS, run <code>brew install --cask izzet/tap/oryc</code>. Or download
+            the installer, disk image or <code>.deb</code> from the{' '}
+            <a href={release}>latest release</a>.
           </li>
           <li>
-            Install it. Releases are not code-signed yet, so Windows SmartScreen
-            or macOS Gatekeeper may show a warning. Compare the file with the
-            SHA-256 file in the release before continuing.
+            Install it. Only the Store version is code-signed so far, so Windows
+            SmartScreen or macOS Gatekeeper may show a warning for the others.
+            Compare a downloaded file with the SHA-256 file in the release before
+            continuing.
           </li>
           <li>
             Open a file with <code>oryc</code> in a terminal, or with{' '}

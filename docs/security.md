@@ -90,5 +90,6 @@ removed on a later start. Uninstalling removes the runtime folder and keeps
 
 ## Limits
 
-Oryc has not had an external security audit. Release installers are not
-code-signed yet, so check the SHA-256 file attached to each release.
+Oryc has not had an external security audit. Microsoft signs the version in the
+Microsoft Store. The files on GitHub are not code-signed yet, so check the SHA-256 file
+attached to each release.

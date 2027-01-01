@@ -1,10 +1,19 @@
 import type { DocumentFormat } from '../types';
+import { readSvg } from './svg';
 import type { Point, Rectangle, Size } from './viewport';
 
 export type ImageFormat = Exclude<DocumentFormat, 'pdf' | 'markdown'>;
+type PixelFormat = Exclude<ImageFormat, 'svg'>;
+
+/** An opened image. An SVG keeps its drawing, so it is sharp at every zoom. */
+export interface Picture extends Size {
+  source: ImageBitmap | HTMLImageElement;
+  close(): void;
+}
 
 export interface Pixel extends Point {
-  rgba: [number, number, number, number];
+  /** Missing where the engine does not let the page read colors back. */
+  rgba?: [number, number, number, number];
 }
 
 const maxPixels = 64 * 1024 * 1024;
@@ -87,7 +96,7 @@ function webpSize(bytes: Uint8Array, data: DataView): Size | undefined {
     };
 }
 
-export function imageSize(buffer: ArrayBuffer, format: ImageFormat): Size {
+export function imageSize(buffer: ArrayBuffer, format: PixelFormat): Size {
   const bytes = new Uint8Array(buffer);
   const data = new DataView(buffer);
   const size = { png: pngSize, jpeg: jpegSize, webp: webpSize }[format](
@@ -106,22 +115,42 @@ export function imageSize(buffer: ArrayBuffer, format: ImageFormat): Size {
   return size;
 }
 
-export async function decodeImage(buffer: ArrayBuffer, format: ImageFormat) {
-  imageSize(buffer, format);
-  return createImageBitmap(new Blob([buffer], { type: `image/${format}` }));
+async function loadSvg(buffer: ArrayBuffer): Promise<Picture> {
+  const { url, width, height } = readSvg(buffer);
+  const source = new Image();
+  await new Promise<void>((resolve, reject) => {
+    source.onload = () => resolve();
+    source.onerror = () => reject(new Error('The SVG could not be drawn'));
+    source.src = url;
+  });
+  return { width, height, source, close: () => {} };
 }
 
-export async function bitmapToPngBlob(
-  bitmap: ImageBitmap,
+export async function decodeImage(
+  buffer: ArrayBuffer,
+  format: ImageFormat,
+): Promise<Picture> {
+  if (format === 'svg') return loadSvg(buffer);
+  imageSize(buffer, format);
+  const source = await createImageBitmap(
+    new Blob([buffer], { type: `image/${format}` }),
+  );
+  // Not the size in the header: a photo may be stored on its side.
+  const { width, height } = source;
+  return { width, height, source, close: () => source.close() };
+}
+
+export async function pictureToPngBlob(
+  picture: Picture,
   region?: Rectangle,
 ): Promise<Blob> {
   const canvas = document.createElement('canvas');
-  canvas.width = region?.width ?? bitmap.width;
-  canvas.height = region?.height ?? bitmap.height;
+  canvas.width = region?.width ?? picture.width;
+  canvas.height = region?.height ?? picture.height;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Could not initialize image canvas');
   context.drawImage(
-    bitmap,
+    picture.source,
     region?.x ?? 0,
     region?.y ?? 0,
     canvas.width,
@@ -141,26 +170,34 @@ export async function bitmapToPngBlob(
   });
 }
 
+function samplingContext() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.imageSmoothingEnabled = false;
+  return context;
+}
+
 export class PixelSampler {
-  private canvas = document.createElement('canvas');
-  private context: CanvasRenderingContext2D;
+  private context = samplingContext();
 
-  constructor() {
-    this.canvas.width = this.canvas.height = 1;
-    this.context = this.canvas.getContext('2d', { willReadFrequently: true })!;
-    this.context.imageSmoothingEnabled = false;
-  }
-
-  sample(bitmap: ImageBitmap, point: Point): Pixel {
+  sample(picture: Picture, point: Point): Pixel {
     const ctx = this.context;
     ctx.clearRect(0, 0, 1, 1);
-    ctx.drawImage(bitmap, point.x, point.y, 1, 1, 0, 0, 1, 1);
-    const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
-    return { ...point, rgba: [r, g, b, alpha] };
+    ctx.drawImage(picture.source, point.x, point.y, 1, 1, 0, 0, 1, 1);
+    try {
+      const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+      return { ...point, rgba: [r, g, b, alpha] };
+    } catch {
+      // WebKit refuses for an SVG with HTML labels, and for this canvas from then on.
+      this.context = samplingContext();
+      return { ...point };
+    }
   }
 }
 
 export function colorText(pixel: Pixel, format: 'hex' | 'rgb'): string {
+  if (!pixel.rgba) return '—';
   const [r, g, b, alpha] = pixel.rgba;
   if (format === 'rgb')
     return alpha === 255

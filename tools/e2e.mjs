@@ -47,8 +47,23 @@ run(python, [
   '--revision',
   '2',
 ]);
+// 60 × 40 pixels, with an edge at 20.5 that only a redrawn SVG shows sharply.
+const drawing = (color, extra = '', style = '') =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="45pt" height="30pt" viewBox="0 0 90 60" style="${style}">
+  <rect width="30.75" height="60" fill="${color}"/>${extra}
+</svg>
+`;
+const label =
+  '<foreignObject width="90" height="60"><p xmlns="http://www.w3.org/1999/xhtml">Label</p></foreignObject>';
 mkdirSync(`${directory}/docs`, { recursive: true });
 copyFileSync(`${directory}/live.png`, `${directory}/docs/inline.png`);
+writeFileSync(`${directory}/drawing.svg`, drawing('#ff0000'));
+writeFileSync(
+  `${directory}/revision-2.svg`,
+  drawing('#0000ff', '', 'background: #00ff00'),
+);
+writeFileSync(`${directory}/labels.svg`, drawing('#ff0000', label));
+writeFileSync(`${directory}/docs/inline.svg`, drawing('#ff0000'));
 writeFileSync(
   `${directory}/docs/report.md`,
   [
@@ -91,6 +106,8 @@ writeFileSync(
     '<img id="unsafe-markup" src="https://example.invalid/raw.png">',
     '',
     '[Next report](./next.md)',
+    '',
+    '![Drawing](./inline.svg)',
   ].join('\n'),
 );
 writeFileSync(

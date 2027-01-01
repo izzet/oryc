@@ -37,8 +37,8 @@ try {
         }
     }
 
-    if ($path -notmatch '\.(pdf|png|jpe?g|webp|md|markdown)$' -or $path -match '[\x00-\x1f"]') {
-        throw 'Expected one PDF, PNG, JPEG, WebP, or Markdown path.'
+    if ($path -notmatch '\.(pdf|png|jpe?g|webp|svg|md|markdown)$' -or $path -match '[\x00-\x1f"]') {
+        throw 'Expected one PDF, PNG, JPEG, WebP, SVG, or Markdown path.'
     }
     if ($sshHost) {
         if ($sshHost -notmatch '^[a-z0-9_.@][a-z0-9_.@-]*$' -or $path -notmatch '^/[^/]') {

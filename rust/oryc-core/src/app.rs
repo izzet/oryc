@@ -874,7 +874,7 @@ impl App {
             ensure!(
                 DocumentFormat::from_name(relative).is_image()
                     && DocumentFormat::from_name(target.path()).is_image(),
-                "Only PNG, JPEG, and WebP images can be embedded"
+                "Only PNG, JPEG, WebP, and SVG images can be embedded"
             );
             let max = self.store.lock().unwrap().settings.max_mb.min(16) * 1024 * 1024;
             match target {
@@ -1192,10 +1192,10 @@ impl App {
                     }
                     let (max_mb, is_watching) = {
                         let info = doc.info.lock().unwrap();
-                        let max_mb = if info.format == DocumentFormat::Markdown {
-                            settings.max_mb.min(8)
-                        } else {
-                            settings.max_mb
+                        let max_mb = match info.format {
+                            DocumentFormat::Markdown => settings.max_mb.min(8),
+                            DocumentFormat::Svg => settings.max_mb.min(32),
+                            _ => settings.max_mb,
                         };
                         (max_mb, info.status == DocumentStatus::Watching)
                     };

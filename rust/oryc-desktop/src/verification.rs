@@ -147,6 +147,19 @@ pub async fn test_step(
                     std::fs::copy(directory.join("revision-2.png"), directory.join("live.png"))
                         .map_err(|e| e.to_string())?;
                 }
+                "svg_partial" => {
+                    let drawing = std::fs::read(directory.join("revision-2.svg"))
+                        .map_err(|e| e.to_string())?;
+                    std::fs::write(directory.join("drawing.svg"), &drawing[..drawing.len() / 2])
+                        .map_err(|e| e.to_string())?;
+                }
+                "svg_replace" => {
+                    std::fs::copy(
+                        directory.join("revision-2.svg"),
+                        directory.join("drawing.svg"),
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 "markdown_replace" => std::fs::write(
                     directory.join("docs/report.md"),
                     "# Updated report\n\n[Next report](./next.md)\n",

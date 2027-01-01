@@ -2595,6 +2595,101 @@ export async function verify(plan: Plan) {
       'Showing an image region adds no highlight',
     );
 
+    await progress('Checking SVG drawings');
+    {
+      const open = async (name: string) => {
+        const id = await invoke<string>('open_document', {
+          target: {
+            kind: 'local',
+            path: `${plan.directory}/${name}`,
+          } satisfies Target,
+        });
+        await until(
+          async () =>
+            document.querySelector<HTMLElement>('.image-surface')?.dataset
+              .documentId === id &&
+            readout().includes('60 × 40 px') &&
+            (await state()).document?.status === 'watching',
+          `${name} displayed at the size it gives itself`,
+        );
+      };
+      const hoverAt = (x: number, y: number) => {
+        const drawn = document
+          .querySelector('.image-overlay')!
+          .getBoundingClientRect();
+        document.querySelector('.image-surface')!.dispatchEvent(
+          new PointerEvent('pointermove', {
+            clientX: drawn.left + ((x + 0.5) / 60) * drawn.width,
+            clientY: drawn.top + ((y + 0.5) / 40) * drawn.height,
+            bubbles: true,
+          }),
+        );
+      };
+      const reads = (x: number, y: number, color: string) =>
+        until(() => {
+          hoverAt(x, y);
+          return readout().includes(`${x}, ${y}`) && readout().includes(color);
+        }, `SVG color ${color} at ${x}, ${y}`);
+      await open('drawing.svg');
+      await reads(5, 5, '#FF0000');
+      await reads(40, 20, '#FFFFFF');
+      check(true, 'An SVG shows its colors, on white where it is transparent');
+      button('Fit width').click();
+      // The color on screen at a place between two whole pixels.
+      const screen = (x: number) => {
+        const canvas = document.querySelector<HTMLCanvasElement>(
+          '.image-surface > canvas',
+        )!;
+        const drawn = document
+          .querySelector('.image-overlay')!
+          .getBoundingClientRect();
+        const origin = canvas.getBoundingClientRect();
+        const scale = window.devicePixelRatio;
+        return Array.from(
+          canvas
+            .getContext('2d')!
+            .getImageData(
+              (drawn.left - origin.left + (x / 60) * drawn.width) * scale,
+              (canvas.height / 2) | 0,
+              1,
+              1,
+            ).data,
+        ).join();
+      };
+      await until(
+        () =>
+          screen(20.25) === '255,0,0,255' &&
+          screen(20.75) === '255,255,255,255',
+        'a zoomed SVG is redrawn sharply',
+      );
+      check(true, 'Zooming in redraws an SVG instead of enlarging its pixels');
+      const confirmed = (await state()).document!.confirmed;
+      await invoke('test_step', { action: 'svg_partial', report: null });
+      await until(
+        async () => (await state()).document?.status === 'invalid',
+        'half-written SVG rejected',
+      );
+      await reads(5, 5, '#FF0000');
+      check(
+        (await state()).document?.confirmed === confirmed,
+        'A half-written SVG keeps the last good drawing',
+      );
+      await invoke('test_step', { action: 'svg_replace', report: null });
+      await reads(5, 5, '#0000FF');
+      await reads(40, 20, '#00FF00');
+      check(
+        true,
+        'A changed SVG is redrawn, on its own background if it has one',
+      );
+      // WebKit does not let the page read colors from a drawing with HTML labels.
+      await open('labels.svg');
+      await until(() => {
+        hoverAt(50, 30);
+        return readout().includes('50, 30');
+      }, 'position in an SVG with HTML labels');
+      check(true, 'An SVG with HTML labels opens and reports positions');
+    }
+
     await progress('Checking Markdown preview');
     const markdownTarget: Target = {
       kind: 'local',
@@ -2614,6 +2709,7 @@ export async function verify(plan: Plan) {
     await until(
       () =>
         inline('Sibling image')?.naturalWidth === 48 &&
+        inline('Drawing')?.naturalWidth === 60 &&
         (preview()?.querySelector<HTMLImageElement>('.markdown-diagram')
           ?.naturalWidth ?? 0) > 0 &&
         !!preview()?.querySelector('.markdown-diagram-error'),

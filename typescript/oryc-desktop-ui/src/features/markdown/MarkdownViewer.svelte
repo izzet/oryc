@@ -21,7 +21,8 @@
     commentDraftPreview,
     type CommentDraft,
   } from '../../lib/comments';
-  import { imageSize } from '../../lib/image/pixels';
+  import { imageSize, type ImageFormat } from '../../lib/image/pixels';
+  import { readSvg } from '../../lib/image/svg';
   import {
     applyMarkdownComments,
     articleHeadings,
@@ -601,7 +602,7 @@
       );
       const cache = new SvelteMap<string, string>();
       type FetchResult =
-        | { ok: true; bytes: ArrayBuffer; format: 'png' | 'jpeg' | 'webp' }
+        | { ok: true; bytes: ArrayBuffer; format: ImageFormat }
         | { ok: false; error: unknown };
       const pendingFetches = new SvelteMap<string, Promise<FetchResult>>();
       let bytesUsed = 0;
@@ -610,7 +611,7 @@
       const clearLoading = new SvelteMap<number, () => void>();
       const validPaths: Array<{
         path: string;
-        format: 'png' | 'jpeg' | 'webp';
+        format: ImageFormat;
       }> = [];
       const seenPaths = new SvelteSet<string>();
       for (const [index, image] of images.entries()) {
@@ -664,7 +665,7 @@
         const key = `image:${index}:${original}`;
         try {
           if (!path || !format)
-            throw new Error('Use a relative PNG, JPEG, or WebP path');
+            throw new Error('Use a relative PNG, JPEG, WebP, or SVG path');
           if (index >= maxInlineAssets)
             throw new Error('Inline image count limit reached');
           let url = cache.get(path);
@@ -684,14 +685,19 @@
               });
             }
             if (cancelled) return;
-            const size = imageSize(bytes, resolvedFormat);
             bytesUsed += bytes.byteLength;
-            pixelsUsed += size.width * size.height;
+            if (resolvedFormat !== 'svg') {
+              const size = imageSize(bytes, resolvedFormat);
+              pixelsUsed += size.width * size.height;
+            }
             if (bytesUsed > maxInlineBytes || pixelsUsed > maxInlinePixels)
               throw new Error('Inline image size limit reached');
-            url = objectUrl(
-              new Blob([bytes], { type: `image/${resolvedFormat}` }),
-            );
+            url =
+              resolvedFormat === 'svg'
+                ? readSvg(bytes).url
+                : objectUrl(
+                    new Blob([bytes], { type: `image/${resolvedFormat}` }),
+                  );
             cache.set(path, url);
           }
           clearLoading.get(index)?.();

@@ -21,10 +21,11 @@
   } from '../../lib/types';
   import { commentAnchorSummary, type CommentDraft } from '../../lib/comments';
   import {
-    bitmapToPngBlob,
+    pictureToPngBlob,
     colorText,
     decodeImage,
     PixelSampler,
+    type Picture,
     type Pixel,
   } from '../../lib/image/pixels';
   import {
@@ -75,7 +76,7 @@
 
   let surface = $state<HTMLDivElement>()!;
   let canvas = $state<HTMLCanvasElement>()!;
-  let bitmap = $state.raw<ImageBitmap>();
+  let picture = $state.raw<Picture>();
   let viewport = $state<Size>({ width: 0, height: 0 });
   let dpr = $state(1);
   const initial = untrack(() => ({ id: doc.id, view: doc.view }));
@@ -125,8 +126,8 @@
   let menu = $state<Point>();
   let menuEl = $state<HTMLDivElement>();
   let transform = $derived(
-    bitmap && view && viewport.width && viewport.height
-      ? transformFor(bitmap, viewport, view, dpr)
+    picture && view && viewport.width && viewport.height
+      ? transformFor(picture, viewport, view, dpr)
       : undefined,
   );
   let annotationRect = $derived(
@@ -193,7 +194,7 @@
     const isCurrent = () => active && sequence === generation;
     const args = { id: t.id, snapshot };
     let leased = false;
-    let candidate: ImageBitmap | undefined;
+    let candidate: Picture | undefined;
     onerror(t.id, '');
     onbusy(t.id, true);
     try {
@@ -204,13 +205,13 @@
       if (!isCurrent()) return;
       const size = { width: candidate.width, height: candidate.height };
       if (
-        candidate.width !== bitmap?.width ||
-        candidate.height !== bitmap?.height
+        candidate.width !== picture?.width ||
+        candidate.height !== picture?.height
       )
         selection = undefined;
-      bitmap?.close();
+      picture?.close();
       clearPrint();
-      bitmap = candidate;
+      picture = candidate;
       candidate = undefined;
       hover = undefined;
       imageBytes = bytes.byteLength;
@@ -254,22 +255,22 @@
   });
 
   $effect.pre(() => {
-    if (!view && bitmap && viewport.width > 0 && viewport.height > 0)
-      view = initialViewFor(bitmap, viewport, dpr);
+    if (!view && picture && viewport.width > 0 && viewport.height > 0)
+      view = initialViewFor(picture, viewport, dpr);
   });
   $effect(() => {
     const navigation = doc.navigation;
     if (
       navigation?.anchor.kind !== 'image' ||
       navigation.token === navigated ||
-      !bitmap ||
+      !picture ||
       !transform ||
       displayedSnapshot !== doc.confirmed
     )
       return;
     navigated = navigation.token;
     moveView(
-      frameRectangle(bitmap, viewport, transform, navigation.anchor.rect, dpr),
+      frameRectangle(picture, viewport, transform, navigation.anchor.rect, dpr),
     );
   });
 
@@ -285,14 +286,14 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    if (bitmap && transform) {
+    if (picture && transform) {
       ctx.imageSmoothingEnabled = transform.scale * dpr < 1;
       ctx.drawImage(
-        bitmap,
+        picture.source,
         transform.x,
         transform.y,
-        bitmap.width * transform.scale,
-        bitmap.height * transform.scale,
+        picture.width * transform.scale,
+        picture.height * transform.scale,
       );
     }
   });
@@ -333,7 +334,7 @@
     if (sampleFrame !== undefined) cancelAnimationFrame(sampleFrame);
     if (wheelFrame !== undefined) cancelAnimationFrame(wheelFrame);
     void save();
-    bitmap?.close();
+    picture?.close();
   });
 
   function clearPrint() {
@@ -348,14 +349,19 @@
   }
 
   async function printImage() {
-    if (!bitmap || printing) return;
+    if (!picture || printing) return;
     clearPrint();
     printing = true;
-    const current = bitmap;
+    const current = picture;
     try {
-      const blob = await bitmapToPngBlob(current);
-      if (!active || bitmap !== current) return;
-      const url = URL.createObjectURL(blob);
+      let url: string;
+      if (doc.format === 'svg' && current.source instanceof HTMLImageElement)
+        url = current.source.src;
+      else {
+        const blob = await pictureToPngBlob(current);
+        if (!active || picture !== current) return;
+        url = URL.createObjectURL(blob);
+      }
       printUrl = url;
       await tick();
       if (!active || printUrl !== url) {
@@ -429,18 +435,18 @@
     factor: number,
     at: Point = { x: viewport.width / 2, y: viewport.height / 2 },
   ) {
-    if (bitmap && transform)
-      moveView(zoomAround(bitmap, viewport, transform, at, factor, dpr));
+    if (picture && transform)
+      moveView(zoomAround(picture, viewport, transform, at, factor, dpr));
   }
 
   function pan(movement: Point) {
-    if (bitmap && transform && view)
-      moveView(panBy(bitmap, viewport, view, transform, movement));
+    if (picture && transform && view)
+      moveView(panBy(picture, viewport, view, transform, movement));
   }
 
   function pixelAt(at: Point, bound = false) {
-    return bitmap && transform
-      ? sourcePixel(bitmap, transform, at, bound)
+    return picture && transform
+      ? sourcePixel(picture, transform, at, bound)
       : undefined;
   }
 
@@ -450,9 +456,9 @@
     sampleFrame = requestAnimationFrame(() => {
       sampleFrame = undefined;
       const pixel = pendingSample && pixelAt(pendingSample);
-      if (bitmap && pixel && sampler) {
+      if (picture && pixel && sampler) {
         if (hover?.x !== pixel.x || hover.y !== pixel.y)
-          hover = sampler.sample(bitmap, pixel);
+          hover = sampler.sample(picture, pixel);
       } else {
         hover = undefined;
       }
@@ -516,9 +522,9 @@
         pixel,
       };
       panning = grab;
-    } else if (event.button === 0 && bitmap && pixel && sampler) {
+    } else if (event.button === 0 && picture && pixel && sampler) {
       surface.focus();
-      hover = sampler.sample(bitmap, pixel);
+      hover = sampler.sample(picture, pixel);
       samples = [hover, ...samples].slice(0, 50);
     }
   }
@@ -561,7 +567,7 @@
 
   async function contextMenu(event: MouseEvent) {
     event.preventDefault();
-    if (dragged || !bitmap) return;
+    if (dragged || !picture) return;
     const at = point(event);
     queueSample(at);
     menu = {
@@ -586,7 +592,7 @@
   }
 
   export function print() {
-    if (bitmap) void printImage();
+    if (picture) void printImage();
   }
 
   function keyboard(event: KeyboardEvent) {
@@ -597,7 +603,7 @@
       event.key.toLowerCase() === 'p'
     ) {
       event.preventDefault();
-      if (bitmap) void printImage();
+      if (picture) void printImage();
       return;
     }
     if (
@@ -659,9 +665,9 @@
   }
 
   async function copyImage(region?: Rectangle) {
-    if (!bitmap) return;
+    if (!picture) return;
     try {
-      const blob = await bitmapToPngBlob(bitmap, region);
+      const blob = await pictureToPngBlob(picture, region);
       await navigator.clipboard.write([
         new ClipboardItem({ 'image/png': blob }),
       ]);
@@ -693,9 +699,9 @@
 </script>
 
 {#snippet readout()}
-  {#if bitmap}
+  {#if picture}
     <div class="image-readout" aria-label="Image coordinates">
-      <span>{bitmap.width} × {bitmap.height} px</span>
+      <span>{picture.width} × {picture.height} px</span>
       {#if hover}<span>{hover.x}, {hover.y}</span><span
           class="image-readout-color"
         >
@@ -709,7 +715,7 @@
 {/snippet}
 
 {#snippet footer()}
-  {#if bitmap}
+  {#if picture}
     {@render readout()}
     <span class="separator"></span>
   {/if}
@@ -736,7 +742,7 @@
       <div class="separator"></div>
       <button
         onclick={() => zoom(1 / 1.15)}
-        disabled={!bitmap}
+        disabled={!picture}
         aria-label="Zoom out">−</button
       >
       <Menu triggerClass="image-zoom" title="Zoom options">
@@ -747,13 +753,15 @@
           <button
             type="button"
             aria-pressed={view?.mode === mode}
-            disabled={!bitmap}
+            disabled={!picture}
             onclick={() => moveView(initialView(mode))}>{label}</button
           >
         {/each}
       </Menu>
-      <button onclick={() => zoom(1.15)} disabled={!bitmap} aria-label="Zoom in"
-        >+</button
+      <button
+        onclick={() => zoom(1.15)}
+        disabled={!picture}
+        aria-label="Zoom in">+</button
       >
       <div class="toolbar-spacer"></div>
       <Menu>
@@ -767,7 +775,7 @@
         {/if}
         <button
           type="button"
-          disabled={!bitmap || printing}
+          disabled={!picture || printing}
           title={`Print image (${modShortcut('P')})`}
           data-key={modBadge('P')}
           onclick={() => void printImage()}
@@ -821,13 +829,13 @@
       oncontextmenu={contextMenu}
     >
       <canvas bind:this={canvas} aria-label={doc.name}></canvas>
-      {#if bitmap && transform}
+      {#if picture && transform}
         <div
           class="image-overlay"
           style:left={`${transform.x}px`}
           style:top={`${transform.y}px`}
-          style:width={`${bitmap.width * transform.scale}px`}
-          style:height={`${bitmap.height * transform.scale}px`}
+          style:width={`${picture.width * transform.scale}px`}
+          style:height={`${picture.height * transform.scale}px`}
         >
           {#if crosshair && cursorPosition && !panning}
             <div
@@ -965,7 +973,7 @@
           >
           <button
             role="menuitem"
-            disabled={!hover}
+            disabled={!hover?.rgba}
             onclick={() => {
               if (hover) void copy(colorText(hover, colorFormat));
               menu = undefined;
@@ -974,11 +982,11 @@
         </div>
       {/if}
     </div>
-    {#if inspector && bitmap && !fullscreen}
+    {#if inspector && picture && !fullscreen}
       <ImageInspector
         name={doc.name}
         kind={doc.format}
-        size={bitmap}
+        size={picture}
         bytes={imageBytes}
         {hover}
         {samples}
@@ -991,7 +999,7 @@
     {/if}
     {@render commentsPanel?.()}
   </div>
-  {#if fullscreen && bitmap && (hover || selection || copied)}
+  {#if fullscreen && picture && (hover || selection || copied)}
     {@render readout()}
   {/if}
   {#if printUrl}

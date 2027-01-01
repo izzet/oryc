@@ -18,12 +18,16 @@ env:
   CARGO_TERM_COLOR: always
   LEFTHOOK: '0'
 
+# From cheapest to most expensive; each stage starts only if the one before it passed.
 jobs:
   commits:
     name: Commit messages and PR title
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -34,14 +38,23 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+      # Asked for rather than taken from the event, which keeps the old title when a
+      # job is run again after the title was fixed.
       - name: Check PR title
-        run: node tools/check-pr-title.mjs
+        run: |
+          PR_TITLE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .title)"
+          export PR_TITLE
+          node tools/check-pr-title.mjs
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
 
   quality:
     name: Quality and core tests
+    needs: commits
+    # Only pull requests have a title and commits to check.
+    if: ${{ !cancelled() && contains(fromJSON('["success", "skipped"]'), needs.commits.result) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -80,6 +93,9 @@ jobs:
 
   linux:
     name: Linux build and GUI tests
+    needs: quality
+    # Without a condition, a skipped first stage would skip this job too.
+    if: ${{ !cancelled() && needs.quality.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -176,6 +192,8 @@ jobs:
 
   windows:
     name: Windows build and GUI tests
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -269,6 +287,8 @@ jobs:
 
   macos:
     name: macOS build and GUI tests
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 35
     steps:

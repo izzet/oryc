@@ -103,7 +103,8 @@ Leave the type out of pull request titles, as in `Add a reading width toggle`.
 GitHub copies the title into the merge commit's message, and release-please reads
 a typed title there as a second commit, so the change would appear twice in the
 changelog. CI enforces this with `tools/check-pr-title.mjs`, exempting
-`release-please` release pull requests.
+`release-please` release pull requests. If that check fails, correct the title and
+choose **Re-run failed jobs**; the skipped jobs then run too.
 
 ### Write for the changelog
 
@@ -219,22 +220,33 @@ It cancels superseded runs and uses read-only repository permissions. Action
 references are pinned to reviewed commit SHAs; pnpm and Cargo caches reduce repeat
 build time without turning pull-request caches into trusted main-branch caches.
 
-1. **Quality and core tests (Ubuntu):** formatting, ESLint, design tokens,
-   Svelte/TypeScript, Rustfmt, frontend build, portable core tests, and Clippy on
-   the CLI and bridge as built for Linux.
-2. **Windows build and GUI tests:** build the normal executables, run Clippy with
-   all targets/features and warnings denied, run every Rust test in the workspace,
-   then execute local-only WebView2 scenarios. Test reports are retained for seven
-   days, even on failure when reports were produced.
-3. **Linux build and GUI tests:** build the desktop app, CLI and bridge, run
-   Clippy with all targets/features and warnings denied, package the `.deb`, run
-   every Rust test in the workspace, then execute local-only WebKitGTK scenarios
-   on a virtual display.
-4. **macOS build and GUI tests:** build the macOS executables, run Clippy with all
-   targets/features and warnings denied, run workspace Rust tests, then execute
-   local-only WKWebView scenarios.
-5. **CI gate:** always evaluate all prerequisite results and succeed only when
-   every check succeeded. Configure this stable name as the required main-branch check.
+The jobs run in three stages, from cheapest to most expensive, and a stage starts only
+if the one before it passed:
+
+1. **Commit messages and PR title:** only on pull requests.
+2. **Quality and core tests.**
+3. **The Windows, Linux and macOS builds**, at the same time.
+
+**CI gate** comes last. What each job does:
+
+- **Commit messages and PR title:** the rules under
+  [Commits, pull requests and releases](#commits-pull-requests-and-releases).
+- **Quality and core tests (Ubuntu):** formatting, ESLint, design tokens,
+  Svelte/TypeScript, Rustfmt, frontend build, portable core tests, and Clippy on
+  the CLI and bridge as built for Linux.
+- **Windows build and GUI tests:** build the normal executables, run Clippy with
+  all targets/features and warnings denied, run every Rust test in the workspace,
+  then execute local-only WebView2 scenarios. Test reports are retained for seven
+  days, even on failure when reports were produced.
+- **Linux build and GUI tests:** build the desktop app, CLI and bridge, run
+  Clippy with all targets/features and warnings denied, package the `.deb`, run
+  every Rust test in the workspace, then execute local-only WebKitGTK scenarios
+  on a virtual display.
+- **macOS build and GUI tests:** build the macOS executables, run Clippy with all
+  targets/features and warnings denied, run workspace Rust tests, then execute
+  local-only WKWebView scenarios.
+- **CI gate:** always evaluate all prerequisite results and succeed only when
+  every check succeeded, so skipped builds fail it. Configure this stable name as the required main-branch check.
 
 All GUI test jobs build with coverage instrumentation and upload a Rust report to
 [Codecov](https://codecov.io/gh/izzet/oryc) that counts the Rust tests and the GUI

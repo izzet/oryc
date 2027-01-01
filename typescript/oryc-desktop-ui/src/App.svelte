@@ -21,7 +21,7 @@
 
   function recentIcon(name: string) {
     if (/\.(?:md|markdown)$/i.test(name)) return markdownIcon;
-    if (/\.(?:png|jpe?g|webp)$/i.test(name)) return imageIcon;
+    if (/\.(?:png|jpe?g|webp|svg)$/i.test(name)) return imageIcon;
     return pdfIcon;
   }
 

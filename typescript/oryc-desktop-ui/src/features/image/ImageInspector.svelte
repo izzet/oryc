@@ -75,7 +75,7 @@
             >{pixel ? coordinates(pixel) : '—'}</small
           >
         </div>
-        {#if pixel}
+        {#if pixel?.rgba}
           <button
             title="Copy color"
             onclick={() => oncopy(colorText(pixel, format))}

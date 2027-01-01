@@ -10,6 +10,7 @@
   !insertmacro ${apply} ".jpg" "Oryc.Image"
   !insertmacro ${apply} ".jpeg" "Oryc.Image"
   !insertmacro ${apply} ".webp" "Oryc.Image"
+  !insertmacro ${apply} ".svg" "Oryc.Image"
 !macroend
 
 !macro ORYC_REGISTER_HANDLER progid description icon

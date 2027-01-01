@@ -64,7 +64,7 @@ reconnecting. Click it for details.
 
 ## Images
 
-PNG, JPEG and WebP images open at 1:1 if they fit, and are otherwise scaled to the
+PNG, JPEG, WebP and SVG images open at 1:1 if they fit, and are otherwise scaled to the
 window.
 
 | Action                    | How                      |
@@ -77,6 +77,10 @@ window.
 
 **Inspector** shows the image size, the pixel under the pointer, your selection
 and recent colors.
+
+An SVG stays sharp at every zoom. Positions and 1:1 use the size the file gives itself, in
+pixels, or its `viewBox` if it gives none. A transparent background is shown in white.
+Scripts in an SVG do not run, and it cannot load other files.
 
 ## Markdown
 

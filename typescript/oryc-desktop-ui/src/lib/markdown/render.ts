@@ -85,6 +85,7 @@ export function imageFormat(path: string): ImageFormat | undefined {
   if (/\.png$/i.test(path)) return 'png';
   if (/\.jpe?g$/i.test(path)) return 'jpeg';
   if (/\.webp$/i.test(path)) return 'webp';
+  if (/\.svg$/i.test(path)) return 'svg';
 }
 
 markdown.renderer.rules.heading_open = (

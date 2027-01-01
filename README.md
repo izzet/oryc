@@ -23,8 +23,8 @@ Oryc is a desktop app for working on PDFs, figures and Markdown with a coding ag
   read its replies next to them.
 - **PDFs:** selectable text, outline, search, citation previews, night and high-contrast
   pages, print.
-- **Images:** pixel colors, measurements, crosshair, zoom and fullscreen for PNG, JPEG
-  and WebP.
+- **Images:** pixel colors, measurements, crosshair, zoom and fullscreen for PNG, JPEG,
+  WebP and SVG.
 - **Markdown:** preview and source, highlighted code, Mermaid diagrams, PDF export.
 - **SSH:** open remote files over SFTP. There is nothing to mount or install on the
   host.

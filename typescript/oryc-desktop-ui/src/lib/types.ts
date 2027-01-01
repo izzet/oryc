@@ -7,7 +7,8 @@ export type Target =
       user?: string | null;
       port?: number | null;
     };
-export type DocumentFormat = 'pdf' | 'png' | 'jpeg' | 'webp' | 'markdown';
+export type DocumentFormat =
+  'pdf' | 'png' | 'jpeg' | 'webp' | 'svg' | 'markdown';
 export interface MarkdownView {
   source: boolean;
   fraction: number;

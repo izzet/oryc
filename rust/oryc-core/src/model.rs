@@ -36,6 +36,7 @@ pub enum DocumentFormat {
     Png,
     Jpeg,
     Webp,
+    Svg,
     Markdown,
 }
 
@@ -49,6 +50,7 @@ impl DocumentFormat {
             Some("png") => Self::Png,
             Some("jpg" | "jpeg") => Self::Jpeg,
             Some("webp") => Self::Webp,
+            Some("svg") => Self::Svg,
             Some("md" | "markdown") => Self::Markdown,
             _ => Self::Pdf,
         }
@@ -60,13 +62,13 @@ impl DocumentFormat {
         name.rsplit_once('.').is_some_and(|(_, ext)| {
             matches!(
                 ext.to_ascii_lowercase().as_str(),
-                "pdf" | "png" | "jpg" | "jpeg" | "webp" | "md" | "markdown"
+                "pdf" | "png" | "jpg" | "jpeg" | "webp" | "svg" | "md" | "markdown"
             )
         })
     }
 
     pub fn is_image(self) -> bool {
-        matches!(self, Self::Png | Self::Jpeg | Self::Webp)
+        matches!(self, Self::Png | Self::Jpeg | Self::Webp | Self::Svg)
     }
 }
 

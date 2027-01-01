@@ -205,7 +205,10 @@ fn entries(recents: &[Recent]) -> Vec<Entry> {
                 icon: match DocumentFormat::from_name(name) {
                     DocumentFormat::Pdf => 1,
                     DocumentFormat::Markdown => 2,
-                    DocumentFormat::Png | DocumentFormat::Jpeg | DocumentFormat::Webp => 3,
+                    DocumentFormat::Png
+                    | DocumentFormat::Jpeg
+                    | DocumentFormat::Webp
+                    | DocumentFormat::Svg => 3,
                 },
             }
         })
@@ -394,6 +397,7 @@ mod tests {
             ("plot.PNG", r"\\?\C:\work\poster\figures\plot.PNG"),
             ("image.jpeg", r"C:\work\image.jpeg"),
             ("photo.webp", r"C:\work\photo.webp"),
+            ("chart.svg", r"C:\work\chart.svg"),
             ("report.pdf", r"C:\work\report.pdf"),
             ("report.pdf", r"D:\work\report.pdf"),
             ("plan.md", r"\\?\UNC\first\share\plan.md"),
@@ -419,6 +423,7 @@ mod tests {
                 (r"plot.PNG (poster\figures)", 3),
                 ("image.jpeg", 3),
                 ("photo.webp", 3),
+                ("chart.svg", 3),
                 (r"report.pdf (C:\work)", 1),
                 (r"report.pdf (D:\work)", 1),
                 (r"plan.md (\\first\share)", 2),

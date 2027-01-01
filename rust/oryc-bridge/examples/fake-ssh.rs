@@ -77,10 +77,13 @@ fn remote_command(args: &[String]) -> ExitCode {
     let Some(directory) = env::var_os("FAKE_SSH_DIR").map(PathBuf::from) else {
         return fail(2, "FAKE_SSH_DIR is not set");
     };
-    match fs::write(directory.join(format!("{host}.{kind}")), input) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => fail(2, &error.to_string()),
+    if let Err(error) = fs::write(directory.join(format!("{host}.{kind}")), input) {
+        return fail(2, &error.to_string());
     }
+    if host.starts_with("slow") && kind == "client" {
+        thread::sleep(Duration::from_secs(3));
+    }
+    ExitCode::SUCCESS
 }
 
 /// The local CLI: prints the arguments it was given, one per line.

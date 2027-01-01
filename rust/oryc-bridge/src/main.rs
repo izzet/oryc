@@ -125,6 +125,7 @@ mod daemon {
         }
     }
 
+    /// Waits for a bridge that is closing, and returns `None` if one is running.
     fn acquire_daemon_lock(bridge_dir: &Path) -> Result<Option<File>> {
         fs::create_dir_all(bridge_dir)?;
         let file = OpenOptions::new()
@@ -132,11 +133,22 @@ mod daemon {
             .truncate(false)
             .read(true)
             .write(true)
-            .open(bridge_dir.join("daemon.lock"))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(error) => Err(error.into()),
+            .open(bridge_dir.join(bridge::LOCK_FILE))?;
+        let deadline = Instant::now() + bridge::CLOSE_TIMEOUT;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(error) => return Err(error.into()),
+            }
+            if bridge::load_endpoint(bridge_dir)?.is_some() {
+                return Ok(None);
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "Timed out waiting for the previous bridge to close"
+            );
+            thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -1009,6 +1021,10 @@ mod daemon {
         }
 
         bridge::remove_endpoint(&bridge_dir);
+        // Tell them all first, so that they close at the same time.
+        for worker in workers.values() {
+            worker.stop.store(true, Ordering::SeqCst);
+        }
         for (_, worker) in workers {
             worker.stop_and_join();
         }

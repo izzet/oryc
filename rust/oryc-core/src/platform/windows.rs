@@ -56,6 +56,17 @@ pub fn configure_hidden_tokio_command(command: &mut tokio::process::Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
+/// Programs inside WSL print errors to stderr, but WSL prints its own to stdout.
+fn failure_reason(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    [stderr, stdout]
+        .into_iter()
+        .map(|output| {
+            let text = decode_wsl_output(output);
+            text.split_whitespace().collect::<Vec<_>>().join(" ")
+        })
+        .find(|text| !text.is_empty())
+}
+
 fn ensure_wsl_ssh_ready_internal(
     distro: Option<&str>,
     host: Option<&str>,
@@ -91,14 +102,13 @@ fn ensure_wsl_ssh_ready_internal(
             }
         })?;
     if !output.status.success() {
-        let stderr = decode_wsl_output(&output.stderr);
-        if stderr.is_empty() {
+        let Some(reason) = failure_reason(&output.stdout, &output.stderr) else {
             bail!(
                 "WSL exited with status {} while preparing ~/.oryc",
                 output.status.code().unwrap_or(1)
             );
-        }
-        bail!("{stderr}");
+        };
+        bail!("{reason}");
     }
     let stdout = decode_wsl_output(&output.stdout);
     let options = parse_ssh_control_options(&stdout);
@@ -174,4 +184,28 @@ pub fn ensure_wsl_ssh_ready_for_host(
     host: &str,
 ) -> Result<SshControlOptions> {
     ensure_wsl_ssh_ready_internal(distro, Some(host))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::{SshFailureKind, classify_ssh_failure};
+
+    #[test]
+    fn says_why_wsl_did_not_start() {
+        let missing = "There is no distribution with the supplied name.\r\n\
+                       Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n";
+        let reason = failure_reason(missing.as_bytes(), b"").unwrap();
+        assert_eq!(
+            reason,
+            "There is no distribution with the supplied name. \
+             Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND"
+        );
+        assert_eq!(classify_ssh_failure(&reason), SshFailureKind::Unavailable);
+
+        let no_ssh = b"OpenSSH client (ssh) is not installed inside WSL\n";
+        let reason = failure_reason(b"", no_ssh).unwrap();
+        assert_eq!(reason, "OpenSSH client (ssh) is not installed inside WSL");
+        assert_eq!(failure_reason(b"", b"\r\n"), None);
+    }
 }

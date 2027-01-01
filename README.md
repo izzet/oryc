@@ -86,14 +86,26 @@ Then run `xattr -cr /Applications/Oryc.app`.
 
 ### Windows
 
+Get Oryc from the [Microsoft Store](https://apps.microsoft.com/detail/9P8J3G1J5K0W), or
+install the Store version from a terminal:
+
+```powershell
+winget install --id 9P8J3G1J5K0W --source msstore
+```
+
+The Store signs Oryc and keeps it up to date.
+
+To use the installer instead:
+
 1. Download `Oryc-windows-x64-setup.exe` from the
    [latest release](https://github.com/izzet/oryc/releases/latest).
 2. Run it. The installer is not code-signed yet, so Windows may show a SmartScreen
    warning. Compare the file with the `.sha256` file in the release, then choose
    **More info** and **Run anyway**.
 
-The installer works for your user account only. It adds `oryc` to your `PATH` and adds
-Oryc to **Open with**. Your default apps do not change.
+Both add the `oryc` command and add Oryc to **Open with**, for your user account only.
+Your default apps do not change. Install only one of them, because they share the same
+settings and bridge.
 
 [Chocolatey](https://community.chocolatey.org/packages/oryc) runs the same installer.
 Use an administrator shell:

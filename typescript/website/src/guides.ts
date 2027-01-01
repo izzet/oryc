@@ -1,4 +1,5 @@
 export const repository = 'https://github.com/izzet/oryc';
+export const store = 'https://apps.microsoft.com/detail/9P8J3G1J5K0W';
 
 export const guides = [
   { file: 'usage', slug: 'usage', title: 'Using Oryc' },

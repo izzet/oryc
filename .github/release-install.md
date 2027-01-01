@@ -1,6 +1,8 @@
 ## Install
 
-- **Windows (64-bit):** download `Oryc-windows-x64-setup.exe` and run it.
+- **Windows (64-bit):** install from the
+  [Microsoft Store](https://apps.microsoft.com/detail/9P8J3G1J5K0W), which may get a new
+  release a few days later, or download `Oryc-windows-x64-setup.exe` and run it.
   `Oryc-windows-x64.zip` holds the same programs without the installer.
   `Oryc-windows-x64.msix` is the package sent to the Microsoft Store and is not signed,
   so it cannot be installed from here.

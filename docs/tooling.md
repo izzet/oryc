@@ -160,11 +160,12 @@ Chocolatey are reviewed before they can be installed.
 `brand/` and the Windows SDK. Releases carry the package, and CI builds one from the
 debug programs so a broken manifest fails a pull request.
 
-Submitting it is manual: download the package from the release and upload it in
+Oryc is [in the Store](https://apps.microsoft.com/detail/9P8J3G1J5K0W), but each release
+must be submitted by hand: download the package from the release and upload it in
 Partner Center. The Store signs it, so it cannot be installed straight from GitHub.
 The manifest's identity must match what Partner Center shows for the app, whose
-Store ID is `9P8J3G1J5K0W`. The package version is the release version plus `.0`, and each submission needs a
-higher one.
+Store ID is `9P8J3G1J5K0W`. The package version is the release version plus `.0`, and
+each submission needs a higher one.
 
 To try a build, turn on Developer Mode in Windows and register the unpacked
 package:

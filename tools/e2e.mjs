@@ -57,6 +57,12 @@ const label =
   '<foreignObject width="90" height="60"><p xmlns="http://www.w3.org/1999/xhtml">Label</p></foreignObject>';
 mkdirSync(`${directory}/docs`, { recursive: true });
 copyFileSync(`${directory}/live.png`, `${directory}/docs/inline.png`);
+for (const name of ['revision-1.mmd', 'diagram.mmd'])
+  writeFileSync(
+    `${directory}/${name}`,
+    'flowchart LR\n  Source --> Preview\n  Preview --> Comment\n',
+  );
+writeFileSync(`${directory}/broken.mmd`, 'flowchart LR\n  Source -> Preview\n');
 writeFileSync(`${directory}/drawing.svg`, drawing('#ff0000'));
 writeFileSync(
   `${directory}/revision-2.svg`,

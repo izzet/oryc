@@ -82,6 +82,16 @@ An SVG stays sharp at every zoom. Positions and 1:1 use the size the file gives 
 pixels, or its `viewBox` if it gives none. A transparent background is shown in white.
 Scripts in an SVG do not run, and it cannot load other files.
 
+### Mermaid files
+
+A `.mmd` or `.mermaid` file opens as a picture of its diagram, drawn without a network
+connection. If a change has a mistake, the last good drawing stays and the status
+shows the line, as in **Error on line 6**. Mermaid names the line where it got stuck, so
+the mistake can be just before it.
+
+Comments mark an area of the drawing. They stay where they are when a change moves the
+boxes.
+
 ## Markdown
 
 Switch between **Preview** and **Source** in the toolbar, and between **Standard**

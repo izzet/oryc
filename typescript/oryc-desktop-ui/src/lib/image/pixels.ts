@@ -1,11 +1,12 @@
 import type { DocumentFormat } from '../types';
-import { readSvg } from './svg';
+import { drawMermaid } from './mermaid';
+import { decodeText, readSvg } from './svg';
 import type { Point, Rectangle, Size } from './viewport';
 
 export type ImageFormat = Exclude<DocumentFormat, 'pdf' | 'markdown'>;
-type PixelFormat = Exclude<ImageFormat, 'svg'>;
+type PixelFormat = Exclude<ImageFormat, 'svg' | 'mermaid'>;
 
-/** An opened image. An SVG keeps its drawing, so it is sharp at every zoom. */
+/** An opened image. SVG and Mermaid stay drawings, sharp at every zoom. */
 export interface Picture extends Size {
   source: ImageBitmap | HTMLImageElement;
   close(): void;
@@ -115,8 +116,8 @@ export function imageSize(buffer: ArrayBuffer, format: PixelFormat): Size {
   return size;
 }
 
-async function loadSvg(buffer: ArrayBuffer): Promise<Picture> {
-  const { url, width, height } = readSvg(buffer);
+async function loadSvg(text: string): Promise<Picture> {
+  const { url, width, height } = readSvg(text);
   const source = new Image();
   await new Promise<void>((resolve, reject) => {
     source.onload = () => resolve();
@@ -130,7 +131,9 @@ export async function decodeImage(
   buffer: ArrayBuffer,
   format: ImageFormat,
 ): Promise<Picture> {
-  if (format === 'svg') return loadSvg(buffer);
+  if (format === 'svg') return loadSvg(decodeText(buffer));
+  if (format === 'mermaid')
+    return loadSvg(await drawMermaid(decodeText(buffer)));
   imageSize(buffer, format);
   const source = await createImageBitmap(
     new Blob([buffer], { type: `image/${format}` }),

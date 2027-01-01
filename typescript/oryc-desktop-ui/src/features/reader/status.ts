@@ -2,6 +2,8 @@ import type { Challenge, DocumentFormat, DocumentInfo } from '../../lib/types';
 
 export interface Presentation {
   label: string;
+  /** Heads the details, where it differs from the label. */
+  title?: string;
   tone: 'normal' | 'busy' | 'warning' | 'error';
   detail: string;
   transient?: boolean;
@@ -9,6 +11,7 @@ export interface Presentation {
 
 function fileKind(format: DocumentFormat) {
   if (format === 'pdf') return 'PDF';
+  if (format === 'mermaid') return 'diagram';
   return format === 'markdown' ? 'Markdown file' : 'image';
 }
 
@@ -17,6 +20,7 @@ export function documentStatus(
   challenges: Challenge[],
   rendering: boolean,
   renderError: string,
+  errorLine: number,
 ): Presentation {
   const kind = fileKind(doc.format);
   const challenge = challenges.find((challenge) => challenge.owner === doc.id);
@@ -52,14 +56,17 @@ export function documentStatus(
       detail: `Preparing the ${kind} preview.`,
       transient: true,
     };
-  if (doc.status === 'invalid' || renderError)
+  if (doc.status === 'invalid' || renderError) {
+    const title = doc.confirmed
+      ? `Waiting for valid ${kind}…`
+      : `Could not display ${kind}`;
     return {
-      label: doc.confirmed
-        ? `Waiting for valid ${kind}…`
-        : `Could not display ${kind}`,
+      label: renderError && errorLine ? `Error on line ${errorLine}` : title,
+      title,
       tone: doc.confirmed ? 'warning' : 'error',
       detail: renderError || doc.detail,
     };
+  }
   if (doc.status === 'waiting')
     return {
       label: `Waiting for ${kind}…`,

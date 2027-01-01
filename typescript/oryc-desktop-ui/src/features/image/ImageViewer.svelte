@@ -41,6 +41,7 @@
     type Rectangle,
     type Size,
   } from '../../lib/image/viewport';
+  import { MermaidError } from '../../lib/image/mermaid';
   import ImageInspector from './ImageInspector.svelte';
   import SelectionActions from '../document/SelectionActions.svelte';
 
@@ -70,7 +71,7 @@
     movableId?: string;
     onmovecomment?: (anchor: CommentAnchor) => void;
     onfullscreen: (value: boolean) => Promise<void>;
-    onerror: (id: string, message: string) => void;
+    onerror: (id: string, message: string, line?: number) => void;
     onbusy: (id: string, busy: boolean) => void;
   } = $props();
 
@@ -98,6 +99,8 @@
   let copied = $state(false);
   let imageBytes = $state(0);
   let displayedSnapshot = $state('');
+  let failure = $state('');
+  let noun = $derived(doc.format === 'mermaid' ? 'diagram' : 'image');
   let savingCopy = $state(false);
   let printing = $state(false);
   let printUrl = $state<string>();
@@ -196,6 +199,7 @@
     let leased = false;
     let candidate: Picture | undefined;
     onerror(t.id, '');
+    failure = '';
     onbusy(t.id, true);
     try {
       const bytes = await invoke<ArrayBuffer>('snapshot', args);
@@ -238,8 +242,11 @@
           }).catch(() => {});
           leased = false;
         }
-        if (isCurrent())
-          onerror(t.id, `Could not display ${t.name}: ${String(error)}`);
+        if (isCurrent()) {
+          failure = error instanceof Error ? error.message : String(error);
+          if (error instanceof MermaidError) onerror(t.id, failure, error.line);
+          else onerror(t.id, `Could not display ${t.name}: ${failure}`);
+        }
       }
     } finally {
       candidate?.close();
@@ -355,8 +362,7 @@
     const current = picture;
     try {
       let url: string;
-      if (doc.format === 'svg' && current.source instanceof HTMLImageElement)
-        url = current.source.src;
+      if (current.source instanceof HTMLImageElement) url = current.source.src;
       else {
         const blob = await pictureToPngBlob(current);
         if (!active || picture !== current) return;
@@ -917,12 +923,12 @@
             ></div>{/if}
           <h2>
             {doc.status === 'invalid'
-              ? 'Could not display image'
+              ? `Could not display ${noun}`
               : doc.status === 'unavailable'
-                ? 'Image unavailable'
-                : 'Opening image'}
+                ? `${noun === 'image' ? 'Image' : 'Diagram'} unavailable`
+                : `Opening ${noun}`}
           </h2>
-          <p>{doc.detail || doc.name}</p>
+          <p>{failure || doc.detail || doc.name}</p>
         </div>
       {/if}
       {#if menu}

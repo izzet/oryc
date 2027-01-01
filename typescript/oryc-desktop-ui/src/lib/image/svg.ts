@@ -3,7 +3,7 @@ import type { Size } from './viewport';
 
 const namespace = 'http://www.w3.org/2000/svg';
 
-function decodeText(buffer: ArrayBuffer): string {
+export function decodeText(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let encoding = 'utf-8';
   if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'utf-16le';
@@ -52,11 +52,8 @@ function svgSize(root: SVGSVGElement): Size {
  * Checks an SVG and makes it ready for an `<img>`, where its scripts and links to
  * other files do nothing. It gets a white background unless it sets its own.
  */
-export function readSvg(buffer: ArrayBuffer): Size & { url: string } {
-  const file = new DOMParser().parseFromString(
-    decodeText(buffer),
-    'image/svg+xml',
-  );
+export function readSvg(text: string): Size & { url: string } {
+  const file = new DOMParser().parseFromString(text, 'image/svg+xml');
   const failure = file.querySelector('parsererror');
   if (failure) {
     const reason = /error on line [^\n]+/.exec(

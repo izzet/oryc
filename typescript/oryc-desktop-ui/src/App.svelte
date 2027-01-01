@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { UnlistenFn } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -21,7 +21,7 @@
 
   function recentIcon(name: string) {
     if (/\.(?:md|markdown)$/i.test(name)) return markdownIcon;
-    if (/\.(?:png|jpe?g|webp|svg)$/i.test(name)) return imageIcon;
+    if (/\.(?:png|jpe?g|webp|svg|mmd|mermaid)$/i.test(name)) return imageIcon;
     return pdfIcon;
   }
 
@@ -86,23 +86,35 @@
     if (imageFullscreen && (!document || document.format === 'pdf'))
       void setImageFullscreen(false);
   });
-  let readerFeedback = $state({ id: '', rendering: false, error: '' });
+  let readerFeedback = $state({ id: '', rendering: false, error: '', line: 0 });
   function readerBusy(id: string, rendering: boolean) {
     if (id === document?.id)
       readerFeedback = {
+        ...(readerFeedback.id === id ? readerFeedback : { error: '', line: 0 }),
         id,
         rendering,
-        error: readerFeedback.id === id ? readerFeedback.error : '',
       };
   }
-  function readerFailure(id: string, message: string) {
+  function readerFailure(id: string, message: string, line = 0) {
     if (id === document?.id)
       readerFeedback = {
         id,
         error: message,
+        line,
         rendering: readerFeedback.id === id && readerFeedback.rendering,
       };
   }
+  // Putting back the version on screen renders nothing, so nothing else would
+  // clear the error about the broken one.
+  let watching = false;
+  $effect(() => {
+    const now = document?.status === 'watching';
+    if (now && !watching)
+      untrack(
+        () => (readerFeedback = { ...readerFeedback, error: '', line: 0 }),
+      );
+    watching = now;
+  });
   // Light the header mark's eye briefly when the open document gets a new revision.
   let updated = $state(false);
   let seen: { id: string; revision: string | null } | null = null;
@@ -388,6 +400,7 @@
           renderError={readerFeedback.id === document.id
             ? readerFeedback.error
             : ''}
+          errorLine={readerFeedback.line}
           onretry={() => void invoke('retry', { id: document!.id }).catch(fail)}
           onbrowse={showConnection}
         />{/key}{/if}

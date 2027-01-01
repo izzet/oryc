@@ -592,7 +592,9 @@ async fn choose_local(app: AppHandle) -> Result<Option<String>, String> {
         .set_title("Open file")
         .add_filter(
             "Supported files",
-            &["pdf", "png", "jpg", "jpeg", "webp", "svg", "md", "markdown"],
+            &[
+                "pdf", "png", "jpg", "jpeg", "webp", "svg", "mmd", "mermaid", "md", "markdown",
+            ],
         )
         .add_filter("All files", &["*"])
         .pick_file(move |path| {
@@ -621,6 +623,7 @@ async fn save_to_local(
             DocumentFormat::Jpeg => ("JPEG images", &["jpg", "jpeg"]),
             DocumentFormat::Webp => ("WebP images", &["webp"]),
             DocumentFormat::Svg => ("SVG images", &["svg"]),
+            DocumentFormat::Mermaid => ("Mermaid diagrams", &["mmd", "mermaid"]),
             DocumentFormat::Markdown => ("Markdown files", &["md", "markdown"]),
         };
         app.dialog()

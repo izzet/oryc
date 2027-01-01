@@ -8,6 +8,7 @@
     challenges,
     rendering,
     renderError,
+    errorLine,
     onretry,
     onbrowse,
     tools,
@@ -16,13 +17,14 @@
     challenges: Challenge[];
     rendering: boolean;
     renderError: string;
+    errorLine: number;
     onretry: () => void;
     onbrowse: () => void;
     /** The open viewer's readout and tool toggles. */
     tools?: Snippet;
   } = $props();
   let presentation = $derived(
-    documentStatus(doc, challenges, rendering, renderError),
+    documentStatus(doc, challenges, rendering, renderError, errorLine),
   );
   let label = $derived(presentation.label);
   let tone = $derived(presentation.tone);
@@ -92,7 +94,9 @@
   aria-labelledby="status-details-title"
   tabindex="-1"
 >
-  <h3 id="status-details-title">{presentation.label}</h3>
+  <h3 id="status-details-title">
+    {presentation.title ?? presentation.label}
+  </h3>
   <p class="status-detail-message">
     {presentation.detail || 'No additional details.'}
   </p>

@@ -60,10 +60,10 @@ def main() -> int:
                     ssh_host = remote_match.group(1)
                     path = remote_match.group(2)
 
-        if not re.search(r"\.(pdf|png|jpe?g|webp|svg|md|markdown)$", path, re.IGNORECASE) or re.search(
+        if not re.search(r"\.(pdf|png|jpe?g|webp|svg|mmd|mermaid|md|markdown)$", path, re.IGNORECASE) or re.search(
             r'[\x00-\x1f"]', path
         ):
-            raise ValueError("Expected one PDF, PNG, JPEG, WebP, SVG, or Markdown path.")
+            raise ValueError("Expected one PDF, PNG, JPEG, WebP, SVG, Mermaid, or Markdown path.")
 
         if ssh_host:
             if not re.match(r"^[a-zA-Z0-9_.@][a-zA-Z0-9_.@-]*$", ssh_host) or not re.match(

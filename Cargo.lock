@@ -3088,6 +3088,7 @@ dependencies = [
  "dirs",
  "oryc-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

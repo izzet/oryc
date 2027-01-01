@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/izzet/oryc/compare/v0.4.0...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* **images:** open SVG files, sharp at every zoom, and show them in Markdown ([3463349](https://github.com/izzet/oryc/commit/34633496a88eea5524a741648d16d6a4b1f554e6))
+* open Mermaid files (.mmd), and name the line when one has a mistake ([c73b0fd](https://github.com/izzet/oryc/commit/c73b0fd7bcd26c905b859b11e814ac821d9a6b3a))
+
+
+### Bug Fixes
+
+* **bridge:** ignore the denied read while the bridge file is deleted ([0630ee4](https://github.com/izzet/oryc/commit/0630ee43d4b732f6c953dedcbe2b025a84dc776b))
+* **bridge:** say why WSL can't connect, such as a missing distribution ([791752d](https://github.com/izzet/oryc/commit/791752db12033fa9ca1601647527fc3b2a51638e))
+* **bridge:** wait for the previous bridge to close before starting ([ab6884e](https://github.com/izzet/oryc/commit/ab6884ec34ce1ef7139689e18e93ad9cdfedbb84))
+* **images:** stop calling images and Markdown files PDFs in the status ([24588ea](https://github.com/izzet/oryc/commit/24588eabf7ddc546414fc7e71d98558e27af1b7f))
+* stop showing an error after a broken file is changed back ([52dcb84](https://github.com/izzet/oryc/commit/52dcb84debc6872847e8941c85d2f477dd83b064))
+
 ## [0.4.0](https://github.com/izzet/oryc/compare/v0.3.0...v0.4.0) (2026-12-31)
 
 

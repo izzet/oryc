@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/izzet/oryc/compare/v0.5.0...v0.5.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* keep the last zoom and page when a file is reopened right away ([bbd7e73](https://github.com/izzet/oryc/commit/bbd7e734eb112483aa45e36484c93f6a38a34eac))
+
+
+### Performance Improvements
+
+* open local files faster ([9311a69](https://github.com/izzet/oryc/commit/9311a697453ff5e67517a97a2950602ee23bfd9f))
+
 ## [0.5.0](https://github.com/izzet/oryc/compare/v0.4.0...v0.5.0) (2027-01-01)
 
 

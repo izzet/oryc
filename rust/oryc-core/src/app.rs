@@ -20,10 +20,19 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 const MAX_REMOTE_VERIFY_BYTES: u64 = 1024 * 1024;
+/// How long a local file must be untouched to be opened without waiting for a write to finish.
+const SETTLED_AGE: Duration = Duration::from_secs(5);
 
 fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()?))
+}
+
+/// Whether a file last modified at `modified` (nanoseconds since 1970) is not being written at `now`.
+/// A time in the future says nothing about that, so it does not count.
+fn is_settled(modified: u64, now: SystemTime) -> bool {
+    now.duration_since(UNIX_EPOCH + Duration::from_nanos(modified))
+        .is_ok_and(|age| age >= SETTLED_AGE)
 }
 
 struct Snapshot {
@@ -1192,7 +1201,12 @@ impl App {
                         }
                     };
                 if explicit_or_changed || should_periodic_verify {
-                    if explicit_or_changed {
+                    // Only the first load can skip the wait: later ones follow a change or a failure.
+                    let settled = previous.is_none()
+                        && failures == 0
+                        && matches!(target, Target::Local { .. })
+                        && is_settled(metadata.1, SystemTime::now());
+                    if explicit_or_changed && !settled {
                         tokio::time::sleep(Duration::from_millis(250)).await;
                         ensure!(
                             self.metadata(&doc, &target).await? == metadata,
@@ -1635,6 +1649,18 @@ mod tests {
         assert!(doc.session.lock().await.is_none());
         app.shutdown();
         server.abort();
+    }
+
+    #[test]
+    fn only_a_file_untouched_for_a_while_is_settled() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000);
+        let modified = |seconds: u64| Duration::from_secs(seconds).as_nanos() as u64;
+
+        assert!(is_settled(modified(900), now));
+        assert!(is_settled(modified(995), now));
+        assert!(!is_settled(modified(996), now));
+        assert!(!is_settled(modified(1_000), now));
+        assert!(!is_settled(modified(1_100), now));
     }
 
     async fn until(app: &App, ready: impl Fn(&State) -> bool) {
